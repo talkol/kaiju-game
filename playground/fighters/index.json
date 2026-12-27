@@ -1,0 +1,6 @@
+[
+ { "id": "jaeger01", "name": "Jaeger 1", "kind": "jaeger", "ready": true },
+ { "id": "jaeger02", "name": "Jaeger 2", "kind": "jaeger", "ready": false },
+ { "id": "kaiju01", "name": "Kaiju 1", "kind": "kaiju", "ready": false },
+ { "id": "kaiju02", "name": "Kaiju 2", "kind": "kaiju", "ready": false }
+]
