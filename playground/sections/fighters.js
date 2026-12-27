@@ -8,7 +8,7 @@ import { chosen, choose } from '../chosen.js';
 
 export const id = 'fighters', title = 'Fighters';
 
-// Where the camera stands: degrees round him from his front towards his left, its height, distance, the height it looks at, and its field of view.
+// Where the camera stands: degrees round him from his front towards his left, its height, distance, the height it looks at, its field of view, and how far ahead of his middle it looks. A fighter's file can have its own `views`.
 const VIEWS = { picture: 'Picture', front: 'Front', left: 'His left', back: 'Back', right: 'His right', head: 'Head', fight: 'In a fight' };
 const ORBIT = { front: [0, 38], left: [90, 38], back: [180, 38], right: [-90, 38], fight: [205, 60, 300, 43, 37], head: [24, 74, 62, 73] };
 const whole = n => Math.round(n).toLocaleString('en-US'), thousand = n => n / 1000 + 'k';
@@ -59,7 +59,7 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
   function look(view) {
     S.view = view; $('view').value = view; const p = shown?.info.picture; let eye, target, fov = 25;
     if (view === 'picture' && p) { eye = new THREE.Vector3(...p.eye); target = new THREE.Vector3(...p.target); if (S.pose !== p.pose) { S.pose = p.pose; $('pose').value = S.pose; shown.pose(S.pose); } }
-    else { const [deg, high, far = 215, at = 43, wide] = ORBIT[view] || ORBIT.front, a = deg * Math.PI / 180; target = new THREE.Vector3(0, at, 0); eye = new THREE.Vector3(Math.sin(a) * far, high, Math.cos(a) * far); fov = wide || fov; }
+    else { const [deg, high, far = 215, at = 43, wide, ahead = 0] = shown?.info.views?.[view] || ORBIT[view] || ORBIT.front, a = deg * Math.PI / 180; target = new THREE.Vector3(0, at, ahead); eye = new THREE.Vector3(Math.sin(a) * far, high, Math.cos(a) * far + ahead); fov = wide || fov; }
     camera.fov = fov; camera.position.copy(eye); hold.target.copy(target); aim(); fit(); hold.update(); if (shown && view !== 'head' && view !== 'fight') fill(); wake();
   }
 
@@ -90,7 +90,7 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
   }
 
   const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id;
-  radios($('who'), people.map(p => ({ id: p.id, name: p.name, small: !p.ready ? 'Not modelled yet' : p.look ? 'Painted' : 'Grey shape', off: !p.ready })), v => v !== S.fighter && put({ fighter: v }));
+  radios($('who'), people.map(p => ({ id: p.id, name: p.name, small: !p.ready ? 'Not modelled yet' : p.painted ? 'Painted' : 'Grey shape', off: !p.ready })), v => v !== S.fighter && put({ fighter: v }));
   radios($('tiers'), ORDER.map(t => ({ id: t, name: TIERS[t].name, small: thousand(TIERS[t].triangles) })), v => v !== S.tier && put({ tier: v })); arrows($('tiers')); arrows($('who')); mark($('tiers'), S.tier); mark($('who'), S.fighter);
   $('view').value = S.view; $('pose').value = S.pose; $('backdrop').value = S.backdrop;
   on($('view'), 'change', e => look(e.target.value)); on($('pose'), 'change', e => { S.pose = e.target.value; shown?.pose(S.pose); if (S.view === 'picture' && S.pose !== shown?.info.picture?.pose) own(); wake(); }); on($('backdrop'), 'change', e => put({ backdrop: e.target.value }));

@@ -5,6 +5,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const HOME = new URL('fighters/', import.meta.url), files = new Map(), get = async (u, as) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u.pathname ?? u} did not load (${r.status})`); return r[as](); };
 const kept = (u, as) => { const k = String(u); if (!files.has(k)) files.set(k, get(u, as).catch(e => { files.delete(k); throw e; })); return files.get(k); };
 
+// Adds to `to` a share of the bend in turn `q` and another share of its twist about the bone, the y axis.
+const NONE = new THREE.Quaternion(), Q = NONE.clone(), T = NONE.clone(), PART = NONE.clone();
+function partly(to, q, bend, twist) {
+  if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w); const l = Math.hypot(q.y, q.w) || 1; T.set(0, q.y / l, 0, q.w / l); q.multiply(PART.copy(T).invert());
+  return to.multiply(PART.slerpQuaternions(NONE, q, bend)).multiply(PART.slerpQuaternions(NONE, T, twist));
+}
+
 const pictures = o => new Set(Object.values(o.material).filter(v => v?.isTexture));
 
 // The edges of a shape as lines between its own points, so that they move with its bones.
@@ -23,7 +30,9 @@ export async function load(id, tier) {
   group.traverse(o => { if (o.name in info.poses.standing) joints[o.name] = o; if (o.userData.shape) { o.visible = false; shapes.push(o); } else if (o.isMesh) { meshes.push(o); if (o.isSkinnedMesh) o.raycast = () => {}; for (const v of pictures(o)) v.anisotropy = 8; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; } });
   const missing = Object.keys(info.poses.standing).filter(j => !joints[j]); if (missing.length) throw new Error(`${id}, ${tier}: the file has no node for ${missing.join(', ')}`);
   // A halfway bone turns with a joint, but only by its share: the kneecap by half of the knee's bend, cables at the neck by half of the neck's turn.
-  group.traverse(o => { const j = joints[o.userData.follows]; if (!j) return; const rest = o.quaternion.clone(), on = o.updateMatrixWorld; o.updateMatrixWorld = function (force) { this.quaternion.slerpQuaternions(rest, j.quaternion, this.userData.share); on.call(this, force); }; });
+  // In flesh it takes one share of the bend and another of the twist about the bone, so that an arm does not wring where it bends.
+  group.traverse(o => { const j = joints[o.userData.follows]; if (!j) return; const rest = o.quaternion.clone(), on = o.updateMatrixWorld; const { share, twist } = o.userData, back = rest.clone().invert();
+    o.updateMatrixWorld = function (force) { if (twist === undefined) this.quaternion.slerpQuaternions(rest, j.quaternion, share); else partly(this.quaternion.copy(rest), Q.multiplyQuaternions(back, j.quaternion), share, twist); on.call(this, force); }; });
   let lines = null; const paint = meshes.map(o => o.material).find(m => m.map), textures = paint && [paint.map, paint.normalMap].map(t => t?.image.width ?? 0);      // pixels each way: colour, relief
   return { id, tier, info, group, joints, triangles, textures, draws: meshes.length, bytes: bytes.byteLength,
     // Gives back the memory on the graphics chip. A fighter with large textures has to do this before the next one is loaded many times over.
