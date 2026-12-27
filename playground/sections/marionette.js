@@ -11,6 +11,7 @@ import { Puppet } from '../puppet.js';
 import { body, jointOf } from '../body.js';
 import { View, VIEWS } from './marionette-view.js';
 import { Marks, nameOf, valueOf } from './marionette-marks.js';
+import { Shapes } from './marionette-shapes.js';
 
 export const id = 'marionette', title = 'Marionette';
 
@@ -23,7 +24,7 @@ const PAGE = `
 <svg class="mr-marks" aria-hidden="true"></svg>
 <div class="mr">
   <div class="mr-room"></div>
-  <section class="mr-views" aria-label="View">${Object.entries(VIEWS).map(([k, v]) => `<button type="button" data-view="${k}" aria-pressed="false">${v.name}</button>`).join('')}<button type="button" class="apart" id="mr-reset">Reset view</button><button type="button" class="apart" id="mr-straight">Stand straight</button></section>
+  <section class="mr-views" aria-label="View">${Object.entries(VIEWS).map(([k, v]) => `<button type="button" data-view="${k}" aria-pressed="false">${v.name}</button>`).join('')}<button type="button" class="apart" id="mr-reset">Reset view</button><button type="button" class="apart" id="mr-straight">Stand straight</button><button type="button" class="apart" id="mr-shapes" aria-pressed="false">Contact shapes</button></section>
   <section class="mr-joint" aria-label="Selected joint">
     <label class="pick"><span>Joint</span><select id="mr-joint" class="none"><option value="">None selected</option>${HANDS.map(h => `<option value="${h}">${HANDLES[h].name}</option>`).join('')}</select></label>
     <div id="mr-rows"></div><p class="mr-hint" id="mr-hint"></p>
@@ -46,11 +47,11 @@ export async function open(main) {
   const $ = q => main.querySelector('#mr-' + q), root = main.querySelector('.mr'), canvas = $('picture'), dial = $('dial'), pad = $('pad'), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o });
   const say = (text, bad) => { const w = main.querySelector('#wait'); w.textContent = text || ''; w.hidden = !text; w.classList.toggle('bad', !!bad); };
   const stage = new Stage(canvas), view = new View(), marks = new Marks(main.querySelector('.mr-marks')), caster = new THREE.Raycaster();
-  let closed = false, fighter = null, shape = null, puppet = null, dirty = true, watch = null;
+  let closed = false, fighter = null, shape = null, puppet = null, shapes = null, dirty = true, watch = null;
   const close = () => { closed = true; off.abort(); watch?.disconnect(); stage.renderer?.setAnimationLoop(null); stage.renderer?.dispose(); delete window.marionette; };
 
   // `act` is what the fingers or the mouse are doing: null, press, pose, turn, move, two (fingers), or spent (waiting until all are lifted).
-  const S = { picked: null, hover: null, dial: false, act: null, look: 'three', touch: matchMedia('(pointer: coarse)').matches, spots: {}, turning: null, mouse: null }, fingers = new Map();
+  const S = { picked: null, hover: null, dial: false, act: null, look: 'three', touch: matchMedia('(pointer: coarse)').matches, spots: {}, turning: null, mouse: null, shapes: false }, fingers = new Map();
   const wake = () => { dirty = true; };
 
   // ---- Where things are on the screen
@@ -92,13 +93,13 @@ export async function open(main) {
   }
   function show() {
     if (!S.picked) { dial.hidden = true; return; } const { joint: j, move } = HANDLES[S.picked], rows = puppet.about(j);
-    for (const row of $('rows').children) { const r = rows.find(r => r.id === row.dataset.id), text = valueOf(j, r); row.children[1].textContent = text; if (S.turning?.id !== r.id || document.activeElement !== row.children[2]) row.children[2].value = r.value; row.children[2].setAttribute('aria-valuetext', text + (r.stop ? ', at its limit' : '')); row.classList.toggle('stop', r.stop); }
+    for (const row of $('rows').children) { const r = rows.find(r => r.id === row.dataset.id), text = valueOf(j, r); row.children[1].textContent = text; if (S.turning?.id !== r.id || document.activeElement !== row.children[2]) row.children[2].value = r.value; row.children[2].setAttribute('aria-valuetext', text + (r.touch ? ', stopped by another part of him' : r.stop ? ', at its limit' : '')); row.classList.toggle('stop', r.stop || r.touch); row.classList.toggle('touch', r.touch); }
     dial.hidden = !S.dial || S.act?.kind === 'pose'; if (dial.hidden) return;
 
     // The dial beside the joint. A degree on it is a degree of the joint.
     const r = rows.find(r => r.id === move), way = move === 'bend' ? 1 : -1, spot = a => { const b = way * a * Math.PI / 180; return [58 + Math.sin(b) * 44, 58 - Math.cos(b) * 44].map(v => v.toFixed(1)); };
     const arc = (a, b) => { const [lo, hi] = a < b ? [a, b] : [b, a]; if (hi - lo > 359) return 'M58 14A44 44 0 1 1 57.9 14'; return `M${spot(lo)}A44 44 0 ${hi - lo > 180 ? 1 : 0} ${way > 0 ? 1 : 0} ${spot(hi)}`; }, [gx, gy] = spot(r.value), text = valueOf(j, r);
-    dial.innerHTML = `<svg viewBox="0 0 116 116" aria-hidden="true"><circle class="plate" cx="58" cy="58" r="57"/><path class="way" d="${arc(r.min, r.max)}"/><path class="used" d="${arc(0, r.value)}"/><circle class="grip" cx="${gx}" cy="${gy}" r="9"/><text x="58" y="61">${text}</text><text class="what" x="58" y="77">${r.stop ? 'limit' : nameOf(j, move)}</text></svg>`; dial.classList.toggle('stop', r.stop);
+    dial.innerHTML = `<svg viewBox="0 0 116 116" aria-hidden="true"><circle class="plate" cx="58" cy="58" r="57"/><path class="way" d="${arc(r.min, r.max)}"/><path class="used" d="${arc(0, r.value)}"/><circle class="grip" cx="${gx}" cy="${gy}" r="9"/><text x="58" y="61">${text}</text><text class="what" x="58" y="77">${r.touch ? 'touching' : r.stop ? 'limit' : nameOf(j, move)}</text></svg>`; dial.classList.toggle('stop', r.stop || r.touch);
     for (const [k, v] of Object.entries({ label: `${HANDLES[S.picked].name}, ${nameOf(j, move)}`, valuemin: Math.round(r.min), valuemax: Math.round(r.max), valuenow: Math.round(r.value), valuetext: text })) dial.setAttribute('aria-' + k, v);
     if (S.act?.kind === 'dial') return; const [x, y] = S.spots[S.picked].at, R = view.room, mid = view.onScreen(puppet.at.waist.pos); let best = null, least = Infinity;      // where it covers the fewest joints, away from his middle, and never the joint itself
     for (let i = 0; i < 12; i++) {
@@ -179,6 +180,7 @@ export async function open(main) {
   // ---- Buttons
   for (const b of root.querySelectorAll('[data-view]')) on(b, 'click', () => puppet && look(b.dataset.view));
   on($('reset'), 'click', () => puppet && look('three', { reset: true })); on($('straight'), 'click', () => { if (!puppet) return; puppet.reset(); S.turning = null; wake(); });
+  on($('shapes'), 'click', () => { S.shapes = !S.shapes; $('shapes').setAttribute('aria-pressed', S.shapes); wake(); });
   on($('joint'), 'change', e => pick(e.target.value || null, S.touch)); on(document, 'keydown', e => { if (e.key !== 'Escape') return; if (S.act?.kind === 'pose') { release(true); S.act = fingers.size ? { kind: 'spent' } : null; } else pick(null); });
 
   // ---- The picture. Nothing is worked out or drawn while nothing changes.
@@ -186,21 +188,22 @@ export async function open(main) {
   function frame(now) {
     if (closed || !puppet || document.hidden) return; const A = S.act; let busy = view.update(now);
     if (A?.kind === 'pose' && dirty) { const was = A.left; A.left = puppet.drag(A.to, { depth: gaze(A.to) }); if (Math.abs((was ?? 1e9) - A.left) > .01) busy = true; }
-    if (S.turning?.due) { S.turning.due = false; const { joint: j } = HANDLES[S.picked]; puppet.turn(j, S.turning.id, S.turning.value, S.turning.from); }
+    if (S.turning?.due) { S.turning.due = false; const { joint: j } = HANDLES[S.picked]; puppet.turn(j, S.turning.id, S.turning.value, S.turning.from); const r = puppet.about(j).find(r => r.id === S.turning.id); if (r.touch) { S.turning.value = r.value; if (S.act?.kind === 'dial') S.act.value = r.value; } }      // where he touches himself it stops, so that turning back works at once
     if (S.last) { S.last = false; S.turning = null; roomy(); busy = true; }
     if (puppet.land()) busy = true; if (!dirty && !busy && warm <= 0) return; warm = dirty || busy ? 14 : warm - 1; dirty = busy;      // the first pictures after a change of shaders can be incomplete
     for (const [j, p] of Object.entries(puppet.pose())) { fighter.joints[j].position.fromArray(p.pos); fighter.joints[j].quaternion.fromArray(p.quat); } fighter.group.updateMatrixWorld(true);
     locate(); if (S.mouse && !S.act) { S.hover = under(...S.mouse, false)?.handle || null; canvas.style.cursor = S.hover ? 'grab' : ''; } else if (S.act?.kind === 'pose') canvas.style.cursor = 'grabbing';
     const P = S.act?.kind === 'pose' && view.onScreen(puppet.point(puppet.pull.j, puppet.pull.local)), J = P && main.querySelector('.mr-joint').getBoundingClientRect(); root.classList.toggle('behind', !!P && P[0] > J.left - 40 && P[0] < J.right + 40 && P[1] > J.top - 40 && P[1] < J.bottom + 40);
-    stage.draw(); marks.draw({ view, puppet, spots: S.spots, picked: S.picked, hover: S.hover, pulled: S.act?.kind === 'pose', chain: S.act?.chain, coarse: S.touch }); show();
+    const touching = puppet.touching(), moving = S.act?.kind === 'pose' || S.act?.kind === 'dial' || !!S.turning; shapes.update({ all: S.shapes, red: new Set(S.shapes || moving ? touching.flatMap(t => t.shapes) : []) });
+    stage.draw(); marks.draw({ view, touching: moving ? touching : [], puppet, spots: S.spots, picked: S.picked, hover: S.hover, pulled: S.act?.kind === 'pose', chain: S.act?.chain, coarse: S.touch }); show();
   }
 
   try { await stage.start({ webgl: new URLSearchParams(location.search).has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
   try {
     const want = chosen(), tier = TIERS[want.tier] ? want.tier : 'high', people = await Fighter.list(), who = people.find(p => p.id === want.fighter && p.ready) || people.find(p => p.ready); const f = await Fighter.load(who.id, tier); if (closed) return close;
-    f.pose('standing'); shape = body(f); fighter = f; puppet = new Puppet(f.info.poses.standing, shape); stage.show(f); stage.set({ tier, backdrop: 'studio', camera: view.camera }); stage.scene.add(grid()); size(); look('three', { reset: true, slowly: false }); words(); say('');
+    f.pose('standing'); shape = body(f); fighter = f; puppet = new Puppet(f.info.poses.standing, shape); stage.show(f); stage.set({ tier, backdrop: 'studio', camera: view.camera }); shapes = new Shapes(puppet); stage.scene.add(grid(), shapes.group); size(); look('three', { reset: true, slowly: false }); words(); say('');
   } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); return close; }
   watch = new ResizeObserver(size); watch.observe(canvas); on(document, 'visibilitychange', wake); stage.renderer.setAnimationLoop(frame);
-  window.marionette = { S, view, puppet, stage, look, pick, get shape() { return shape; }, wake };      // for the tests and the console
+  window.marionette = { S, view, puppet, stage, shapes, look, pick, get shape() { return shape; }, wake };      // for the tests and the console
   return close;
 }

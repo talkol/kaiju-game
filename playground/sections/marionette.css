@@ -6,6 +6,7 @@
 .mr-marks .range { stroke: #14181b; stroke-width: 2; opacity: .6; } .mr-marks .end { stroke: #14181b; stroke-width: 3; opacity: .75; } .mr-marks .end.stop { stroke: var(--limit); opacity: 1; stroke-width: 4; }
 .mr-marks .now { fill: var(--amber); fill-opacity: .38; } .mr-marks .hand { stroke: var(--amber); stroke-width: 3; } .mr-marks .knob { fill: var(--amber); stroke: #14181b; stroke-width: 1.5; }
 .mr-marks .now.stop { fill: var(--limit); } .mr-marks .hand.stop { stroke: var(--limit); } .mr-marks .knob.stop { fill: var(--limit); }
+.mr-marks .touch { fill: none; stroke: var(--limit); stroke-width: 3; } .mr-marks .touch.dot { fill: var(--limit); stroke: none; }
 .mr-marks .drop { stroke: #14181b; stroke-width: 1.5; stroke-dasharray: 2 5; opacity: .8; } .mr-marks .spot { stroke: #14181b; stroke-width: 2; opacity: .8; } .mr-marks .floor { stroke: #14181b; stroke-width: 1.5; opacity: .4; }
 .mr-marks text { fill: var(--ink); paint-order: stroke; stroke: #14181b; stroke-width: 4px; stroke-linejoin: round; font-size: 15px; font-weight: 600; }
 
@@ -13,9 +14,9 @@
   grid-template: "head room joint" 60px "views room joint" auto ". room joint" auto ". room ." 1fr ". room pad" auto / 184px 1fr 264px; }
 .mr > * { pointer-events: auto; } .mr-room { grid-area: room; pointer-events: none; }
 .mr button, .mr-pad, .mr-joint { border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; }
-.mr-views { grid-area: views; display: grid; gap: 6px; align-content: start; } .mr-views button { min-height: 44px; padding: 4px 12px; text-align: left; } .mr-views button[aria-pressed=true] { border-color: var(--amber); color: var(--amber); } .mr-views .apart { margin-top: 10px; } .mr-views .apart + .apart { margin-top: 0; }
+.mr-views { grid-area: views; display: grid; gap: 6px; align-content: start; } .mr-views button { min-height: 44px; padding: 4px 12px; text-align: left; } .mr-views button[aria-pressed=true] { border-color: var(--amber); color: var(--amber); } .mr-views .apart { margin-top: 10px; } .mr-views .apart ~ .apart { margin-top: 0; }
 .mr-joint { grid-area: joint; align-self: start; padding: 4px 12px 10px; } .mr-joint .pick { min-height: 48px; } .mr-joint .pick select { font-size: 18px; font-weight: 600; } .mr-joint .pick select:not(.none) { color: var(--amber); } .mr-joint .pick::after { right: 2px; }
-.mr-row { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; padding-top: 6px; } .mr-row span { color: var(--soft); } .mr-row.main span { color: var(--ink); } .mr-row output { font-variant-numeric: tabular-nums; } .mr-row.stop output { color: #ff9a7a; } .mr-row.stop output::after { content: ", limit"; }
+.mr-row { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; padding-top: 6px; } .mr-row span { color: var(--soft); } .mr-row.main span { color: var(--ink); } .mr-row output { font-variant-numeric: tabular-nums; } .mr-row.stop output { color: #ff9a7a; } .mr-row.stop output::after { content: ", limit"; } .mr-row.touch output::after { content: ", touching"; }
 .mr-row input { grid-column: 1 / -1; width: 100%; height: 24px; margin: 0; accent-color: var(--soft); touch-action: none; } .mr-row.main input { accent-color: var(--amber); } .mr-row.stop input { accent-color: #ff6a4a; }
 .mr-hint { margin: 4px 0 0; color: var(--soft); }
 .mr-pad { grid-area: pad; height: 148px; display: grid; place-content: center; text-align: center; color: var(--soft); cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; background-image: radial-gradient(rgba(233, 230, 223, .16) 1px, transparent 1.5px); background-size: 16px 16px; background-position: center; }
@@ -30,7 +31,7 @@
 
 @media (max-width: 899px) and (orientation: portrait) {
   .mr { gap: 6px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); grid-template: "head head" 50px "room room" 1fr "joint pad" 146px "views views" auto / 1fr 116px; }
-  .mr-views { grid-template-columns: repeat(12, 1fr); } .mr-views button { text-align: center; padding: 4px 2px; grid-column: span 3; } .mr-views .apart { margin: 0; grid-column: span 6; }
+  .mr-views { grid-template-columns: repeat(12, 1fr); } .mr-views button { text-align: center; padding: 4px 2px; grid-column: span 3; } .mr-views .apart { margin: 0; grid-column: span 4; }
   .mr-joint { align-self: stretch; padding: 0 10px 4px; overflow: hidden; } .mr-joint .pick { min-height: 38px; } .mr-joint .pick span { display: none; } .mr-joint .pick::after { bottom: 15px; }
   .mr-row { grid-template-columns: 62px 1fr 84px; align-items: center; padding: 0; min-height: 34px; font-size: 14px; line-height: 1.1; } .mr-row input { grid-column: 2; grid-row: 1; height: 34px; } .mr-row output { grid-column: 3; text-align: right; } .mr-pad { height: auto; font-size: 13px; line-height: 1.25; }
 }

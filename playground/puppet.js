@@ -1,10 +1,13 @@
 // Moves a fighter by pulling at him, like a marionette: the rest of the body follows, no joint goes past its limit, feet that stand stay
-// where they are and nothing sinks into the ground. No interface and no 3D library, so the game and Node can use this file as it is.
+// where they are, nothing sinks into the ground and his parts do not go through each other. No interface and no 3D library, so the game and
+// Node can use this file as it is.
 //
 // How it works: every small step looks for the turn of all joints together that brings the pulled point nearer to its target, keeps the
 // standing feet in place, and otherwise stays as close as possible to the pose in which the pull began (damped least squares). A joint that
 // would go past its limit is stopped right there and the sum is done again, so that the next joint gives way instead.
+// Two parts that are about to go through each other are stopped in the same way where they touch, and can still slide along each other.
 import { JOINTS, ORDER } from './rig.js';
+import { nearest } from './solids.js';
 
 // ---- Vectors [x, y, z] and turns [x, y, z, w]
 const { PI, hypot, abs, min, max, sin, cos, atan2 } = Math, RAD = PI / 180, FEET = ['ankle_l', 'ankle_r'], AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], DOWN = [0, -1, 0];
@@ -29,15 +32,24 @@ const whole = (J, p) => qmul(swingOf(J, p), aboutY(p.twist));
 // How much of its swing a ball joint has used: 1 at the limit.
 export const reach = (J, p) => hypot(p.ahead / (p.ahead > 0 ? J.swing.ahead : J.swing.back), p.out / (p.out > 0 ? J.swing.out : J.swing.in));
 
+const copy = s => { const out = {}; for (const j of ORDER) out[j] = s[j].q ? { q: s[j].q } : { bend: s[j].bend, twist: s[j].twist }; return out; };
+
 export class Puppet {
   // `standing` is the straight pose of the fighter: for every joint its place and turn against its parent.
-  // `hull` holds, for every joint, outermost points of the parts that hang on it. `ends` says where the forearms end. Both in the joint's own axes.
-  constructor(standing, { hull = {}, ends = {} } = {}) {
+  // `hull` holds, for every joint, outermost points of the parts that hang on it. `ends` says where the forearms end. `solids` are the simple shapes
+  // (solids.js) with which his parts feel each other. All in the joint's own axes.
+  constructor(standing, { hull = {}, ends = {}, solids = {} } = {}) {
     this.rest = standing; this.hull = hull; this.ends = { elbow_l: [0, -14, 0], elbow_r: [0, -14, 0], ...ends };
     this.over = {}; for (const j of ORDER) this.over[j] = new Set([j, ...(JOINTS[j].parent ? this.over[JOINTS[j].parent] : [])]);      // every joint that carries this one
     this.straight = {}; this.bent = {};      // a fighter may stand with a bent limb: how a hinge would be with a straight one, and how far it is bent
     for (const j of ORDER) if (JOINTS[j].kind === 'hinge') { const q = standing[j].quat, a = wrap(2 * atan2(q[0], q[3]) / RAD); this.straight[j] = qmul(q, aboutX(-a)); this.bent[j] = within(hingeSign(JOINTS[j]) * a, JOINTS[j].bend); }
-    this.reset();
+    // Which shapes must not go through each other. Parts on both sides of one joint always overlap there: their joint limits keep them apart.
+    this.solids = ORDER.flatMap(j => (solids[j] || []).map(c => ({ j, ...c, half: len(sub(c.a, c.b)) / 2 }))); this.pairs = []; const S = this.solids;
+    for (let a = 0; a < S.length; a++) for (let b = a + 1; b < S.length; b++) if (S[a].j !== S[b].j && JOINTS[S[a].j].parent !== S[b].j && JOINTS[S[b].j].parent !== S[a].j) this.pairs.push({ a, b, slack: 0 });
+    // What overlaps when he stands straight may do so. And parts with only one part between them that sit close together, like belly and thigh, are
+    // hollowed out for each other, which round shapes are not: they may overlap a little.
+    const next = (a, b) => JOINTS[a].parent === b || JOINTS[b].parent === a; this.reset();
+    for (const { pair, a, b, room } of this.#contacts()) pair.slack = min(0, room, room < 2 && ORDER.some(j => next(a, j) && next(b, j)) ? -.1 * min(S[pair.a].r, S[pair.b].r) : 0); this.near = null;
   }
 
   // Stands him straight, where he began.
@@ -58,7 +70,7 @@ export class Puppet {
     this.face = parts(JOINTS.pelvis, this.s.pelvis.q).twist * RAD; this.s.pelvis.q = qmul(qexp([0, -this.face, 0]), this.s.pelvis.q);
     this.clamp(); this.place(); this.#free(); this.plant(); return this;
   }
-  #free() { this.feet = { ankle_l: null, ankle_r: null }; this.placed = new Set(); this.pull = this.start = this.before = null; this.keep = []; this.hang = null; }
+  #free() { this.feet = { ankle_l: null, ankle_r: null }; this.placed = new Set(); this.pull = this.start = this.before = this.blocked = null; this.keep = []; this.hang = null; }
 
   // The pose as places and turns against the parent, the way a fighter's file has it.
   pose() {
@@ -69,7 +81,7 @@ export class Puppet {
 
   // Works out where every joint is in the world. `base` is its turn before it bends, swings or twists.
   place() {
-    const at = this.at = {};
+    this.near = null; const at = this.at = {};
     for (const j of ORDER) {
       const J = JOINTS[j], r = this.rest[j], s = this.s[j], p = at[J.parent];
       if (!p) { const base = qmul(qexp([0, this.face, 0]), r.quat); at[j] = { pos: this.pos, base, quat: qmul(base, s.q) }; continue; }
@@ -80,9 +92,9 @@ export class Puppet {
   point(j, p) { return add(this.at[j].pos, qrot(this.at[j].quat, p)); }
   local(j, p) { return qrot(qinv(this.at[j].quat), sub(p, this.at[j].pos)); }
 
-  // Everything a joint can do, with its value, its limits and whether it is at one of them.
+  // Everything a joint can do, with its value, its limits, whether it is at one of them (`stop`), and whether another part of him stopped its last turn (`touch`).
   about(j) {
-    const J = JOINTS[j], s = this.s[j], row = (id, value, lo, hi, stop = value <= lo + .3 || value >= hi - .3) => ({ id, value, min: lo, max: hi, stop });
+    const J = JOINTS[j], s = this.s[j], row = (id, value, lo, hi, stop = value <= lo + .3 || value >= hi - .3) => ({ id, value, min: lo, max: hi, stop, touch: this.blocked?.j === j && this.blocked.id === id });
     if (J.kind === 'hinge') return [row('bend', s.bend, ...J.bend), ...(J.twist ? [row('twist', s.twist, ...J.twist)] : [])];
     const p = parts(J, s.q), full = reach(J, p) > .995, swing = [row('ahead', p.ahead, -J.swing.back, J.swing.ahead, full && abs(p.ahead) > 1), row('out', p.out, -J.swing.in, J.swing.out, full && abs(p.out) > 1)];
     return J.kind === 'root' ? [{ id: 'face', value: wrap(this.face / RAD), min: -180, max: 180, stop: false }, ...swing] : [...swing, row('twist', p.twist, ...J.twist)];
@@ -96,6 +108,28 @@ export class Puppet {
     const before = qmul(A.base, J.kind === 'hinge' ? aboutX(hingeSign(J) * s.bend) : swingOf(J, parts(J, s.q)));
     return { at: A.pos, to: a => qrot(qmul(before, aboutY(a)), AXES[2]), axis: qrot(A.quat, J.up ? AXES[1] : DOWN) };
   }
+
+  // ---- His parts among themselves
+  // Every pair with the room between its surfaces (negative: they overlap), the nearest points `x` and `y` of their middle lines, and the direction
+  // from the second to the first. Kept until something moves.
+  #contacts() {
+    if (this.near) return this.near; const S = this.solids, ends = S.map(s => [this.point(s.j, s.a), this.point(s.j, s.b)]);
+    return this.near = this.pairs.map(pair => {
+      const A = S[pair.a], B = S[pair.b], [p, q] = ends[pair.a], [r, s] = ends[pair.b], reach = A.r + B.r + pair.slack;
+      const least = hypot(p[0] + q[0] - r[0] - s[0], p[1] + q[1] - r[1] - s[1], p[2] + q[2] - r[2] - s[2]) / 2 - A.half - B.half - reach; if (least > 5) return { pair, a: A.j, b: B.j, room: least };      // far apart, so exactly how far does not matter
+      const near = nearest(p, q, r, s), x = add(p, scale(sub(q, p), near.s)), y = add(r, scale(sub(s, r), near.t)); return { pair, a: A.j, b: B.j, x, y, ends: [p, q, r, s], room: near.far - reach, way: near.far > 1e-6 ? scale(sub(x, y), 1 / near.far) : AXES[0] };
+    });
+  }
+  // The same for a close pair, and also for each end of both shapes: long parts that lie side by side touch in more than one place.
+  #spots(c) {
+    const [p, q, r, s] = c.ends, out = [c], reach = this.solids[c.pair.a].r + this.solids[c.pair.b].r + c.pair.slack;
+    const end = (x, y) => { const v = sub(x, y), far = len(v); if (far > 1e-6 && len(sub(x, c.x)) + len(sub(y, c.y)) > 1) out.push({ ...c, x, y, room: far - reach, way: scale(v, 1 / far) }); }, on = (v, a, b) => { const u = sub(b, a), l = dot(u, u); return l < 1e-9 ? a : add(a, scale(u, min(1, max(0, dot(sub(v, a), u) / l)))); };
+    end(p, on(p, r, s)); end(q, on(q, r, s)); end(on(r, p, q), r); end(on(s, p, q), s); return out;
+  }
+  // The parts that touch: the two joints they hang on, the numbers of their shapes, and where.
+  touching() { return this.#contacts().filter(c => c.room < .3).map(c => ({ a: c.a, b: c.b, shapes: [c.pair.a, c.pair.b], at: sub(c.x, scale(c.way, this.solids[c.pair.a].r)) })); }
+  // How deep the worst pair overlaps, in metres.
+  overlap() { return max(0, ...this.#contacts().map(c => -c.room)); }
 
   clamp() {
     for (const j of ORDER) {
@@ -122,8 +156,9 @@ export class Puppet {
 
   // Lets him come to rest. A foot that cannot stand where it was put moves to where it can, and if there is no such place, it lifts.
   #rest(hold) {
+    let last = Infinity;
     for (let round = 0; round < 8; round++) {
-      for (let i = 0; i < 12; i++) this.step([], { hold }); const off = FEET.filter(f => this.#slip(f) > .15), under = ORDER.some(j => this.#under(j)?.[1] < -.3); if (!off.length && !under) return true; if (hold) continue;
+      for (let i = 0; i < 12; i++) if (this.step([], { hold, still: true }) < 1e-4) break; const off = FEET.filter(f => this.#slip(f) > .15), under = ORDER.some(j => this.#under(j)?.[1] < -.3) || this.overlap() > .25; if (!off.length && !under) return true; if (hold) { const wrong = FEET.reduce((s, f) => s + this.#slip(f), 0) + this.overlap() + max(0, ...ORDER.map(j => -(this.#under(j)?.[1] ?? 0))); if (wrong > last * .97) return false; last = wrong; continue; }      // it does not get better: there is no such pose
       for (const f of off) { const { pos, quat } = this.at[f], ahead = qrot(quat, AXES[2]); this.feet[f] = { pos: [pos[0], this.sole[f], pos[2]], quat: qexp([0, atan2(ahead[0], ahead[2]), 0]) }; }
     }
     if (!hold) for (const f of FEET) if (this.#slip(f) > .4) this.feet[f] = null; return false;
@@ -137,15 +172,15 @@ export class Puppet {
   }
 
   // ---- Pulling
-  #now() { return { pos: [...this.pos], face: this.face, s: structuredClone(this.s) }; }
+  #now() { return { pos: [...this.pos], face: this.face, s: copy(this.s) }; }
 
   // Remembers the pose, and which feet stand, so that `back` can return to it.
-  mark() { return structuredClone({ ...this.#now(), feet: this.feet, placed: this.placed }); }
-  back(mark) { Object.assign(this, structuredClone(mark)); this.place(); }
+  mark() { return { ...this.#now(), feet: { ...this.feet }, placed: new Set(this.placed) }; }
+  back(mark) { Object.assign(this, { pos: [...mark.pos], face: mark.face, s: copy(mark.s), feet: { ...mark.feet }, placed: new Set(mark.placed) }); this.place(); }
 
   // Starts a pull at a point of the parts that hang on a joint, given in that joint's own axes.
   grab(j, local) {
-    this.start = this.#now(); this.before = this.mark(); this.keep = []; this.hang = null;
+    this.blocked = null; this.start = this.#now(); this.before = this.mark(); this.keep = []; this.hang = null;
     const s = j.slice(-2), foot = j.startsWith('ankle') ? j : null; this.pull = { j, local, foot, leg: /^(hip|knee)_/.test(j) ? 'ankle' + s : null };
     if (foot) { this.feet[j] = null; this.placed.add(j); } if (j.startsWith('elbow')) this.placed.add(j);
     if (j.startsWith('shoulder') && this.placed.has('elbow' + s)) this.keep.push({ j: 'elbow' + s, local: this.ends['elbow' + s], to: this.point('elbow' + s, this.ends['elbow' + s]) });      // a hand that was placed stays while the elbow moves
@@ -161,6 +196,7 @@ export class Puppet {
       const far = left(), hold = max(.08, min(1.6, 2.6 - far * .5));      // what was placed holds on, and lets go little by little when the pull goes further than it can
       this.step([{ j: P.j, local: P.local, to, depth }, ...this.keep.map(k => ({ ...k, weight: hold }))], { level: P.foot });
     }
+    for (let i = 0; i < 6 && FEET.some(f => this.#slip(f) > .1); i++) this.step([], { still: true });      // pulled against his own body he may push a foot away: it goes back to its place
     if (P.leg && this.feet[P.leg] && left() > 2.5) { this.feet[P.leg] = null; this.hang = P.leg; }      // a knee that is pulled further than a standing foot allows takes the foot along
     return left();
   }
@@ -184,19 +220,30 @@ export class Puppet {
     }
     const J = JOINTS[j], own = J.group === 'locomotion' && J.side ? 'ankle' + j.slice(-2) : null, was = J.kind === 'hinge' ? from.s[j][id] : parts(J, from.s[j].q)[id];
     let lifted = null; const go = value => {      // returns whether the standing feet could stay
-      this.back(lifted || from); const s = this.s[j];
-      if (J.kind === 'hinge') s[id] = within(value, J[id]); else { const p = parts(J, s.q); p[id] = id === 'twist' ? within(value, J.twist) : value; const r = id === 'twist' ? 1 : max(1, reach(J, p)); s.q = whole(J, { ahead: p.ahead / r, out: p.out / r, twist: p.twist }); }
-      this.start = this.#now(); this.place(); const ok = this.#rest([j, id]); this.start = null; for (let i = 0; ok && i < 60 && this.land(); i++); return ok;
+      this.back(lifted || from); this.#set(j, id, value); this.start = this.#now(); const ok = this.#rest([j, id]); this.start = null; for (let i = 0; ok && i < 60 && this.land(); i++); return ok;
     };
-        const other = own && from.feet[FEET.find(f => f !== own)], leg = id !== 'twist' && /^(hip|knee)/.test(j); if (!(leg && other) && go(value)) return;
+    const asked = value; value = this.#clear(j, id, was, value, from); this.blocked = abs(value - asked) > .01 ? { j, id } : null;
+    const other = own && from.feet[FEET.find(f => f !== own)], leg = id !== 'twist' && /^(hip|knee)/.test(j); if (!(leg && other) && go(value)) return;
     if (own && from.feet[own]) {
-      lifted = structuredClone(from); lifted.feet[own] = null; lifted.placed.add(own); if (go(value)) { if (!leg || this.#flat(own)) { const up = this.mark(); this.plant(); if (!this.#rest([j, id])) this.back(up); } return; } lifted = null;
-    } 
-    let lo = 0, hi = 1; for (let i = 0; i < 6; i++) { const mid = (lo + hi) / 2; if (go(was + (value - was) * mid)) lo = mid; else hi = mid; } go(was + (value - was) * lo);      // otherwise he turns as far as his feet allow
+      lifted = { ...from, feet: { ...from.feet }, placed: new Set(from.placed) }; lifted.feet[own] = null; lifted.placed.add(own); if (go(value)) { if (!leg || this.#flat(own)) { const up = this.mark(); this.plant(); if (!this.#rest([j, id])) this.back(up); } return; } lifted = null;
+    }
+    let lo = 0, hi = 1; for (let i = 0; i < 6; i++) { const mid = (lo + hi) / 2; if (go(was + (value - was) * mid)) lo = mid; else hi = mid; } go(was + (value - was) * lo); if (this.touching().length) this.blocked = { j, id };      // otherwise he turns as far as his feet and the rest of him allow
+  }
+
+  #set(j, id, value) {
+    const J = JOINTS[j], s = this.s[j]; if (J.kind === 'hinge') s[id] = within(value, J[id]);
+    else { const p = parts(J, s.q); p[id] = id === 'twist' ? within(value, J.twist) : value; const r = id === 'twist' ? 1 : max(1, reach(J, p)); s.q = whole(J, { ahead: p.ahead / r, out: p.out / r, twist: p.twist }); } this.place();
+  }
+  // How far a joint gets on its way to an angle before two of his parts touch. It looks every 3 degrees, so that nothing is jumped over.
+  #clear(j, id, was, value, from) {
+    if (!this.pairs.length) return value; const before = this.#contacts().map(c => min(-.12, c.room - .05)), hits = v => { this.back(from); this.#set(j, id, v); return this.#contacts().some((c, i) => c.room < before[i]); };
+    const n = Math.ceil(abs(value - was) / 3); let free = was; for (let i = 1; i <= n; i++) { let v = was + (value - was) * i / n; if (!hits(v)) { free = v; continue; } for (let k = 0; k < 5; k++) { const mid = (free + v) / 2; if (hits(mid)) v = mid; else free = mid; } this.back(from); return free; }
+    this.back(from); return value;
   }
 
   // ---- One small step
-  step(points, { level = null, hold = null } = {}) {
+  // With `still` he does not go back towards the pose in which the pull began. With `loosen` he does nothing but push parts apart that overlap.
+  step(points, { level = null, hold = null, still = false, loosen = false } = {}) {
     const { at } = this, from = this.start || this;
     // The movements: three for a ball, one or two for a hinge, six for the pelvis. Each has an axis in the world, a joint it turns,
     // how readily it gives (`w`) and the way back to where the pull began (`back`).
@@ -223,19 +270,24 @@ export class Puppet {
       if (!p.depth) { for (const a of AXES) move(p.j, x, a, dot(e, a), w); continue; }
       const side = cross(p.depth, abs(p.depth[1]) > .9 ? AXES[2] : AXES[1]), a = scale(side, 1 / len(side)); move(p.j, x, a, dot(e, a), w); const b = cross(a, p.depth); move(p.j, x, b, dot(e, b), w); move(p.j, x, p.depth, dot(e, p.depth), w * .35);
     }
-    for (const f of FEET) if (this.feet[f]) { const h = this.feet[f], e = sub(h.pos, at[f].pos), t = qlog(qmul(h.quat, qinv(at[f].quat))); for (let k = 0; k < 3; k++) { move(f, at[f].pos, AXES[k], e[k], 12); spin(f, AXES[k], t[k], 60); } }
+    if (!loosen) for (const f of FEET) if (this.feet[f]) { const h = this.feet[f], e = sub(h.pos, at[f].pos), t = qlog(qmul(h.quat, qinv(at[f].quat))); for (let k = 0; k < 3; k++) { move(f, at[f].pos, AXES[k], e[k], 20); spin(f, AXES[k], t[k], 80); } }
     if (level) { const near = max(0, 1 - (at[level].pos[1] - this.sole[level]) / 6); if (near) upright(level, AXES[1], 14 * near); }      // a foot close to the ground turns flat
-    if (this.hang) { upright('knee' + this.hang.slice(-2), DOWN, 5); upright(this.hang, AXES[1], 3); }                                   // below a lifted knee the shin hangs
-    for (const j of ORDER) {      // nothing below the ground
+    if (this.hang && !loosen) { upright('knee' + this.hang.slice(-2), DOWN, 5); upright(this.hang, AXES[1], 3); }                                   // below a lifted knee the shin hangs
+    if (!loosen) for (const j of ORDER) {      // nothing below the ground
       const low = this.#under(j); if (low) move(j, low, AXES[1], min(3, -low[1]), 8);
     }
 
+    // Two parts that are close. `row` says how much every movement opens the room between them.
+    const contacts = this.#contacts(), close = contacts.filter(c => c.room < 4).flatMap(c => this.#spots(c)).filter(c => c.room < 4), push = (d, p, w) => (d.move ? dot(d.move, w) : d.axis[0] * ((p[1] - d.from[1]) * w[2] - (p[2] - d.from[2]) * w[1]) + d.axis[1] * ((p[2] - d.from[2]) * w[0] - (p[0] - d.from[0]) * w[2]) + d.axis[2] * ((p[0] - d.from[0]) * w[1] - (p[1] - d.from[1]) * w[0]));
+    for (const c of close) { const A = this.over[c.a], B = this.over[c.b]; c.met = false; c.row = new Float64Array(n); D.forEach((d, i) => { const a = A.has(d.j), b = B.has(d.j); if (a !== b) c.row[i] = a ? push(d, c.x, c.way) : -push(d, c.y, c.way); }); }
+
     // Solve. A movement that would go past a limit is set to end there, and the sum is done again. No joint turns more than 20 degrees at once.
-    const g = D.map(d => (d.w ? d.back * .5 : 0)), W = D.map((d, i) => { const r = new Float64Array(n); r[i] = d.w; return r; }); let x = [...g];
+    const g = D.map(d => (d.w && !still && !loosen ? d.back * .5 : 0)), W = D.map((d, i) => { const r = new Float64Array(n); r[i] = d.w; return r; }); let x = [...g];
     for (const b of balls) if (b.held) { const c = slope(b.J, b.q, p => p[b.held] * RAD); if (c) block(W, g, b.n, c.n, 0); }
-    for (let round = 0; round < 8; round++) {
-      const JW = rows.map(([r]) => { const o = new Float64Array(n); for (let i = 0; i < n; i++) if (r[i]) for (let k = 0; k < n; k++) o[k] += r[i] * W[i][k]; return o; });
-      const M = rows.map((_, a) => { const o = new Float64Array(rows.length); for (let b = 0; b < rows.length; b++) for (let i = 0; i < n; i++) o[b] += JW[a][i] * rows[b][0][i]; o[a] += 2 + o[a] * 1e-5; return o; });
+    const first = D.map((_, i) => i), last = D.map((_, i) => i + 1); for (const b of balls) for (let k = 0; k < 3; k++) { first[b.n + k] = b.n; last[b.n + k] = b.n + 3; }      // only the three movements of one ball joint have to do with each other
+    for (let round = 0; round < 10; round++) {
+      const m = rows.length, JW = rows.map(([r]) => { const o = new Float64Array(n); for (let i = 0; i < n; i++) if (r[i]) for (let k = first[i]; k < last[i]; k++) o[k] += r[i] * W[i][k]; return o; }), M = rows.map(() => new Float64Array(m));
+      for (let a = 0; a < m; a++) { for (let b = a; b < m; b++) { const u = JW[a], v = rows[b][0]; let s = 0; for (let i = 0; i < n; i++) s += u[i] * v[i]; M[a][b] = M[b][a] = s; } M[a][a] += 2 + M[a][a] * 1e-5; }
       const y = rows.map(([r, e]) => { for (let i = 0; i < n; i++) e -= r[i] * g[i]; return e; }), z = solve(M, y); x = g.map((v, i) => { for (let a = 0; a < rows.length; a++) v += JW[a][i] * z[a]; return v; });
       const most = max(...x.map((v, i) => (D[i].move ? 0 : abs(v)))); if (most > .35) x = x.map(v => v * .35 / most);
       let again = false;
@@ -245,10 +297,27 @@ export class Puppet {
         const limit = (id, over, f) => { if (over < 1e-6 || met.has(id)) return; met.add(id); const c = slope(J, q, f); if (!c) return; block(W, g, i, c.n, dot(c.n, turn) - over / c.steep); again = true; };
         limit('swing', reach(J, p) - 1, p => reach(J, p)); if (J.twist) { limit('left', (p.twist - J.twist[1]) * RAD, p => p.twist * RAD); limit('right', (J.twist[0] - p.twist) * RAD, p => -p.twist * RAD); }
       }
+      for (const c of close) { if (c.met) continue; let opens = 0; for (let i = 0; i < n; i++) opens += c.row[i] * x[i]; if (c.room + opens > -1e-3) continue; c.met = again = true; rows.push([c.row.map(v => v * 40), min(1, -c.room) * 40]); }      // they stop where they touch
       if (!again) break;
     }
 
-    // Move.
+    // Nothing may go through another part on its way: he moves only up to where that would begin.
+    if (contacts.length && x.reduce((s, v, i) => s + (D[i].move ? 1 : 60) * abs(v), 0) > 1.5) {
+      const moved = (j, p) => { let v = [0, 0, 0]; D.forEach((d, i) => { if (x[i] && this.over[j].has(d.j)) v = add(v, scale(d.move || cross(d.axis, sub(p, d.from)), x[i])); }); return v; }, ends = this.solids.map(s => [s.a, s.b].map(e => { const p = this.point(s.j, e); return [p, moved(s.j, p)]; })); let part = 1;
+      for (const c of contacts) {
+        const A = ends[c.pair.a], B = ends[c.pair.b], R = this.solids[c.pair.a].r + this.solids[c.pair.b].r, far = max(...A.flatMap(v => B.map(w => len(sub(v[1], w[1]))))); if (far <= max(0, c.room)) continue; const n = Math.ceil(far / (R * .3)), at = ([p, v], t) => add(p, scale(v, t));
+        for (let k = 1; k <= n && k / n <= part; k++) if (R + c.pair.slack - nearest(at(A[0], k / n), at(A[1], k / n), at(B[0], k / n), at(B[1], k / n)).far > .5) { part = max(k - 1, .5) / n; break; }
+      }
+      if (part < 1) x = x.map(v => v * part);
+    }
+
+    // Move. If two parts would still overlap more than before, he moves less, or not at all.
+    const was = contacts.length ? { deep: this.overlap(), pos: this.pos, s: this.s } : null; let gaveUp = false;
+    for (let part = 1; ; part *= .4) { if (was) { this.pos = was.pos; this.s = copy(was.s); } this.#shift(part === 1 ? x : x.map(v => v * part)); if (!was || this.overlap() <= max(.3, was.deep + .001)) break; if (part < .1) { this.pos = was.pos; this.s = was.s; this.place(); gaveUp = true; break; } }
+    if (gaveUp && !loosen) for (let i = 0; i < 3 && this.overlap() > .05; i++) this.step([], { hold, loosen: true });      // the parts that touch were in the way: a little room for the next step
+    return max(...x.map(abs));
+  }
+  #shift(x) {
     let i = 0;
     for (const j of ORDER) {
       const J = JOINTS[j], s = this.s[j]; if (J.kind === 'hinge') { s.bend += x[i++] / RAD; if (J.twist) s.twist += x[i++] / RAD; continue; }
