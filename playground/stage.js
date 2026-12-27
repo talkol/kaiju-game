@@ -86,7 +86,7 @@ export class Stage {
   }
 
   #ground() {
-    this.ground?.removeFromParent(); this.ground?.material.dispose(); this.mirror?.target.removeFromParent(); this.mirror?.dispose(); this.mirror = null;
+    this.ground?.removeFromParent(); this.ground?.geometry.dispose(); this.ground?.material.dispose(); this.mirror?.target.removeFromParent(); this.mirror?.dispose(); this.mirror = null;
     const T = this.tier, dawn = this.backdrop === 'dawn', mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 }), g = makeGrime(), P = positionWorld.xz;
     if (dawn) {
       const joint = v => { const w = fwidth(v).max(.02), d = abs(fract(v.div(6).add(.5)).sub(.5)).mul(6); return smoothstep(w.mul(1.5), w.mul(.5), d.sub(.05)).mul(clamp(float(.14).div(w), 0, 1)); };
@@ -123,7 +123,7 @@ export class Stage {
       const dark = ao(depth, normal, C); dark.resolutionScale = T.occlusion.scale; dark.samples.value = T.occlusion.samples; dark.radius.value = 7; dark.thickness.value = 9; dark.scale.value = 1.5;
 const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); main.contextNode = builtinAOContext(smooth.getTextureNode().sample(screenUV).r); this.passes.push(pre, dark, smooth);
     }
-    if (T.samples) { this.pipeline.outputColorTransform = true; this.pipeline.outputNode = main; } else { this.pipeline.outputColorTransform = false; const e = fxaa(renderOutput(main)); this.passes.push(e); this.pipeline.outputNode = e; }
+    if (T.samples) { this.pipeline.outputColorTransform = true; this.pipeline.outputNode = main; } else { this.pipeline.outputColorTransform = false; const e = fxaa(renderOutput(main)); this.passes.push(e, e.textureNode.renderTarget); this.pipeline.outputNode = e; }
     this.pipeline.needsUpdate = true;
   }
 

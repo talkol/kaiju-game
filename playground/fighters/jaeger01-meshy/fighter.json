@@ -1,0 +1,42 @@
+{
+ "stage": "Painted, but in one piece, so he has no other pose yet",
+ "made": "2026-12-27",
+ "files": {
+  "ultra": "ultra.glb",
+  "high": "high.glb",
+  "medium": "medium.glb",
+  "low": "low.glb"
+ },
+ "picture": {
+  "eye": [
+   74.77,
+   20.86,
+   115.14
+  ],
+  "target": [
+   0,
+   42.6,
+   0
+  ],
+  "fov": 38,
+  "aspect": 0.8,
+  "pose": "standing"
+ },
+ "poses": {
+  "standing": {
+   "body": {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "quat": [
+     0,
+     0,
+     0,
+     1
+    ]
+   }
+  }
+ }
+}

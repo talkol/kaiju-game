@@ -65,7 +65,7 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
 
   function facts() {
     const T = TIERS[S.tier], f = shown; if (!f) return; const same = new Set(Object.values(f.info.files)).size === 1, [w, h] = stage.pixels || [0, 0], over = f.triangles > T.triangles;
-    $('facts-title').textContent = T.name; const rows = [['Made for', T.device || 'Between Ultra and Medium'], ['Triangles', `${whole(f.triangles)} of ${thousand(T.triangles)}`, over], ['Draw calls', f.draws], ['Model file', (f.bytes / 1e6).toFixed(1) + ' MB'],
+    $('facts-title').textContent = T.name; const rows = [['Made for', T.device || 'Between Ultra and Medium'], ['Triangles', `${whole(f.triangles)} of ${thousand(T.triangles)}`, over], ['Draw calls', f.draws], ['Textures', f.textures ? `${f.textures[0] / 1024}K colour, ${f.textures[1] / 1024}K relief` : 'None'], ['Model file', (f.bytes / 1e6).toFixed(1) + ' MB'],
       ['Shadow map', `${T.shadow.size} px, ${{ contact: 'softens with distance', soft: 'soft', hard: 'hard' }[stage.edge]}`], ['Ambient occlusion', T.occlusion ? `${T.occlusion.samples} samples` : 'Off'], ['Reflections', T.reflection ? ({ 1: 'Full size', .5: 'Half size', .25: 'Quarter size' })[T.reflection.scale] : 'Sky only'], ['Anti-aliasing', T.samples ? `MSAA ${T.samples}×` : 'FXAA'],
       ['Resolution', `${w} × ${h}`], ['GPU time', stage.gpu ? stage.gpu.toFixed(1) + ' ms' : stage.renderer.backend.hasTimestamp === false ? 'Not available here' : 'Measuring'], ['Frames a second', pace ? Math.round(1000 / pace) : 'Measuring'], ['Drawn with', stage.backend]];
     $('numbers').replaceChildren(...rows.map(([k, v, bad]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; if (bad) d.className = 'over'; d.append(a, b); return d; }));
@@ -81,15 +81,16 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
   async function put(change = {}) {
     Object.assign(S, change); keep(); mark($('tiers'), S.tier); mark($('who'), S.fighter); const mine = ++turn;
     try {
-      const f = shown?.id === S.fighter && shown.info.files[shown.tier] === shown.info.files[S.tier] ? shown : await Fighter.load(S.fighter, S.tier); if (mine !== turn || closed) return;
-      const key = [f.id, S.tier, S.backdrop].join(); if (!ready.has(key)) { say(`Preparing ${TIERS[S.tier].name}`); await painted(); if (mine !== turn || closed) return; }
-      const first = !shown || shown.id !== f.id; if (f !== shown) { shown = f; f.pose(S.pose); stage.show(f); } stage.set({ tier: S.tier, backdrop: S.backdrop, camera }); if (first) look(S.view); fit(); pace = 0; wake(); facts();
+      const who = folder(S.fighter), key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
+      const f = shown?.id === who && shown.info.files[shown.tier] === shown.info.files[S.tier] ? shown : await Fighter.load(who, S.tier); if (mine === turn && !closed && fresh) await painted();
+      if (mine !== turn || closed) { if (f !== shown) f.dispose(); return; }
+      const old = shown, first = !old || old.id !== f.id; if (f !== old) { shown = f; if (!f.info.poses[S.pose]) S.pose = 'standing'; $('pose').value = S.pose; $('pose').disabled = Object.keys(f.info.poses).length < 2; f.pose(S.pose); stage.show(f); old?.dispose(); } stage.set({ tier: S.tier, backdrop: S.backdrop, camera }); if (first) look(S.view); fit(); pace = 0; wake(); facts();
       await stage.finish(); if (closed) return; ready.add(key); if (mine === turn) say('');
     } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); }
   }
 
-  const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id;
-  radios($('who'), people.map(p => ({ id: p.id, name: p.name, small: p.ready ? 'Grey shape' : 'Not modelled yet', off: !p.ready })), v => v !== S.fighter && put({ fighter: v }));
+  const people = await Fighter.list(), folder = id => { const p = people.find(p => p.id === id); return p.look ?? p.id; }; if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id;
+  radios($('who'), people.map(p => ({ id: p.id, name: p.name, small: !p.ready ? 'Not modelled yet' : p.look ? 'Painted' : 'Grey shape', off: !p.ready })), v => v !== S.fighter && put({ fighter: v }));
   radios($('tiers'), ORDER.map(t => ({ id: t, name: TIERS[t].name, small: thousand(TIERS[t].triangles) })), v => v !== S.tier && put({ tier: v })); arrows($('tiers')); arrows($('who')); mark($('tiers'), S.tier); mark($('who'), S.fighter);
   $('view').value = S.view; $('pose').value = S.pose; $('backdrop').value = S.backdrop;
   on($('view'), 'change', e => look(e.target.value)); on($('pose'), 'change', e => { S.pose = e.target.value; shown?.pose(S.pose); if (S.view === 'picture' && S.pose !== shown?.info.picture?.pose) own(); wake(); }); on($('backdrop'), 'change', e => put({ backdrop: e.target.value }));
