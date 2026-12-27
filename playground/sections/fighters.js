@@ -53,7 +53,7 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
   const aim = () => { const F = free(); camera.setViewOffset(F.w, F.h, (F.right - F.left) / 2, (F.bottom - F.top) / 2, F.w, F.h); };
   // His outline as the camera sees it: how far left, right, down and up he reaches, one metre in front of the eye.
   const outline = () => { const o = [9, -9, 9, -9], v = new THREE.Vector3(), m = new THREE.Matrix4(); camera.updateMatrixWorld(); shown.group.updateMatrixWorld(true); for (const j of Object.values(shown.joints)) for (const x of [j, ...j.children]) { if (!x.isMesh) continue; const p = x.geometry.attributes.position; m.multiplyMatrices(camera.matrixWorldInverse, x.matrixWorld);
-    for (let i = 0; i < p.count; i += 3) { v.fromBufferAttribute(p, i).applyMatrix4(m); const a = -v.x / v.z, b = -v.y / v.z; o[0] = Math.min(o[0], a); o[1] = Math.max(o[1], a); o[2] = Math.min(o[2], b); o[3] = Math.max(o[3], b); } } return o; };
+    for (let i = 0; i < p.count; i += p.count > 5000 ? 3 : 1) { v.fromBufferAttribute(p, i).applyMatrix4(m); const a = -v.x / v.z, b = -v.y / v.z; o[0] = Math.min(o[0], a); o[1] = Math.max(o[1], a); o[2] = Math.min(o[2], b); o[3] = Math.max(o[3], b); } } return o; };
   // Zooms and shifts the picture until he fills the free part.
   const fill = () => { const F = free(), [l, r, d, u] = outline(), w = F.w - F.left - F.right, h = F.h - F.top - F.bottom, k = Math.min(w / (r - l), h / (u - d)) * .93; camera.fov = 2 * Math.atan(F.h / 2 / k) * 180 / Math.PI; camera.setViewOffset(F.w, F.h, F.w / 2 + k * (l + r) / 2 - (F.left + w / 2), F.h / 2 - k * (d + u) / 2 - (F.top + h / 2), F.w, F.h); fit(); };
   function look(view) {
@@ -81,7 +81,7 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
   async function put(change = {}) {
     Object.assign(S, change); keep(); mark($('tiers'), S.tier); mark($('who'), S.fighter); const mine = ++turn;
     try {
-      const who = folder(S.fighter), key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
+      const who = S.fighter, key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
       const f = shown?.id === who && shown.info.files[shown.tier] === shown.info.files[S.tier] ? shown : await Fighter.load(who, S.tier); if (mine === turn && !closed && fresh) await painted();
       if (mine !== turn || closed) { if (f !== shown) f.dispose(); return; }
       const old = shown, first = !old || old.id !== f.id; if (f !== old) { shown = f; if (!f.info.poses[S.pose]) S.pose = 'standing'; $('pose').value = S.pose; $('pose').disabled = Object.keys(f.info.poses).length < 2; f.pose(S.pose); stage.show(f); old?.dispose(); } stage.set({ tier: S.tier, backdrop: S.backdrop, camera }); if (first) look(S.view); fit(); pace = 0; wake(); facts();
@@ -89,7 +89,7 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
     } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); }
   }
 
-  const people = await Fighter.list(), folder = id => { const p = people.find(p => p.id === id); return p.look ?? p.id; }; if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id;
+  const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id;
   radios($('who'), people.map(p => ({ id: p.id, name: p.name, small: !p.ready ? 'Not modelled yet' : p.look ? 'Painted' : 'Grey shape', off: !p.ready })), v => v !== S.fighter && put({ fighter: v }));
   radios($('tiers'), ORDER.map(t => ({ id: t, name: TIERS[t].name, small: thousand(TIERS[t].triangles) })), v => v !== S.tier && put({ tier: v })); arrows($('tiers')); arrows($('who')); mark($('tiers'), S.tier); mark($('who'), S.fighter);
   $('view').value = S.view; $('pose').value = S.pose; $('backdrop').value = S.backdrop;

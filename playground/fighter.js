@@ -7,18 +7,27 @@ const kept = (u, as) => { const k = String(u); if (!files.has(k)) files.set(k, g
 
 const pictures = o => new Set(Object.values(o.material).filter(v => v?.isTexture));
 
+// The edges of a shape as lines between its own points, so that they move with its bones.
+function edges(shape) {
+  const n = shape.attributes.position.count, ix = shape.index, many = ix ? ix.count : n, at = i => ix ? ix.getX(i) : i, seen = new Set(), out = []; for (let i = 0; i < many; i += 3) for (let k = 0; k < 3; k++) { const a = at(i + k), b = at(i + (k + 1) % 3), key = a < b ? a * n + b : b * n + a; if (!seen.has(key)) { seen.add(key); out.push(a, b); } }
+  const g = new THREE.BufferGeometry(); for (const k of ['position', 'skinIndex', 'skinWeight']) if (shape.attributes[k]) g.setAttribute(k, shape.attributes[k]); return g.setIndex(new THREE.BufferAttribute(new Uint32Array(out), 1));
+}
+
 export const list = () => kept(new URL('index.json', HOME), 'json');
-export const about = id => kept(new URL(`${id}/fighter.json`, HOME), 'json');
+const folder = async id => (await list()).find(f => f.id === id)?.look ?? id;      // `look` names the folder of his finished model, once he has one
+export const about = async id => kept(new URL(`${await folder(id)}/fighter.json`, HOME), 'json');
 
 export async function load(id, tier) {
-  const info = await about(id), url = new URL(`${id}/${info.files[tier]}`, HOME), bytes = await kept(url, 'arrayBuffer');
-  const { scene: group } = await new GLTFLoader().parseAsync(bytes.slice(0), new URL('.', url).href), joints = {}, meshes = []; let triangles = 0;
-  group.traverse(o => { if (o.name in info.poses.standing) joints[o.name] = o; if (o.isMesh) { meshes.push(o); for (const v of pictures(o)) v.anisotropy = 8; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; } });
+  const info = await about(id), url = new URL(`${await folder(id)}/${info.files[tier]}`, HOME), bytes = await kept(url, 'arrayBuffer');
+  const { scene: group } = await new GLTFLoader().parseAsync(bytes.slice(0), new URL('.', url).href), joints = {}, meshes = [], shapes = []; let triangles = 0;
+  group.traverse(o => { if (o.name in info.poses.standing) joints[o.name] = o; if (o.userData.shape) { o.visible = false; shapes.push(o); } else if (o.isMesh) { meshes.push(o); if (o.isSkinnedMesh) o.raycast = () => {}; for (const v of pictures(o)) v.anisotropy = 8; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; } });
   const missing = Object.keys(info.poses.standing).filter(j => !joints[j]); if (missing.length) throw new Error(`${id}, ${tier}: the file has no node for ${missing.join(', ')}`);
+  // A halfway bone turns with a joint, but only by its share: the kneecap by half of the knee's bend, cables at the neck by half of the neck's turn.
+  group.traverse(o => { const j = joints[o.userData.follows]; if (!j) return; const rest = o.quaternion.clone(), on = o.updateMatrixWorld; o.updateMatrixWorld = function (force) { this.quaternion.slerpQuaternions(rest, j.quaternion, this.userData.share); on.call(this, force); }; });
   let lines = null; const paint = meshes.map(o => o.material).find(m => m.map), textures = paint && [paint.map, paint.normalMap].map(t => t?.image.width ?? 0);      // pixels each way: colour, relief
   return { id, tier, info, group, joints, triangles, textures, draws: meshes.length, bytes: bytes.byteLength,
     // Gives back the memory on the graphics chip. A fighter with large textures has to do this before the next one is loaded many times over.
-    dispose() { for (const o of [...meshes, ...lines || []]) { for (const t of pictures(o)) t.dispose(); o.material.dispose(); o.geometry.dispose(); } },
+    dispose() { for (const o of [...meshes, ...shapes, ...lines || []]) { for (const t of pictures(o)) t.dispose(); o.material.dispose(); o.geometry.dispose(); o.skeleton?.dispose(); } },
     pose(name) { for (const [j, p] of Object.entries(info.poses[name])) { joints[j].position.fromArray(p.pos); joints[j].quaternion.fromArray(p.quat); } },
-    wires(on) { if (on && !lines) { const m = new THREE.LineBasicMaterial({ color: 0x5fe3f2, transparent: true, opacity: .5 }); lines = meshes.map(o => { const l = new THREE.LineSegments(new THREE.WireframeGeometry(o.geometry), m); l.frustumCulled = false; o.add(l); return l; }); } lines?.forEach(l => { l.visible = on; }); } };
+    wires(on) { if (on && !lines) { const m = new THREE.LineBasicMaterial({ color: 0x5fe3f2, transparent: true, opacity: .5 }); lines = meshes.map(o => { const l = new THREE.LineSegments(edges(o.geometry), m); if (o.isSkinnedMesh) Object.assign(l, { isSkinnedMesh: true, skeleton: o.skeleton, bindMode: o.bindMode, bindMatrix: o.bindMatrix, bindMatrixInverse: o.bindMatrixInverse }); l.raycast = () => {}; l.frustumCulled = false; o.add(l); return l; }); } lines?.forEach(l => { l.visible = on; }); } };
 }
