@@ -24,6 +24,9 @@ export const list = () => kept(new URL('index.json', HOME), 'json');
 const folder = async id => (await list()).find(f => f.id === id)?.look ?? id;      // `look` names the folder of his finished model, once he has one
 export const about = async id => kept(new URL(`${await folder(id)}/fighter.json`, HOME), 'json');
 
+// How he moves: the clips, weights and shapes that tools/make-moves.mjs made for him.
+export const moves = async id => kept(new URL(`${await folder(id)}/moves.json`, HOME), 'json');
+
 export async function load(id, tier) {
   const info = await about(id), url = new URL(`${await folder(id)}/${info.files[tier]}`, HOME), bytes = await kept(url, 'arrayBuffer');
   const { scene: group } = await new GLTFLoader().parseAsync(bytes.slice(0), new URL('.', url).href), joints = {}, meshes = [], shapes = []; let triangles = 0;

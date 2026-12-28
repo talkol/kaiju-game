@@ -6,6 +6,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { TIERS } from './tiers.js';
+import { Arena, DAWN, LIGHT, MIDDLE as LEVEL, REACH as WIDE, hazed } from './arena.js';
 
 const SUN = new THREE.Vector3(-.88, .37, .26).normalize();      // where the sun stands, in both backdrops
 const REACH = 58, MIDDLE = new THREE.Vector3(0, 44, 0);         // the shadow map covers this many metres round his middle
@@ -22,24 +23,27 @@ const studioSky = Fn(([d]) => mix(vec3(.30, .32, .34), vec3(.62, .65, .68), smoo
 const BACKDROPS = {
   dawn: { sky: dawnSky, sun: 0xffcf9f, power: 4.6, fill: .62, haze: .0017, exposure: 1.0, city: true },
   studio: { sky: studioSky, sun: 0xfff4e6, power: 2.9, fill: .62, haze: 0, exposure: 1.0, city: false },
+  arena: DAWN,                                                  // the arena brings its own ground, city and haze (arena.js)
 };
 
 // Shadow edges. Both compare many points round the one that counts, turned a little differently for every pixel.
-const shadowEdge = ({ edge, samples }, span) => Fn(({ depthTexture, shadowCoord, shadow }) => {
+// `reach` is half of what the map covers in metres: one number, or two where it is wider than high.
+const shadowEdge = ({ edge, samples }, span, reach = REACH) => Fn(({ depthTexture, shadowCoord, shadow }) => {
   const at = (uv, lift = 0) => texture(depthTexture, uv).compare(shadowCoord.z.sub(lift)), turn = interleavedGradientNoise(screenCoordinate.xy).mul(Math.PI * 2);
   if (edge === 'hard') return at(shadowCoord.xy);
-  let wide = float(.22 / (2 * REACH));                           // soft: 22 cm everywhere
+  const over = m => (Array.isArray(reach) ? m.div(vec2(2 * reach[0], 2 * reach[1])) : m.div(2 * reach));
+  let wide = float(.22);                          // soft: 22 cm everywhere
   if (edge === 'contact') {                                      // contact: as wide as the sun makes it at this distance from what casts the shadow
     const size = shadow.mapSize.x, blockers = float(0).toVar(), found = float(0).toVar();
     for (let i = 0; i < 12; i++) {
-      const p = shadowCoord.xy.add(vogelDiskSample(i, 12, turn).mul(1.6 / (2 * REACH))).mul(size), z = texture(depthTexture).load(p.toIVec2()).r, near = z.lessThan(shadowCoord.z.sub(1.5 / span));
+      const p = shadowCoord.xy.add(over(vogelDiskSample(i, 12, turn).mul(1.6))).mul(size), z = texture(depthTexture).load(p.toIVec2()).r, near = z.lessThan(shadowCoord.z.sub(1.5 / span));
       blockers.addAssign(select(near, z, 0)); found.addAssign(select(near, 1, 0));
     }
     const gap = select(found.greaterThan(0), shadowCoord.z.sub(blockers.div(found.max(1))).max(0).mul(span), 0);   // metres; nothing found means it is close, so a crisp edge
-    wide = clamp(gap.mul(.016), .05, 1.6).div(2 * REACH);
+    wide = clamp(gap.mul(.016), .05, 1.6);
   }
-  const lift = wide.mul(2 * REACH / span);                       // so that a slanted face does not shade itself
-  let sum = float(0); for (let i = 0; i < samples; i++) sum = sum.add(at(shadowCoord.xy.add(vogelDiskSample(i, samples, turn).mul(wide)), lift));
+  const lift = wide.div(span);                          // so that a slanted face does not shade itself
+  let sum = float(0); for (let i = 0; i < samples; i++) sum = sum.add(at(shadowCoord.xy.add(over(vogelDiskSample(i, samples, turn).mul(wide))), lift));
   return sum.div(samples);
 });
 
@@ -85,8 +89,21 @@ export class Stage {
     G.add(cars, flats); return G;
   }
 
+  // How the sunlight falls: from where, and how much its shadow map covers.
+  #light(arena) {
+    const c = this.sun.shadow.camera, [w, h] = arena ? WIDE : [REACH, REACH]; Object.assign(c, { left: -w, right: w, top: h, bottom: -h, far: arena ? 1000 : 900 }); c.updateProjectionMatrix(); this.reach = arena ? WIDE : REACH;
+    if (arena) { this.axes = [new THREE.Vector3(0, 1, 0).cross(LIGHT).normalize(), null]; this.axes[1] = LIGHT.clone().cross(this.axes[0]); this.centre(...this.middle || [0, 0]); } else { this.sun.target.position.copy(MIDDLE); this.sun.position.copy(SUN).multiplyScalar(260).add(MIDDLE); }
+  }
+  // Only in the arena: the light follows the fighter, in steps of whole points of the shadow map, so that the edges of shadows do not crawl.
+  centre(x, z) {
+    this.middle = [x, z]; if (!this.arena || !this.axes) return; const [X, Y] = this.axes, s = this.sun.shadow.mapSize.x, p = this.sun.target.position.set(x, LEVEL, z), a = 2 * WIDE[0] / s, b = 2 * WIDE[1] / s, u = p.dot(X), v = p.dot(Y);
+    p.addScaledVector(X, Math.round(u / a) * a - u).addScaledVector(Y, Math.round(v / b) * b - v); this.sun.position.copy(p).addScaledVector(LIGHT, 480);
+  }
+  // Only in the arena: something heavy hits the ground. `power` is about .3 for a step, 1 for a running step and 2 to 3 for a fall.
+  thump(x, z, power = 1) { this.arena?.thump(x, z, power); }
+
   #ground() {
-    this.ground?.removeFromParent(); this.ground?.geometry.dispose(); this.ground?.material.dispose(); this.mirror?.target.removeFromParent(); this.mirror?.dispose(); this.mirror = null;
+    this.ground?.removeFromParent(); this.ground?.geometry.dispose(); this.ground?.material.dispose(); this.mirror?.target.removeFromParent(); this.mirror?.dispose(); this.mirror = null; this.ground = null; if (BACKDROPS[this.backdrop].arena) return;
     const T = this.tier, dawn = this.backdrop === 'dawn', mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 }), g = makeGrime(), P = positionWorld.xz;
     if (dawn) {
       const joint = v => { const w = fwidth(v).max(.02), d = abs(fract(v.div(6).add(.5)).sub(.5)).mul(6); return smoothstep(w.mul(1.5), w.mul(.5), d.sub(.05)).mul(clamp(float(.14).div(w), 0, 1)); };
@@ -105,21 +122,24 @@ export class Stage {
 
   // Everything that depends on the tier or the backdrop. The shaders are built with the next picture.
   set({ tier = this.tierId, backdrop = this.backdrop, camera = this.camera }) {
-    const newLight = backdrop !== this.backdrop; Object.assign(this, { tierId: tier, tier: TIERS[tier], backdrop, camera }); const T = this.tier, B = BACKDROPS[backdrop], S = this.scene, R = this.renderer;
+    const newLight = backdrop !== this.backdrop, newArena = BACKDROPS[backdrop].arena && (newLight || tier !== this.tierId || camera !== this.camera); Object.assign(this, { tierId: tier, tier: TIERS[tier], backdrop, camera }); const T = this.tier, B = BACKDROPS[backdrop], S = this.scene, R = this.renderer;
     if (newLight) {
+      if (B.arena) { this.arena = new Arena(); S.add(this.arena.group); } else { this.arena?.dispose(); this.arena = null; }
       const sky = new THREE.Scene(); sky.backgroundNode = B.sky(positionWorldDirection); const make = new THREE.PMREMGenerator(R); this.light?.dispose(); this.light = make.fromScene(sky, 0, .1, 100); make.dispose();
       S.environment = this.light.texture; S.environmentIntensity = B.fill; S.backgroundNode = B.sky(positionWorldDirection); this.sun.color.set(B.sun); this.sun.intensity = B.power; R.toneMappingExposure = B.exposure; this.town.visible = B.city;
-      if (B.haze) { const away = positionWorld.sub(cameraPosition), low = exp(positionWorld.y.max(0).mul(-.007)), amount = exp(away.length().mul(B.haze).mul(low).pow(1.35).negate()).oneMinus(); S.fogNode = fog(B.sky(vec3(away.x, away.y.max(0).mul(.25), away.z).normalize()), amount); } else S.fogNode = null;
+      if (B.haze) { const away = positionWorld.sub(cameraPosition), low = exp(positionWorld.y.max(0).mul(-.007)), amount = exp(away.length().mul(B.haze).mul(low).pow(1.35).negate()).oneMinus(); S.fogNode = fog(B.sky(vec3(away.x, away.y.max(0).mul(.25), away.z).normalize()), amount); } else if (B.arena) { const h = hazed(); S.fogNode = fog(h.rgb, h.a); } else S.fogNode = null;
+      this.#light(B.arena);
     }
+    if (newArena) this.arena.set(tier, T, camera);
     const h = this.sun.shadow; if (h.mapSize.x !== T.shadow.size) { h.mapSize.set(T.shadow.size, T.shadow.size); h.map?.dispose(); h.map = null; } this.edge = T.shadow.edge === 'contact' && this.backend !== 'WebGPU' ? 'soft' : T.shadow.edge;      // WebGL 2 cannot read distances from a shadow map
-    h.filterNode = shadowEdge({ ...T.shadow, edge: this.edge }, h.camera.far - h.camera.near);
+    h.filterNode = shadowEdge({ ...T.shadow, edge: this.edge }, h.camera.far - h.camera.near, this.reach); h.normalBias = B.arena ? .1 + 340 / T.shadow.size : .12;
     this.#ground(); this.#effects(); this.resize(); this.gpu = null; this.frames = 0;
   }
 
   #effects() {
     for (const p of this.passes || []) p.dispose?.(); const T = this.tier, S = this.scene, C = this.camera, main = pass(S, C, { samples: T.samples }); this.passes = [main];
     if (T.occlusion) {
-      const pre = pass(S, C); pre.transparent = false; pre.setMRT(mrt({ output: normalView })); const depth = pre.getTextureNode('depth'), normal = pre.getTextureNode();
+      const pre = pass(S, C); pre.transparent = false; if (this.arena) pre.setLayers(new THREE.Layers()); pre.setMRT(mrt({ output: normalView })); const depth = pre.getTextureNode('depth'), normal = pre.getTextureNode();
       const dark = ao(depth, normal, C); dark.resolutionScale = T.occlusion.scale; dark.samples.value = T.occlusion.samples; dark.radius.value = 7; dark.thickness.value = 9; dark.scale.value = 1.5;
 const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); main.contextNode = builtinAOContext(smooth.getTextureNode().sample(screenUV).r); this.passes.push(pre, dark, smooth);
     }
@@ -136,6 +156,7 @@ const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); mai
   async finish() { this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }
 
   draw() {
+    this.arena?.tick();
     const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
     this.pipeline.render();

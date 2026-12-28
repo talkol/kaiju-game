@@ -1,0 +1,14 @@
+/* Walking. The shared look is in style.css; everything here belongs to this section only. */
+.wk-pad { position: fixed; z-index: 1; left: max(20px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); display: grid; grid-template: ". ahead ." 64px "left back right" 64px / 64px 64px 64px; gap: 6px; touch-action: none; }
+.wk-pad button { border: 1px solid var(--edge); background: rgba(17, 21, 24, .58); border-radius: 6px; display: grid; place-items: center; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.wk-pad svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.wk-pad .held { background: rgba(255, 181, 71, .24); border-color: var(--amber); color: var(--amber); } .wk-pad .run { background: var(--amber); color: #14181b; }
+.wk-side { position: fixed; z-index: 1; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: grid; gap: 6px; justify-items: stretch; }
+.wk-side button { min-height: 48px; min-width: 124px; padding: 6px 16px; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.wk-side #out { min-height: 64px; border-color: #ff7a5c; font-weight: 600; font-size: 17px; } .wk-side #out:active { background: #ff7a5c; color: #14181b; } .wk-side #out:disabled { border-color: var(--edge); color: var(--soft); }
+.wk-side #tell[aria-pressed=true] { border-color: var(--cyan); color: var(--cyan); }
+.wk-facts { position: fixed; z-index: 1; right: max(20px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); width: 230px; padding: 10px 14px; background: var(--plate); border: 1px solid var(--edge); border-radius: 3px; pointer-events: none; }
+.wk-facts dd { font-variant-numeric: tabular-nums; margin: 0; } .wk-bar { height: 4px; margin: 2px 0 6px; background: var(--edge); } .wk-bar i { display: block; height: 100%; background: var(--amber); transform-origin: left; }
+.wk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 899px) and (orientation: portrait) { .wk-facts { top: calc(max(10px, env(safe-area-inset-top)) + 58px); } }
+@media (max-height: 420px) { .wk-pad { grid-template: ". ahead ." 56px "left back right" 56px / 60px 60px 60px; bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side { bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side #out { min-height: 56px; } }

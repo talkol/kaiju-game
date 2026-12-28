@@ -1,0 +1,66 @@
+// Walking: one fighter alone in the arena. Steps, running, falling and getting up as section 3 of the brief describes view mode.
+import { Stage } from '../stage.js';
+import * as Fighter from '../fighter.js';
+import * as plan from '../arena-plan.js';
+import { TIERS } from '../tiers.js';
+import { chosen } from '../chosen.js';
+import { WalkView } from './walking-view.js';
+
+export const id = 'walking', title = 'Walking';
+
+const WAYS = { ahead: ['Step forward', 'M12 19V5M5.5 11.5 12 5l6.5 6.5'], left: ['Step left', 'M19 12H5M11.5 5.5 5 12l6.5 6.5'], back: ['Step back', 'M12 5v14M5.5 12.5 12 19l6.5-6.5'], right: ['Step right', 'M5 12h14M12.5 5.5 19 12l-6.5 6.5'] };
+const KEYS = { ArrowUp: 'ahead', KeyW: 'ahead', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+const PAGE = `
+<link rel="stylesheet" href="${new URL('walking.css', import.meta.url).href}">
+<div class="stage"><canvas id="picture" tabindex="0" aria-label="The fighter in the city, from behind. Arrow keys or W, A, S and D step, a double press runs, K knocks him out. Drag to look round, pinch or scroll to zoom."></canvas><p id="wait" role="status">Loading</p></div>
+<div class="wk-pad" role="group" aria-label="Steps">${Object.entries(WAYS).map(([k, [name, d]]) => `<button type="button" data-way="${k}" style="grid-area:${k}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`).join('')}</div>
+<div class="wk-side"><button type="button" id="tell" aria-pressed="false" aria-controls="facts">Details</button><button type="button" id="out">Knock out</button></div>
+<section class="wk-facts" id="facts" aria-label="Details" hidden><dl id="numbers"></dl></section><p class="wk-say" id="say" role="status"></p>`;
+
+export async function open(main) {
+  main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; for (const k of ['fighter', 'tier']) if (asked.get(k)) S[k] = asked.get(k); if (!TIERS[S.tier]) S.tier = 'high';
+  const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); }, tell = text => { if ($('say').textContent !== text) $('say').textContent = text; };
+  const canvas = $('picture'), stage = new Stage(canvas), view = new WalkView(plan.SOLIDS); let closed = false, shown = null, W = null, until = 0, last = 0, spare = 0, pace = 0, seen = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
+  const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
+
+  // ---- What the player does
+  const press = way => { W?.press(way); wake(); mark(); }, release = way => { W?.release(way); mark(); }, letGo = () => { W?.letGo(); mark(); }, out = () => { W?.knockOut(); wake(); };
+  const mark = () => { for (const b of main.querySelectorAll('[data-way]')) { const h = W?.held[b.dataset.way]; b.classList.toggle('held', !!h); b.classList.toggle('run', !!h?.run && W.energy > 0); } };
+  for (const b of main.querySelectorAll('[data-way]')) { const way = b.dataset.way; on(b, 'pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(way); }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, ev, () => release(way)); on(b, 'contextmenu', e => e.preventDefault()); on(b, 'keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(way); } }); on(b, 'keyup', e => { if (e.key === ' ' || e.key === 'Enter') release(way); }); }
+  on(document, 'keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const way = KEYS[e.code]; if (way) { e.preventDefault(); if (!e.repeat) press(way); } else if (e.code === 'KeyK' && !e.repeat) out(); });
+  on(document, 'keyup', e => { const way = KEYS[e.code]; if (way) release(way); }); on(window, 'blur', letGo); on(document, 'visibilitychange', () => { if (document.hidden) letGo(); wake(); });
+  on($('out'), 'click', out); on($('tell'), 'click', () => { const o = $('facts').hidden; $('facts').hidden = !o; $('tell').setAttribute('aria-pressed', o); facts(); wake(); });
+  // One finger or the mouse looks round, two fingers zoom.
+  const fingers = new Map(); let apart = 0; const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  on(canvas, 'pointerdown', e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) apart = spread(); view.hold(); wake(); });
+  on(canvas, 'pointermove', e => { const p = fingers.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; if (fingers.size === 1) view.turn(dx, dy); else if (fingers.size === 2) { const n = spread(); if (apart > 0) view.zoomBy(n / apart); apart = n; view.hold(); } wake(); });
+  for (const ev of ['pointerup', 'pointercancel']) on(canvas, ev, e => { fingers.delete(e.pointerId); view.hold(); }); on(canvas, 'wheel', e => { e.preventDefault(); view.zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? .04 : .0016))); wake(); }, { passive: false });
+
+  // ---- What happens
+  const heard = (what, d = {}) => { if (d.power) { stage.thump(d.x, d.z, d.power); view.thump(d.power * (what === 'step' && W?.mode === 'feet' ? .35 : 1)); } if (what === 'back') { view.jump(eye(), W.face); } if (what === 'out') tell('Knocked out'); if (what === 'up') tell('On his feet'); if (what === 'gone') tell('He fell into the chasm'); mark(); };
+  const state = () => { if (!W) return ''; if (W.mode === 'gone') return 'Fallen into the chasm'; if (W.mode === 'skid') return W.skid.step > 0 ? 'Catching himself' : 'Sliding'; if (W.mode === 'body') return W.asleep > 0 ? 'Knocked out' : W.state === 'rising' ? 'Getting up' : W.down ? 'Down: press a step' : 'Falling'; return !W.stride ? 'Standing' : W.speed > W.facts['walk-ahead'].speed * 1.25 ? 'Running' : 'Walking'; };
+  const eye = () => { const [x, , z] = W.now.pelvis, H = W.tall; return W.mode === 'gone' ? seen : seen = [x, W.mode === 'body' ? Math.max(H * .55, W.now.pelvis[1] + 6) : H * 1.12, z]; };
+  const wear = p => { for (const [j, q] of Object.entries(p.turns)) shown.joints[j].quaternion.fromArray(q); shown.joints.pelvis.position.fromArray(p.pelvis); };
+  function facts() {
+    if ($('facts').hidden || !W) return; const rows = [['Fighter', S.name], ['State', state()], ['Speed', `${W.speed.toFixed(0)} m/s`], ['Energy', Math.round(W.energy)], ['Tier', TIERS[S.tier].name], ['Frames a second', pace ? Math.round(1000 / pace) : 'Measuring'], ['GPU time', stage.gpu ? stage.gpu.toFixed(1) + ' ms' : 'Not available'], ['Drawn with', stage.backend]];
+    $('numbers').replaceChildren(...rows.flatMap(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); if (k !== 'Energy') return [d]; const bar = document.createElement('div'), i = document.createElement('i'); bar.className = 'wk-bar'; bar.style.display = 'block'; i.style.transform = `scaleX(${W.energy / 100})`; bar.append(i); return [d, bar]; }));
+  }
+
+  // The simulation always takes steps of the same length. A picture shows him between the last two of them.
+  const TICK = 1 / 60, fit = () => { if (!stage.tier) return; stage.resize(); const w = canvas.clientWidth, h = canvas.clientHeight; if (w && h) view.frame(w, h); };
+  const busy = () => W && (W.mode !== 'feet' || W.stride || Object.keys(W.held).length), advance = dt => { spare = Math.min(spare + dt, TICK * 6); while (spare >= TICK) { W.step(); spare -= TICK; } };
+  const frame = now => { if (closed || !W) return; if (busy()) wake(4000); if (now > until || document.hidden) { last = 0; return; } const dt = last ? Math.min(.1, (now - last) / 1000) : TICK; if (last && stage.frames > 20) pace = pace ? pace * .94 + (now - last) * .06 : now - last; last = now; advance(dt); draw(dt); };
+  const draw = dt => { wear(W.pose(spare / TICK)); shown.group.visible = W.mode !== 'gone'; view.update(dt, eye(), W.mode === 'body' ? view.face : W.face, W.mode === 'body'); stage.centre(W.now.pelvis[0], W.now.pelvis[2]); $('out').disabled = W.asleep > 0 || W.mode === 'gone'; stage.draw(); };
+
+  try { await stage.start({ webgl: asked.has('webgl') }); shut.push(() => { stage.renderer.setAnimationLoop(null); stage.renderer.dispose(); }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
+  if (closed) return close;
+  try {
+    const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id; S.name = people.find(p => p.id === S.fighter).name; say(`Preparing ${TIERS[S.tier].name}`);
+    const [{ Walker }, { load }, { Skeleton }, f] = await Promise.all([import('../walker.js'), import('../ragdoll.js'), import('../skeleton.js'), Fighter.load(S.fighter, S.tier)]), [J, moves] = await Promise.all([load(), Fighter.moves(S.fighter)]); if (closed) { f.dispose(); return close; } shown = f; shut.push(() => f.dispose()); f.pose('standing');
+    W = new Walker(J, new Skeleton(f.info.poses.standing), moves, { rim: plan.EDGE, solids: plan.SOLIDS, inside: plan.inside, start: plan.START }, heard); shut.push(() => { const w = W; W = null; w.end(); });
+    await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); }); if (closed) return close; stage.show(f); stage.set({ tier: S.tier, backdrop: 'arena', camera: view.camera }); fit(); view.jump(eye(), W.face); draw(TICK); await stage.finish(); say(''); if (closed) return close;
+  } catch (e) { console.error(e); say(`Walking did not load. ${e.message}`, true); return close; }
+  const watch = new ResizeObserver(() => { fit(); wake(); }); watch.observe(canvas); shut.push(() => watch.disconnect()); const clock = setInterval(() => { facts(); if (W?.mode === 'body') tell(state()); }, 150); shut.push(() => clearInterval(clock)); wake(); stage.renderer.setAnimationLoop(frame);
+  window.walking = { stage, view, S, W, advance, draw, state, heard, wake, stop: () => stage.renderer.setAnimationLoop(null), go: () => stage.renderer.setAnimationLoop(frame) }; shut.push(() => delete window.walking);      // for tools and the console
+  return close;
+}
