@@ -1,0 +1,64 @@
+{
+  "joints": { "pelvis": "locomotion", "hip_l": "locomotion", "hip_r": "locomotion", "knee_l": "locomotion", "knee_r": "locomotion", "ankle_l": "locomotion", "ankle_r": "locomotion", "waist": "upper", "neck": "upper", "shoulder_l": "upper", "shoulder_r": "upper", "elbow_l": "upper", "elbow_r": "upper" },
+  "parts": {
+    "pelvis": { "name": "Hips", "zone": "torso", "armor": [
+      { "name": "Side skirts", "rank": 3, "box": [[9.5, null], null, null], "both": true },
+      { "name": "Belt", "rank": 3, "box": [null, [-0.2, 4], null] },
+      { "name": "Centre plates", "rank": 3, "box": [[-3, 3], [null, 0.5], null] }
+    ], "rest": { "name": "Hip sockets and cables", "rank": 1 } },
+    "waist": { "name": "Torso", "zone": "torso", "armor": [
+      { "name": "Gap between the chest plates", "rank": 1, "box": [[-0.8, 0.8], [null, 18], [4, null]] },
+      { "name": "Chest plates", "rank": 4, "box": [null, [-2, 20.3], [5, null]] },
+      { "name": "Vents", "rank": 2, "box": [[2, 9.5], [9, 17.5], [null, -8]], "both": true },
+      { "name": "Back plates", "rank": 3, "box": [[2, null], [8, 20], [null, -3]], "both": true },
+      { "name": "Railing", "rank": 2, "box": [null, [20.3, null], null] },
+      { "name": "Ladder", "rank": 2, "box": [[-2, 2], null, [null, -6]] }
+    ], "rest": { "name": "Machinery", "rank": 1 } },
+    "neck": { "name": "Head", "zone": "head", "armor": [
+      { "name": "Windows", "rank": 1, "box": [null, [3, 4.3], [-3, null]] },
+      { "name": "Dome", "rank": 3, "box": [null, [2, null], null] }
+    ], "rest": { "name": "Neck", "rank": 1 } },
+    "shoulder_l": { "name": "Left upper arm", "zone": "limb", "armor": [
+      { "name": "Platform", "rank": 2, "box": [null, [7.5, null], null] },
+      { "name": "Shoulder plate", "rank": 4, "box": [[1.5, null], [-10.2, 7.5], null] },
+      { "name": "Arm housing", "rank": 3, "box": [null, [-10.2, -3.5], null] },
+      { "name": "Elbow cover", "rank": 3, "box": [[1.5, null], [null, -12.3], null] }
+    ], "rest": { "name": "Shoulder and elbow joints", "rank": 1 } },
+    "shoulder_r": { "name": "Right upper arm", "mirror": "shoulder_l", "lacks": ["Elbow cover"] },
+    "elbow_l": { "name": "Left forearm", "zone": "limb", "armor": [
+      { "name": "Fist", "rank": 5, "box": [null, [null, -10.2], null] },
+      { "name": "Forearm plates", "rank": 3, "box": [null, [-10.2, -1.8], null] }
+    ], "rest": { "name": "Elbow", "rank": 1 } },
+    "elbow_r": { "name": "Right forearm", "zone": "limb", "armor": [
+      { "name": "Sword housing", "rank": 3, "box": [null, [null, -1.5], null] }
+    ], "rest": { "name": "Elbow", "rank": 1 } },
+    "sword": { "name": "Sword", "joint": "elbow_r", "begins": [null, [null, -14.6], null], "zone": "limb", "armor": [
+      { "name": "Shaft and bracket at the handle", "rank": 2, "box": [null, [-24.5, null], null] },
+      { "name": "Blade at the handle", "rank": 2, "box": [null, [-32, null], null] }
+    ], "rest": { "name": "Blade", "rank": 4 } },
+    "hip_l": { "name": "Left thigh", "zone": "limb", "armor": [
+      { "name": "Knee discs", "rank": 3, "box": [null, [null, -16.5], [3.5, null]] },
+      { "name": "Thigh plates", "rank": 3, "box": [null, [-13, -4.5], null] },
+      { "name": "Upper thigh plate", "rank": 3, "box": [[3, null], [-4.5, null], null] }
+    ], "rest": { "name": "Hip ring, knee and pistons", "rank": 1 } },
+    "hip_r": { "name": "Right thigh", "mirror": "hip_l" },
+    "knee_l": { "name": "Left shin", "zone": "limb", "armor": [
+      { "name": "Shin guard", "rank": 4, "box": [null, [-18, -0.5], [1.5, null]] },
+      { "name": "Calf plates", "rank": 3, "box": [null, [-18, -0.5], [null, -3]] },
+      { "name": "Side plate", "rank": 3, "box": [[3, null], [-18, -1], null] }
+    ], "rest": { "name": "Pistons and ankle end", "rank": 1 } },
+    "knee_r": { "name": "Right shin", "mirror": "knee_l" },
+    "ankle_l": { "name": "Left foot", "zone": "limb", "armor": [
+      { "name": "Foot", "rank": 5, "box": [null, [null, -2.4], null] },
+      { "name": "Instep plate", "rank": 4, "box": [null, null, [2, null]] }
+    ], "rest": { "name": "Ankle", "rank": 1 } },
+    "ankle_r": { "name": "Right foot", "mirror": "ankle_l" }
+  },
+  "edges": [
+    { "name": "Inner edge", "part": "sword", "facing": [0.98, 0, 0.2], "line": [[4.42, -24.6, 1.26], [4.44, -30, 1.24], [4.32, -40, 1.2], [4.34, -53.6, 0.74], [3.52, -57.3, 0.64], [2.2, -61.2, 0.45], [-0.02, -66.6, 0.08]] },
+    { "name": "Rear edge", "part": "sword", "facing": [-0.45, 0, -0.89], "line": [[-1.54, -24.6, -3.16], [-1.67, -30, -3.15], [-1.74, -40, -3], [-1.5, -53.6, -2.9], [-1.17, -56.8, -2.23], [-0.57, -61.2, -1.2], [-0.02, -66.6, 0.08]] }
+  ],
+  "points": [
+    { "name": "Tip", "part": "sword", "at": [-0.02, -66.6, 0.08], "facing": [0, -1, 0] }
+  ]
+}

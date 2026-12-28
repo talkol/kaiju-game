@@ -1,0 +1,42 @@
+{
+  "joints": { "pelvis": "locomotion", "hip_l": "locomotion", "hip_r": "locomotion", "knee_l": "locomotion", "knee_r": "locomotion", "ankle_l": "locomotion", "ankle_r": "locomotion", "waist": "upper", "neck": "upper", "shoulder_l": "upper", "shoulder_r": "upper", "elbow_l": "upper", "elbow_r": "upper" },
+  "parts": {
+    "pelvis": { "name": "Hips", "zone": "torso", "armor": [
+      { "name": "Back hide", "rank": 3, "box": [null, null, [null, -4]] }
+    ], "rest": { "name": "Belly", "rank": 2 } },
+    "waist": { "name": "Torso", "zone": "torso", "armor": [
+      { "name": "Shoulder stones", "rank": 4, "box": [[12, null], [17, 27.5], null], "both": true },
+      { "name": "Breastbone", "rank": 3, "box": [[-1, 1], [null, 14], [8, null]] },
+      { "name": "Open ribs", "rank": 1, "box": [[-13, 13], [-5.5, 14], [7, null]] },
+      { "name": "Studded back", "rank": 3, "box": [null, [14, null], null] }
+    ], "rest": { "name": "Flanks and lower back", "rank": 2 } },
+    "neck": { "name": "Head", "zone": "head", "armor": [
+      { "name": "Eyes", "rank": 1, "box": [[-10, 10], [-4.6, -2.2], [11, null]] },
+      { "name": "Nape", "rank": 3, "box": [[-9, 9], [6, null], [null, 3]] },
+      { "name": "Brow stone", "rank": 4, "box": [null, [-2.2, null], null] },
+      { "name": "Brow stone at the sides", "rank": 4, "box": [[11, null], [-5, null], null], "both": true }
+    ], "rest": { "name": "Jaw and throat", "rank": 2 } },
+    "shoulder_l": { "name": "Left upper arm", "zone": "limb", "armor": [
+      { "name": "Arm stones", "rank": 4, "box": [[1, null], [-8, null], null] }
+    ], "rest": { "name": "Arm hide", "rank": 2 } },
+    "shoulder_r": { "name": "Right upper arm", "mirror": "shoulder_l" },
+    "elbow_l": { "name": "Left forearm", "zone": "limb", "armor": [
+      { "name": "Club", "rank": 5, "box": [null, [null, -12], null] }
+    ], "rest": { "name": "Forearm hide", "rank": 2 } },
+    "elbow_r": { "name": "Right forearm", "mirror": "elbow_l" },
+    "hip_l": { "name": "Left thigh", "zone": "limb", "armor": [
+      { "name": "Thigh stones", "rank": 4, "box": [[3.2, null], [-12.6, 4.8], [-3.5, 6]] }
+    ], "rest": { "name": "Thigh hide", "rank": 2 } },
+    "hip_r": { "name": "Right thigh", "mirror": "hip_l" },
+    "knee_l": { "name": "Left shin", "zone": "limb", "armor": [
+      { "name": "Shin stones", "rank": 4, "box": [null, [-18.3, 0.5], [1.7, null]] }
+    ], "rest": { "name": "Shin hide", "rank": 2 } },
+    "knee_r": { "name": "Right shin", "mirror": "knee_l" },
+    "ankle_l": { "name": "Left foot", "zone": "limb", "armor": [
+      { "name": "Toe and heel stones", "rank": 5, "box": [null, [null, -4.2], null] }
+    ], "rest": { "name": "Ankle", "rank": 2 } },
+    "ankle_r": { "name": "Right foot", "mirror": "ankle_l" }
+  },
+  "edges": [],
+  "points": []
+}
