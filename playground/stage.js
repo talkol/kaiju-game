@@ -8,6 +8,7 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { TIERS } from './tiers.js';
 import { meter } from './meter.js';
 import { Arena, DAWN, LIGHT, MIDDLE as LEVEL, REACH as WIDE, hazed } from './arena.js';
+import { hear } from './sound.js';
 
 const SUN = new THREE.Vector3(-.88, .37, .26).normalize();      // where the sun stands, in both backdrops
 const REACH = 58, MIDDLE = new THREE.Vector3(0, 44, 0);         // the shadow map covers this many metres round his middle
@@ -180,7 +181,7 @@ const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); mai
     this.arena?.tick();
     const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
-    this.pipeline.render(); meter.drew(this);
+    this.pipeline.render(); meter.drew(this); hear(this);
     if (time) { const smooth = (was, ms) => was === null ? ms : was * .8 + ms * .2, from = performance.now(); Promise.all([this.timer.end(), this.renderer.backend.device?.queue.onSubmittedWorkDone().then(() => performance.now() - from)]).then(([t, ms]) => { this.busy = false; if (t && t.delta > 0) this.gpu = smooth(this.gpu, t.delta); if (ms) this.wait = smooth(this.wait, ms); }, () => { this.busy = false; }); }
   }
 }

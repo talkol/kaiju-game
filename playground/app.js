@@ -2,6 +2,7 @@
 import { MODES } from './modes.js';
 import { menu } from './menu.js';
 import { choose } from './chosen.js';
+import './sound.js';      // from the start, because browsers only allow sound after a tap or a click, and the Start button is one
 import { meter } from './meter.js';
 import { dismiss } from './dialog.js';
 import { verdict } from './verdict.js';
