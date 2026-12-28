@@ -72,11 +72,14 @@ export class Walker {
   step() { this.start(); if (this.bodily) this.world.step(RULES.tick); this.finish(); }
   finish() { const f = this.then; this.then = null; this.bodily = false; f?.(); }
   start() {
-    this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; this.before = this.now; if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + RULES.gain * dt);
+    this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; this.before = this.now; this.was = this.root; if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + RULES.gain * dt);
     if (this.mode === 'feet') this.#walk(dt); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); }
   }
   // The pose between the last two steps, for the drawing.
   pose(part = 1) { const a = this.before, b = this.now; if (part >= 1 || this.mode === 'gone') return b; const turns = {}; for (const j of ORDER) turns[j] = qmix(a.turns[j], b.turns[j], part); return { turns, pelvis: [0, 1, 2].map(k => blend(a.pelvis[k], b.pelvis[k], part)) }; }
+
+  // The place on the ground that he moves by, between the last two steps as well.
+  spot(part = 1) { const a = this.was || this.root, b = this.root; return part >= 1 || this.mode === 'gone' ? [...b] : [0, 1].map(k => blend(a[k], b[k], part)); }
 
   // ---- Walking and running
   #pace(way, run) { return this.facts[(run ? 'run-' : 'walk-') + way].speed; }

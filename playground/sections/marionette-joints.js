@@ -93,8 +93,8 @@ export function joints(C) {
     // One picture further. Returns whether anything still moves.
     step() {
       const A = S.act; let busy = false; if (A?.kind === 'pose' && C.dirty) { const was = A.left; A.left = C.puppet.drag(A.to, { depth: C.gaze(A.to) }); if (Math.abs((was ?? 1e9) - A.left) > .01) busy = true; }
-      if (S.turning?.due) turn(); if (S.last) { ended(); C.roomy(); busy = true; } return C.puppet.land() || busy;
+      if (S.turning?.due) turn(); if (S.last) { ended(); C.roomy(); busy = true; } return (C.track?.walks ? false : C.puppet.land()) || busy;      // in a fight he may be in the air for a moment
     },
-    draw(touching) { marks.draw({ view, touching, puppet: C.puppet, spots: S.spots, picked: S.picked, hover: S.hover, pulled: S.act?.kind === 'pose', chain: S.act?.chain, coarse: S.touch }); show(); },
+    draw(touching) { marks.draw({ view, touching, moved: C.track?.set, puppet: C.puppet, spots: S.spots, picked: S.picked, hover: S.hover, pulled: S.act?.kind === 'pose', chain: S.act?.chain, coarse: S.touch }); show(); },
   };
 }

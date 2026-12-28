@@ -421,7 +421,7 @@ export class Arena {
     const i = slide ? BLOWS + this.slide : this.blow; if (slide) this.slide = (this.slide + 1) % SLIDES; else this.blow = (this.blow + 1) % BLOWS; this.spots[i].set(...at, this.now); this.sides[i].set(...out, sparks ? -power : power); }
 
   // Moves the time on. Steps are kept short, so that a pause does not make everything jump.
-  tick() { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last); this.last = t; clock.value = this.now; this.rough.value = this.now < this.calm ? 1 : 0; if (this.fire && this.hearth) this.fire.value.set(...this.hearth, .8 + .22 * Math.sin(this.now * 7.3) * Math.sin(this.now * 12.1)); }
+  tick(pace = 1) { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.last = t; clock.value = this.now; this.rough.value = this.now < this.calm ? 1 : 0; if (this.fire && this.hearth) this.fire.value.set(...this.hearth, .8 + .22 * Math.sin(this.now * 7.3) * Math.sin(this.now * 12.1)); }
 }
 const step2 = v => smoothstep(.22, .28, v).mul(smoothstep(.80, .74, v));
 export { hazed };

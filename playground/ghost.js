@@ -1,0 +1,41 @@
+// What control mode shows of the fight beside the pose that is being made: how the player's fighter stands right now, in see-through white, and his opponent
+// as a thin cloud of dots (section 6 of the brief). No interface, so the game can use this file as it is.
+import * as THREE from 'three';
+import { cameraProjectionMatrix, float, instancedDynamicBufferAttribute, normalView, positionView, positionViewDirection, smoothstep, uniform, uv, vec3, vec4 } from 'three/tsl';
+
+// `fighter` is loaded (fighter.js). Returns another figure of him, all in white. It is always behind everything solid, wherever it stands, so that it never covers the pose that is being made.
+export function ghost(fighter) {
+  // He is drawn twice: first only his distance, and then what of him is nearest. Else his far side would show through, and his arms through his chest.
+  const seen = cameraProjectionMatrix.mul(vec4(positionView, 1)), far = positionView.z.negate().sub(60).div(900).clamp(0, 1), place = vec4(seen.xy, far.mul(.0009).add(.999).mul(seen.w), seen.w);
+  const deep = new THREE.MeshBasicNodeMaterial({ transparent: true, colorWrite: false }), white = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); deep.vertexNode = white.vertexNode = place;
+  const rim = normalView.dot(positionViewDirection).abs().oneMinus(); white.colorNode = vec3(.92, .96, 1); white.opacityNode = rim.pow(1.5).mul(.55).add(.13);
+  const twin = fighter.twin(white); for (const o of twin.skins) { const first = o.clone(); first.material = deep; first.frustumCulled = false; first.raycast = () => {}; first.renderOrder = 7; o.renderOrder = 8; o.parent.add(first); }
+  return { ...twin, dispose() { deep.dispose(); white.dispose(); } };
+}
+
+const EVERY = 2.4, MOST = 2200, NEAR = 95, GONE = 135;      // metres between two dots, how many there are at most, and the distances from which the cloud fades and is gone
+const v = new THREE.Vector3(), n = new THREE.Vector3(), M = new THREE.Matrix4();
+
+// The dots stay on the same places of his skin, so that they move with him and do not flicker.
+export class Cloud {
+  constructor(fighter) {
+    this.fighter = fighter; this.spots = []; const cells = new Set(); fighter.group.updateMatrixWorld(true);
+    fighter.group.traverse(o => {      // one point of his skin in every small cube of space, where he stands at rest
+      if (!o.isSkinnedMesh) return; const { position: P, normal: O, skinIndex: I, skinWeight: W } = o.geometry.attributes; for (let i = 0; i < P.count; i++) { o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld); const cell = [v.x, v.y, v.z].map(c => Math.round(c / EVERY)).join(); if (cells.has(cell)) continue; cells.add(cell); n.fromBufferAttribute(O, i);
+        this.spots.push({ o, at: v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix).clone(), out: n.clone().transformDirection(o.bindMatrix), by: [0, 1, 2, 3].map(k => [I.getComponent(i, k), W.getComponent(i, k)]).filter(([, w]) => w > .02) }); }
+    });
+    if (this.spots.length > MOST) { const step = this.spots.length / MOST; this.spots = Array.from({ length: MOST }, (_, i) => this.spots[Math.floor(i * step)]); }
+    this.data = new THREE.InstancedBufferAttribute(new Float32Array(this.spots.length * 4), 4); this.data.setUsage(THREE.DynamicDrawUsage); this.fade = uniform(0); const spot = instancedDynamicBufferAttribute(this.data, 'vec4');
+    const m = this.material = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false }); m.positionNode = spot.xyz; m.scaleNode = float(.62); m.colorNode = vec3(.42, 1.1, 1.35); m.opacityNode = smoothstep(.5, .34, uv().sub(.5).length()).mul(spot.w).mul(this.fade);
+    this.group = new THREE.Sprite(m); this.group.count = this.spots.length; this.group.frustumCulled = false; this.group.raycast = () => {}; this.group.renderOrder = 4;
+  }
+  // `frame` leads from the arena to the place where the dots are shown, `eye` is the camera there, and `far` how many metres he is away.
+  update(frame, eye, far) {
+    this.fade.value = Math.max(0, Math.min(1, (GONE - far) / (GONE - NEAR))); this.group.visible = this.fade.value > 0; if (!this.group.visible) return; const bones = new Map(), a = this.data.array; this.fighter.group.updateMatrixWorld(true);
+    const bone = (o, i) => { let own = bones.get(o); if (!own) bones.set(o, own = []); return own[i] ||= new THREE.Matrix4().multiplyMatrices(frame, M.multiplyMatrices(o.skeleton.bones[i].matrixWorld, o.skeleton.boneInverses[i])).elements; };
+    this.spots.forEach(({ o, at, out, by }, i) => { let x = 0, y = 0, z = 0, p = 0, q = 0, r = 0, all = 0; for (const [b, w] of by) { const e = bone(o, b); all += w; x += w * (e[0] * at.x + e[4] * at.y + e[8] * at.z + e[12]); y += w * (e[1] * at.x + e[5] * at.y + e[9] * at.z + e[13]); z += w * (e[2] * at.x + e[6] * at.y + e[10] * at.z + e[14]); p += w * (e[0] * out.x + e[4] * out.y + e[8] * out.z); q += w * (e[1] * out.x + e[5] * out.y + e[9] * out.z); r += w * (e[2] * out.x + e[6] * out.y + e[10] * out.z); }
+      x /= all; y /= all; z /= all; const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z, face = (dx * p + dy * q + dz * r) / ((Math.hypot(dx, dy, dz) * Math.hypot(p, q, r)) || 1); a[i * 4] = x; a[i * 4 + 1] = y; a[i * 4 + 2] = z; a[i * 4 + 3] = face > 0 ? .35 + .5 * Math.min(1, face * 2) : .1; });      // the dots on his far side are fainter
+    this.data.needsUpdate = true;
+  }
+  dispose() { this.material.dispose(); }
+}

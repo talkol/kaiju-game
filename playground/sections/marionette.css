@@ -3,7 +3,7 @@
 .mr-marks { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; --limit: #ff6a4a; }
 .mr-marks path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .mr-marks .joint { fill: #f4f1ea; stroke: #14181b; stroke-width: 1.5; } .mr-marks .behind { opacity: .35; } .mr-marks .near { fill: var(--cyan); opacity: 1; }
-.mr-marks .on { fill: var(--amber); stroke-width: 2; } .mr-marks .joint.stop { fill: var(--limit); opacity: 1; }
+.mr-marks .on { fill: var(--amber); stroke-width: 2; } .mr-marks .moved { fill: var(--amber); } .mr-marks .joint.stop { fill: var(--limit); opacity: 1; }
 .mr-marks .range { stroke: #14181b; stroke-width: 2; opacity: .6; } .mr-marks .end { stroke: #14181b; stroke-width: 3; opacity: .75; } .mr-marks .end.stop { stroke: var(--limit); opacity: 1; stroke-width: 4; }
 .mr-marks .now { fill: var(--amber); fill-opacity: .38; } .mr-marks .hand { stroke: var(--amber); stroke-width: 3; } .mr-marks .knob { fill: var(--amber); stroke: #14181b; stroke-width: 1.5; }
 .mr-marks .now.stop { fill: var(--limit); } .mr-marks .hand.stop { stroke: var(--limit); } .mr-marks .knob.stop { fill: var(--limit); }

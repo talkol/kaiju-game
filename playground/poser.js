@@ -44,7 +44,7 @@ const LIMBS = { arm: { root: 'shoulder_', mid: 'elbow_', most: 126 }, leg: { roo
 const POLES = { arm: s => ({ at: unit([s * .35, -.45, .82]), pole: [s * .5, -.8, -.3] }), leg: s => ({ at: [0, -1, 0], pole: [s * .12, 0, 1] }) };
 const STEP = .72;        // his longest step, as a share of his leg
 const CROUCH = .5;      // how far he goes down at most, as a share of his leg
-const SMOOTH = .5, FASTEST = 2.4;      // how much of a step he takes in one picture, and how many metres any joint moves in it at most
+const SMOOTH = .5, FASTEST = 2.4, CALMLY = .9;      // how much of a step he takes in one picture, and how many metres any joint moves in it at most: when the player moves him, and when he only follows
 const SINK = 105;       // how far a knee bends at most while its foot stands
 const SETTLE = 36;      // pictures after which he comes to rest once nothing new is asked, whatever still pushes
 const LIMB = Object.fromEntries(SIDES.flatMap(s => [['arm_' + s, ['shoulder_' + s, 'elbow_' + s]], ['leg_' + s, ['hip_' + s, 'knee_' + s, 'ankle_' + s]]])), TRUNK = ['pelvis', 'waist', 'neck'], NONE = { s: {}, feet: {}, pos: [0, 0, 0], face: 0, lean: [0, 0] };
@@ -53,7 +53,7 @@ const TWIST = 52;       // his chest turns this far before his feet turn along
 
 export class Poser {
   constructor(standing, shape = {}) {
-    this.puppet = new Puppet(standing, shape); const P = this.puppet, R = P.rest; this.home = {}; this.limb = {};
+    this.made = [standing, shape]; this.puppet = new Puppet(standing, shape); const P = this.puppet, R = P.rest; this.home = {}; this.limb = {};
     for (const s of SIDES) {
       const foot = P.feet['ankle_' + s], ahead = qrot(foot.quat, Z); this.home['leg_' + s] = { at: [...foot.pos], yaw: atan2(ahead[0], ahead[2]) / RAD };
       for (const kind of ['arm', 'leg']) {
@@ -72,13 +72,13 @@ export class Poser {
   }
 
   reset() {
-    this.puppet.reset(); this.open = new Set(); this.trust = 1; this.went = null; this.heading = 0; this.balance = [0, 0]; this.raised = this.low = this.age = this.late = this.loose = 0; this.tried = 0; this.held = this.fix = this.eased = this.pulled = this.turning = null;
+    this.puppet.reset(); this.calmly = false; this.open = new Set(); this.trust = 1; this.went = null; this.heading = 0; this.balance = [0, 0]; this.raised = this.low = this.age = this.late = this.loose = 0; this.tried = 0; this.held = this.fix = this.eased = this.pulled = this.turning = null;
     // For every part: whether the player has put it somewhere (`set`), where it points (`way`; an arm in the world, a leg from the way he faces) and how far it is stretched (`out`, 0 to 1).
     this.want = { arm_l: { set: false, ...this.home.arm_l }, arm_r: { set: false, ...this.home.arm_r }, leg_l: { set: false, way: [0, -1, 0], out: 1, up: false }, leg_r: { set: false, way: [0, -1, 0], out: 1, up: false }, body: { set: false, yaw: 0, pitch: 0, out: 1, base: null }, head: { set: false, yaw: 0, pitch: 0 }, ...Object.fromEntries(SIDES.flatMap(s => [['elbow_' + s, { set: false, round: 0, along: false }], ['knee_' + s, { set: false, round: 0, sink: 0, toe: 0, along: false }]])) };      // `round`: how far an elbow or a knee is turned round the line to the hand or foot, away from where it would go by itself. `along`: its arm or leg was only put somewhere because it was pulled
     this.now = null; this.#follow(1, true); return this;
   }
   save() { return JSON.parse(JSON.stringify({ want: this.want, heading: this.heading, fix: this.fix })); }
-  load(kept) { if (this.pulled) this.puppet.drop({ undo: true }); this.pulled = this.turning = null; Object.assign(this, JSON.parse(JSON.stringify(kept))); this.held = null; this.open.clear(); const round = 360 * Math.round((this.now.face - this.heading) / 360); this.heading += round; this.want.body.yaw += round; this.want.head.yaw += round; }      // the short way round
+  load(kept) { if (this.pulled) this.puppet.drop({ undo: true }); this.pulled = this.turning = null; this.calmly = false; Object.assign(this, JSON.parse(JSON.stringify(kept))); this.held = null; this.open.clear(); const round = 360 * Math.round((this.now.face - this.heading) / 360); this.heading += round; this.want.body.yaw += round; this.want.head.yaw += round; }      // the short way round
   // Everything free, facing the way he began.
   again() { for (const k in PARTS) this.free(k); this.fix = null; this.heading = 360 * Math.round(this.now.face / 360); }
 
@@ -86,7 +86,7 @@ export class Poser {
   // Takes hold of a part. If it was free, it starts from where it is now.
   // `p` is the point of him that was taken, if it matters.
   grab(k, p) {
-    const w = this.want[k], P = this.puppet, L = this.limb[k], { kind } = PARTS[k]; this.finish(); this.held = k; this.open.delete(k);
+    const w = this.want[k], P = this.puppet, L = this.limb[k], { kind } = PARTS[k]; this.finish(); this.calmly = false; this.held = k; this.open.delete(k);
     if (pulled(k)) { this.pulled = { k, at: P.local('neck', p || this.tip(k)), to: null, was: w.set }; w.set = true; this.#take(); return; }
     if (L) { this.want[(L.kind === 'arm' ? 'elbow_' : 'knee_') + L.s].along = false; this.#unfix(LIMB[k]); }
     if (!w.set) {
@@ -142,18 +142,30 @@ export class Poser {
 
   // ---- Changing between this way of posing him and another one
   // Before another one goes on with the Puppet: he comes to rest, and hands and feet that were put somewhere are marked as such. Returns his pose, for `carry`.
-  pause() { this.finish(); this.settle(); this.#hands(); return this.puppet.mark(); }
+  // `now`: he stops wherever he is, because the pose he follows never rests.
+  pause(now) { this.finish(); if (!now) this.settle(); this.#hands(); return this.puppet.mark(); }
   // Afterwards: he stays exactly as he is now, and the five parts go on from there. `was` is the pose that they last gave. What is different now was put there by the player.
-  carry(was) {
+  // `mine`: for a pose that is not the player's, such as the one he walks in: a set of the parts (PARTS) that the player did put somewhere. All others stay free, and follow.
+  carry(was, mine = null) {
     const P = this.puppet, W = this.want, yaw = q => { const v = qrot(q, Z); return atan2(v[0], v[2]) / RAD; }, feet = SIDES.map(s => 'ankle_' + s), other = (...js) => js.some(j => { const a = was.s[j], b = P.s[j]; return a.q ? 2 * acos(min(1, abs(a.q.reduce((n, v, i) => n + v * b.q[i], 0)))) / RAD > 1.5 : abs(a.bend - b.bend) + abs(a.twist - b.twist) > 1.5; });
     this.pulled = this.turning = this.held = null; this.open.clear();
     if (!feet.some(f => P.feet[f])) { const f = feet.reduce((a, b) => (P.at[b].pos[1] - P.sole[b] < P.at[a].pos[1] - P.sole[a] ? b : a)), { pos, quat } = P.at[f]; P.feet[f] = { pos: [pos[0], P.sole[f], pos[2]], quat: about(Y, yaw(quat) * RAD) }; }      // here one foot always stands
     const round = feet.filter(f => P.feet[f] && was.feet[f]).map(f => wrap(yaw(P.feet[f].quat) - yaw(was.feet[f].quat))); this.heading += round.length ? round.reduce((a, b) => (abs(b) < abs(a) ? b : a)) : wrap((P.face - was.face) / RAD);      // he faces where his feet do, and one foot alone may be turned out
-    if (other('pelvis', 'waist')) W.body.set = true; if (other('neck')) W.head.set = true; for (const s of SIDES) { const a = W['arm_' + s]; if (other('shoulder_' + s, 'elbow_' + s)) a.set = true; if (!a.set) a.way = turnY(this.home['arm_' + s].way, this.heading); }
-    for (const s of SIDES) for (const [l, k] of [['arm_' + s, 'elbow_' + s], ['leg_' + s, 'knee_' + s]]) { const L = this.limb[l]; if (other(L.root, L.mid) && abs(this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend).round) > 8) W[k].set = true; } this.#gather();      // an elbow or a knee that is not where it would go by itself was put there too
+    const put = (k, ...js) => (mine ? mine.has(k) : other(...js)); if (mine) for (const k in W) W[k].set = false;
+    if (put('body', 'pelvis', 'waist')) W.body.set = true; if (put('head', 'neck')) W.head.set = true; for (const s of SIDES) { const a = W['arm_' + s]; if (put('arm_' + s, 'shoulder_' + s, 'elbow_' + s)) a.set = true; if (!a.set) a.way = turnY(this.home['arm_' + s].way, this.heading); }
+    for (const s of SIDES) for (const [l, k] of [['arm_' + s, 'elbow_' + s], ['leg_' + s, 'knee_' + s]]) { const L = this.limb[l]; if (put(l, L.root, L.mid) && abs(this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend).round) > 8) W[k].set = true; } this.#gather(); if (mine) for (const s of SIDES) if (!mine.has('leg_' + s)) W['leg_' + s].set = false;      // an elbow or a knee that is not where it would go by itself was put there too
     if (W.body.set) Object.assign(W.body, this.chest()); if (W.head.set) Object.assign(W.head, this.gaze());
     if (abs(P.pos[1] - was.pos[1]) > 1) { W.body.out = 1; this.balance = [0, 0]; this.raised = 0; this.#follow(1, true); this.#follow(1, true); const low = 1 - (this.#guide(NONE).start.pos[1] - P.pos[1]) / (CROUCH * this.limb.leg_l.reach(0)); W.body.out = low > .96 ? 1 : max(0, low); }      // how far he crouches, so that the slider begins there
     this.#follow(1, true); this.#follow(1, true); if (W.body.set) W.body.base = this.#lean(W.body.yaw); this.#remember(); this.fix.whole = true;
+  }
+  // For a fight, where he goes on moving by himself while the player poses him: what the player has put somewhere stays, and every other part takes over how it is in `pose`.
+  follow(pose) {
+    const W = this.want, set = Object.keys(PARTS).filter(k => W[k].set); if (!set.length) { this.reset(); const was = this.puppet.mark(); this.puppet.take(pose, true); this.carry(was, new Set()); this.calm = 6; return; }      // he simply is as he is there
+    // How that pose differs from what the five parts would give, a second one finds out.
+    const G = this.second ||= new Poser(...this.made); G.follow(pose); const F = JSON.parse(JSON.stringify(G.fix)), old = this.fix || NONE, own = new Set(set.flatMap(k => (k === 'body' ? ['pelvis', 'waist'] : k === 'head' ? ['neck'] : LIMB[PARTS[k].of || k])));
+    for (const j of own) for (const what of ['s', 'feet']) { if (old[what][j]) F[what][j] = old[what][j]; else delete F[what][j]; } if (W.body.set) Object.assign(F, { pos: old.pos, face: old.face, lean: old.lean });
+    const stays = set.some(k => k === 'body' || LIMB[PARTS[k].of || k]?.includes('ankle_' + PARTS[k].side)); if (!stays) this.heading = G.heading; else if (!W.body.set) F.face += wrap(G.heading - this.heading);
+    for (const k in W) if (!W[k].set && !(PARTS[k].of && W[PARTS[k].of].set)) W[k] = JSON.parse(JSON.stringify(G.want[k])); this.fix = F; this.calm = 0; this.calmly = true;
   }
   // How the pose he is in differs from the one that the five parts would give. Every joint hangs on others, so it takes a few rounds from his feet and hips outward.
   #remember() {
@@ -229,7 +241,7 @@ export class Poser {
     if (this.pulled || this.turning?.due) {      // an elbow or a knee is pulled or bent: all of him follows the Puppet
       const P = this.puppet, spots = ORDER.map(j => P.at[j].pos), held = this.pulled; if (this.turning?.due) this.#turn(); if (held) { this.#drag(); P.land(); } this.moved = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); this.calm = this.moved < .004 ? (this.calm || 0) + 1 : 0; return this.calm < 6;
     }
-    const P = this.puppet, was = { pos: P.pos, face: P.face, s: { ...P.s } }, spots = ORDER.map(j => P.at[j].pos), easing = this.#follow(dt), { start, points, feet, face } = this.#guide(), touch = P.touching().length > 0;
+    const most = this.calmly ? CALMLY : FASTEST, P = this.puppet, was = { pos: P.pos, face: P.face, s: Object.fromEntries(ORDER.map(j => [j, { ...P.s[j] }])) }, spots = ORDER.map(j => P.at[j].pos), easing = this.#follow(dt), { start, points, feet, face } = this.#guide(), touch = P.touching().length > 0;
     P.pull = null; P.face = face * RAD; P.feet = feet; P.place(); for (const p of points) if (touch) p.weight *= .4;
     if (easing) this.tried = 0; else if (this.tried < 2 && !this.loose && this.low < -1.5 && this.late > 25) { this.tried++; this.late = 0; this.loose = 45; }
     if (this.loose > 0) { this.loose--; this.trust = 1; this.age = 0; this.balance = this.balance.map(v => v * .9); const n = this.#near(start, 8); P.s = n.s; P.pos = n.pos; P.clamp(); P.place(); if (P.overlap() > .8) this.loose = 0; }      // wedged in the ground: once he goes straight to the pose, without feeling his way, until his parts would go into each other
@@ -238,10 +250,10 @@ export class Poser {
     // Never faster than his joints could plausibly go, a little behind what is asked, and at rest after a while, whatever still pushes.
     // When he wants to go back and forth between two answers, each step counts for less until that stops.
     const way = ORDER.map((j, i) => sub(P.at[j].pos, spots[i])), far = max(...way.map(len)); let same = 0; if (this.went) way.forEach((v, i) => { same += dot(v, this.went[i]); }); this.trust = same < 0 ? max(.1, this.trust * .55) : min(1, this.trust * 1.12); this.went = way;
-    const k = min(SMOOTH * this.trust, FASTEST * dt * 60 / max(1e-6, far)) * (this.age > SETTLE ? .86 ** (this.age - SETTLE) : 1);
+    const k = min(SMOOTH * this.trust, most * dt * 60 / max(1e-6, far)) * (this.age > SETTLE ? .86 ** (this.age - SETTLE) : 1);
     const go = { pos: P.pos, face: P.face, s: { ...P.s } }; let some = k; for (let i = 0; i < 12 && some < 1; i++) {
       P.pos = blend(was.pos, go.pos, some); P.face = mix(was.face, go.face, i < 2 ? max(some, .5) : some); for (const j of ORDER) { const a = was.s[j], b = go.s[j]; P.s[j] = b.q ? { q: qmul(a.q, part(qmul(qinv(a.q), b.q), some)) } : { bend: mix(a.bend, b.bend, some), twist: mix(a.twist, b.twist, some) }; }
-      P.clamp(); P.place(); const went = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); if (went <= FASTEST * dt * 60 * 1.05) break; if (i > 1 || some >= .5) some *= min(.6, FASTEST * dt * 60 / went);      // the first two tries turn him half the way at once. If that is too far, it says nothing about the rest
+      P.clamp(); P.place(); const went = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); if (went <= most * dt * 60 * 1.05) break; if (i > 1 || some >= .5) some *= min(.6, most * dt * 60 / went);      // the first two tries turn him half the way at once. If that is too far, it says nothing about the rest
     }
     this.moved = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); if (this.open.size && !easing && !this.held && (this.moved < .05 || this.age > SETTLE)) { for (const k of this.open) this.#accept(k); this.open.clear(); this.calm = 0; return true; }
     this.calm = this.moved < .004 && !easing ? (this.calm || 0) + 1 : 0; return this.calm < 6;

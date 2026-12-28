@@ -8,8 +8,9 @@ const r1 = v => v.toFixed(1);
 export class Marks {
   constructor(svg) { this.svg = svg; }
 
-  // `spots` says for every handle where it is on the screen and whether something hides it, `touching` where two parts of him touch.
-  draw({ view, puppet, spots, picked, hover, pulled, chain, coarse, touching = [] }) {
+  // `spots` says for every handle where it is on the screen and whether something hides it, `touching` where two parts of him touch, and `moved` which joints the player
+  // has moved, where that matters.
+  draw({ view, puppet, spots, picked, hover, pulled, chain, coarse, moved, touching = [] }) {
     const at = p => view.onScreen(p).map(r1).join(' '), line = points => 'M' + points.map(at).join('L'), out = [], tell = picked || hover;
 
     if (tell) {      // straight down to the ground, and from there to the place under his pelvis
@@ -26,7 +27,7 @@ export class Marks {
 
     for (const [h, s] of Object.entries(spots)) {
       const [x, y] = s.at, on = h === picked, limit = (on || chain?.has(HANDLES[h].joint)) && puppet.about(HANDLES[h].joint).some(r => r.stop && (HANDLES[h].joint === h || r.id === 'twist'));
-      out.push(`<circle class="joint${on ? ' on' : ''}${h === hover ? ' near' : ''}${s.hidden && !on ? ' behind' : ''}${limit ? ' stop' : ''}" cx="${r1(x)}" cy="${r1(y)}" r="${on ? 7 : h === hover ? 7 : coarse ? 5.5 : 4.5}"/>`);
+      out.push(`<circle class="joint${on ? ' on' : moved?.has(HANDLES[h].joint) ? ' moved' : ''}${h === hover ? ' near' : ''}${s.hidden && !on ? ' behind' : ''}${limit ? ' stop' : ''}" cx="${r1(x)}" cy="${r1(y)}" r="${on ? 7 : h === hover ? 7 : coarse ? 5.5 : 4.5}"/>`);
     }
     for (const t of touching) { const [x, y] = view.onScreen(t.at); out.push(`<circle class="touch" cx="${r1(x)}" cy="${r1(y)}" r="10"/><circle class="touch dot" cx="${r1(x)}" cy="${r1(y)}" r="3"/>`); }
     if (hover && hover !== picked && !pulled) { const [x, y] = spots[hover].at; out.push(`<text x="${r1(x + 13)}" y="${r1(y - 9)}">${HANDLES[hover].name}</text>`); }

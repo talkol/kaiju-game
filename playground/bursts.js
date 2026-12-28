@@ -38,7 +38,7 @@ export class Bursts {
   get busy() { return this.now < this.until; }
 
   // Moves the time on, in short steps, so that a pause does not make everything jump.
-  tick() { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last); this.last = t; this.clock.value = this.now; this.group.visible = this.busy || this.warm-- > 0; }      // seen by the graphics chip in the first pictures too, so that the first burst does not have to wait for its shaders
+  tick(pace = 1) { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.last = t; this.clock.value = this.now; this.group.visible = this.busy || this.warm-- > 0; }      // seen by the graphics chip in the first pictures too, so that the first burst does not have to wait for its shaders
 
   // What all of them share: the burst it belongs to, when it left the source, and how it flies.
   #flight(many) {

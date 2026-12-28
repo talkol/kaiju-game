@@ -10,6 +10,7 @@ import { Bursts, KINDS, NEAR } from './bursts.js';
 import { Flashes } from './flashes.js';
 import { TIERS, picture } from './tiers.js';
 import { meter } from './meter.js';
+import { Overlay } from './overlay.js';
 import { Arena, DAWN, LIGHT, MIDDLE as LEVEL, REACH as WIDE, hazed } from './arena.js';
 import { hear } from './sound.js';
 
@@ -68,7 +69,7 @@ const joined = list => { const g = new THREE.BufferGeometry(), out = { position:
   g.setAttribute('position', new THREE.Float32BufferAttribute(out.position, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(out.normal, 3)); g.setIndex(out.index); return g; };
 
 export class Stage {
-  constructor(canvas) { this.canvas = canvas; this.look = 'medium'; this.eye = 'game'; this.scene = new THREE.Scene(); this.fighter = null; this.fighters = []; this.wire = false; this.busy = false; this.gpu = this.wait = null; this.frames = 0; }      // gpu: ms the graphics chip works on a picture, where the browser tells. wait: ms until it is done with one, where it does not
+  constructor(canvas) { this.canvas = canvas; this.look = 'medium'; this.eye = 'game'; this.scene = new THREE.Scene(); this.fighter = null; this.fighters = []; this.wire = false; this.pace = 1; this.over = null; this.busy = false; this.gpu = this.wait = null; this.frames = 0; }      // gpu: ms the graphics chip works on a picture, where the browser tells. wait: ms until it is done with one, where it does not
 
   // `webgl` leaves WebGPU out, to test what older browsers get.
   async start({ webgl = false } = {}) {
@@ -172,6 +173,9 @@ export class Stage {
   // A staged picture, as in cinematic mode, and back. No shader changes, so it can happen at any moment.
   staged(on) { this.eye = on ? 'cinema' : 'game'; if (this.film) this.film.eye = this.eye; }
 
+  // Control mode: a second picture, with a scene, a light and a camera of its own, over the arena, which goes out of focus (overlay.js). It shows while `over.on`.
+  lay(camera) { return this.over = new Overlay(this, camera, studioSky); }
+
   // One fighter or several. `fighter` is the first of them, the player's own.
   show(...fighters) { for (const f of this.fighters) this.scene.remove(f.group); this.fighters = fighters.filter(Boolean); this.fighter = this.fighters[0] ?? null; this.bursts?.clear(); this.flashes?.clear(); for (const f of this.fighters) this.scene.add(f.group); this.wires(this.wire); }
   wires(on) { this.wire = on; for (const f of this.fighters) f.wires(on); }
@@ -183,11 +187,12 @@ export class Stage {
   // Draws one picture and waits until it can be seen. The first one in a tier also builds its shaders, which takes up to a second or so.
   async finish() { this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }
 
+  // `pace`: how fast time runs in the scene, 1 is real time. Smoke and sparks slow down with everything else.
   draw() {
-    this.arena?.tick(); this.bursts.tick(); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt); this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
-    const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
+    const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace); this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: O ? O.size() : this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
+    const time = !O && ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
-    this.pipeline.render(); this.film.after(); meter.drew(this); hear(this);
+    if (O) O.draw(() => this.pipeline.render()); else this.pipeline.render(); this.film.after(); if (O) meter.rests(); else meter.drew(this); hear(this);
     if (time) { const smooth = (was, ms) => was === null ? ms : was * .8 + ms * .2, from = performance.now(); Promise.all([this.timer.end(), this.renderer.backend.device?.queue.onSubmittedWorkDone().then(() => performance.now() - from)]).then(([t, ms]) => { this.busy = false; if (t && t.delta > 0) this.gpu = smooth(this.gpu, t.delta); if (ms) this.wait = smooth(this.wait, ms); }, () => { this.busy = false; }); }
   }
 }

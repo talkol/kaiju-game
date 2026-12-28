@@ -1,15 +1,17 @@
 // View mode, as sections 3 and 5 of the brief describe it: the player walks his fighter through the arena in real time, with steps, turns, running, falling and
-// getting up. Every mode that shows it uses this file, alone (walking.js) or against another fighter (practice.js).
+// getting up. Every mode that shows it uses this file, alone (walking.js) or against another fighter (practice.js). A fight adds a button to control mode (control-mode.js).
 import * as THREE from 'three';
 import { Stage } from '../stage.js';
 import * as Fighter from '../fighter.js';
 import * as plan from '../arena-plan.js';
 import { TIERS } from '../tiers.js';
 import { chosen } from '../chosen.js';
+import { DIFFICULTIES } from '../difficulty.js';
 import { WalkView } from './walking-view.js';
 import { Cinema } from '../cinema.js';
 import { Knocks } from '../knocks.js';
 import { talking } from '../dialog.js';
+import { DIALOG, controlMode } from './control-mode.js';
 
 const WAYS = { ahead: ['Step forward', 'M12 19V5M5.5 11.5 12 5l6.5 6.5'], left: ['Step left', 'M19 12H5M11.5 5.5 5 12l6.5 6.5'], back: ['Step back', 'M12 5v14M5.5 12.5 12 19l6.5-6.5'], right: ['Step right', 'M5 12h14M12.5 5.5 19 12l-6.5 6.5'] };
 const WHEEL = { left: ['Turn left', 'M9.5 4.5 5 9l4.5 4.5M5 9h8a6 6 0 0 1 6 6v4.5'], right: ['Turn right', 'M14.5 4.5 19 9l-4.5 4.5M19 9h-8a6 6 0 0 0-6 6v4.5'] }, TURNS = { KeyQ: 'left', KeyE: 'right' };
@@ -21,21 +23,23 @@ const PAGE = `
 <link rel="stylesheet" href="${new URL('view-mode.css', import.meta.url).href}">
 <div class="stage"><canvas id="picture" tabindex="0" aria-label="The fighter in the city, from behind. Arrow keys or W, A, S and D step, a double press runs, Q and E turn him, K knocks him out, C switches the cinematic camera. Drag to look round, pinch or scroll to zoom."></canvas><svg class="wk-tired" id="tired" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M13.6 1.8 4.4 13.7h6.1L9 22.2l10.6-13h-6.7z"/></svg><p id="wait" role="status">Loading</p></div>
 <div class="wk-pad" role="group" aria-label="Steps and turns">${button('turn', 'left', 'tl', WHEEL.left)}${button('way', 'ahead', 'ahead', WAYS.ahead)}${button('turn', 'right', 'tr', WHEEL.right)}${['left', 'back', 'right'].map(k => button('way', k, k, WAYS[k])).join('')}</div>
-<div class="wk-side"><button type="button" id="cinema" aria-pressed="false">Cinematic</button><button type="button" id="tell" aria-pressed="false" aria-controls="facts">Details</button><button type="button" id="out">Knock out</button></div>
+<div class="wk-side"><button type="button" id="cinema" aria-pressed="false">Cinematic</button><button type="button" id="tell" aria-pressed="false" aria-controls="facts">Details</button><button type="button" id="out">Knock out</button><button type="button" id="take" hidden>Control</button></div>
 <section class="wk-facts" id="facts" aria-label="Details" hidden><dl id="numbers"></dl></section><p class="wk-say" id="say" role="status"></p>`;
 
 // `mode` says what differs:
 //   name     for messages
 //   handle   the name in `window` under which tools and the console find it
+//   control  whether the player can open control mode
 //   cast     (chosen) => [{ id, start, each }]: who is there, the player's fighter first. `start` is a place { x, z, face }, and `each(walker)` runs before every step and plays that fighter
 export async function openView(main, mode) {
-  main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; if (!TIERS[S.tier]) S.tier = 'high';
+  main.innerHTML = PAGE + (mode.control ? DIALOG : ''); const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; if (!TIERS[S.tier]) S.tier = 'high';
   const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); }, tell = text => { if ($('say').textContent !== text) $('say').textContent = text; };
-  const canvas = $('picture'), stage = new Stage(canvas), view = new WalkView(plan.SOLIDS), cinema = new Cinema(view.camera, plan.SOLIDS); const cast = mode.cast(S).map(m => ({ ...m, W: null, K: null, shown: null })), me = cast[0]; let film = false, closed = false, W = null, ring = null, until = 0, last = 0, spare = 0, pace = 0, seen = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
+  const canvas = $('picture'), stage = new Stage(canvas), view = new WalkView(plan.SOLIDS), cinema = new Cinema(view.camera, plan.SOLIDS); const cast = mode.cast(S).map(m => ({ ...m, W: null, K: null, shown: null })), me = cast[0]; let film = false, closed = false, W = null, ring = null, until = 0, last = 0, spare = 0, pace = 0, seen = null, control = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
   const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
 
   // ---- What the player does
-  const press = way => { W?.press(way); wake(); mark(); }, release = way => { W?.release(way); mark(); }, steer = (side, on) => { W?.steer(side, on); if (on) wake(); mark(); }, letGo = () => { W?.letGo(); mark(); }, out = () => { W?.knockOut(); wake(); };
+  // What he was told when control mode was opened, he goes on doing. What the player lets go of meanwhile only counts once it is closed.
+  let later = null; const wait = f => (later ? !!later.push(f) : false), press = way => { W?.press(way); wake(); mark(); }, release = way => { if (wait(() => release(way))) return; W?.release(way); mark(); }, steer = (side, on) => { if (!on && wait(() => steer(side, on))) return; W?.steer(side, on); if (on) wake(); mark(); }, letGo = () => { if (wait(letGo)) return; W?.letGo(); mark(); }, out = () => { W?.knockOut(); wake(); };
   const mark = () => { for (const b of main.querySelectorAll('[data-way]')) { const h = W?.held[b.dataset.way]; b.classList.toggle('held', !!h); b.classList.toggle('run', !!h?.run && W.energy > 0); } for (const b of main.querySelectorAll('[data-turn]')) b.classList.toggle('held', !!W?.wheel[b.dataset.turn]); };
   // One thumb can do both: sliding from Step forward onto a turn button, or from there onto Step forward, adds the second to the first.
   const does = (b, down) => b.dataset.way ? (down ? press : release)(b.dataset.way) : steer(b.dataset.turn, down), pair = (a, b) => !!a.dataset.turn !== !!b.dataset.turn && [a, b].some(q => q.dataset.way === 'ahead');
@@ -45,15 +49,17 @@ export async function openView(main, mode) {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, ev, e => { if (e.pointerId === finger) up(); }); on(b, 'contextmenu', e => e.preventDefault());
     on(b, 'keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); does(b, true); } }); on(b, 'keyup', e => { if (e.key === ' ' || e.key === 'Enter') does(b, false); }); on(b, 'blur', () => { if (finger === null) does(b, false); });
   }
-  on(document, 'keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || talking()) return; const way = KEYS[e.code]; if (way) { e.preventDefault(); if (!e.repeat) press(way); } else if (TURNS[e.code]) { if (!e.repeat) steer(TURNS[e.code], true); } else if (e.code === 'KeyK' && !e.repeat) out(); else if (e.code === 'KeyC' && !e.repeat) roll(!film); });
+  on(document, 'keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || talking() || control?.open) return; if (e.code === 'Space' && !e.target.closest('button')) { e.preventDefault(); if (!e.repeat) take(); return; } const way = KEYS[e.code]; if (way) { e.preventDefault(); if (!e.repeat) press(way); } else if (TURNS[e.code]) { if (!e.repeat) steer(TURNS[e.code], true); } else if (e.code === 'KeyK' && !e.repeat) out(); else if (e.code === 'KeyC' && !e.repeat) roll(!film); });
   on(document, 'keyup', e => { const way = KEYS[e.code]; if (way) release(way); if (TURNS[e.code]) steer(TURNS[e.code], false); }); on(window, 'blur', letGo); on(document, 'visibilitychange', () => { if (document.hidden) letGo(); wake(); });
   // The cinematic camera. He is steered as before; only the picture changes.
   const roll = on => { film = on; $('cinema').setAttribute('aria-pressed', on); stage.staged(on); cinema.start(); if (!on) fit(); wake(); };
   on($('cinema'), 'click', () => roll(!film)); on($('out'), 'click', out); on($('tell'), 'click', () => { const o = $('facts').hidden; $('facts').hidden = !o; $('tell').setAttribute('aria-pressed', o); facts(); wake(); });
+  // Control mode. It opens whenever he is on his feet, and closes by itself when he falls.
+  const able = () => !!control && W.mode !== 'body' && W.mode !== 'gone', take = () => { if (!control || control.open || !able()) return; later = []; control.begin(); tell('Control mode'); wake(); }, back = () => { stage.pace = 1; const all = later || []; later = null; for (const f of all) f(); $('picture').focus({ preventScroll: true }); wake(); }; on($('take'), 'click', take);
   // On an iPhone a double tap and hold, which is how he runs, opens Safari's magnifying glass, also where no text can be selected. Only taking the touch away from Safari stops it.
   // Pointer events still come. A click does not, so the buttons that need one get it here.
-  on(main, 'touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-  on(main, 'touchend', e => { const b = e.target.closest?.('.wk-side button'), t = e.changedTouches[0]; if (e.cancelable) e.preventDefault(); if (b && !b.disabled && b.contains(document.elementFromPoint(t.clientX, t.clientY))) b.click(); }, { passive: false });
+  const ours = e => !e.target.closest?.('.cm'); on(main, 'touchstart', e => { if (ours(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+  on(main, 'touchend', e => { const b = e.target.closest?.('.wk-side button'), t = e.changedTouches[0]; if (!ours(e)) return; if (e.cancelable) e.preventDefault(); if (b && !b.disabled && b.contains(document.elementFromPoint(t.clientX, t.clientY))) b.click(); }, { passive: false });
   // One finger or the mouse looks round, two fingers zoom.
   const fingers = new Map(); let apart = 0; const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
   on(canvas, 'pointerdown', e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) apart = spread(); view.hold(); wake(); });
@@ -88,10 +94,10 @@ export async function openView(main, mode) {
   // The simulation always takes steps of the same length. A picture shows him between the last two of them.
   const TICK = 1 / 60, fit = () => { if (!stage.tier) return; stage.resize(); const w = canvas.clientWidth, h = canvas.clientHeight; if (w && h) view.frame(w, h); };
   const busy = () => cast.some(({ W }) => W && (W.mode !== 'feet' || W.stride || Object.keys(W.held).length)), advance = dt => { spare = Math.min(spare + dt, TICK * 6); let n = 0; while (spare >= TICK) { for (const m of cast) m.each?.(m.W); ring.step(); spare -= TICK; n++; } if (n) for (const { K, W } of cast) if (K) for (const k of K.look(W.S.world(W.now.turns, W.now.pelvis), n * TICK)) stage.arena?.knock(k); };
-  const frame = now => { if (closed || !W) return; if (busy()) wake(4000); if (now > until || document.hidden || talking()) { last = 0; return; } const dt = last ? Math.min(.1, (now - last) / 1000) : TICK; if (last && stage.frames > 20) pace = pace ? pace * .94 + (now - last) * .06 : now - last; last = now; advance(dt); draw(dt); };
+  const frame = now => { if (closed || !W) return; if (busy()) wake(4000); if (now > until || document.hidden || talking()) { last = 0; return; } const dt = last ? Math.min(.1, (now - last) / 1000) : TICK; if (last && stage.frames > 20) pace = pace ? pace * .94 + (now - last) * .06 : now - last; last = now; stage.pace = control?.open ? DIFFICULTIES[chosen().difficulty].rate : 1; advance(dt * stage.pace); if (control?.open && !able()) control.close(); draw(dt, now); };
   // The middle of his head, from the unseen shape that hangs at his neck.
   const head = () => { const j = me.shown.joints.neck, g = me.shown.group.getObjectByName('shape_neck')?.geometry; if (!g) return; if (!g.boundingSphere) g.computeBoundingSphere(); j.updateWorldMatrix(true, false); return g.boundingSphere.center.clone().applyMatrix4(j.matrixWorld).toArray(); };
-  const draw = dt => { for (const m of cast) wear(m, m.W.pose(spare / TICK)); view.foe = cinema.foe = foe(); view.update(dt, eye(), W.mode === 'body' ? view.face : W.face, W.mode === 'body'); if (film && W.mode !== 'gone') cinema.update(dt, { head: head(), at: [W.now.pelvis[0], W.now.pelvis[2]], face: W.mode === 'body' ? view.face : W.face, tall: W.tall * HEAD, low: W.mode === 'body' ? Math.max(24, Math.min(W.tall * HEAD, W.now.pelvis[1] * 1.9)) : W.tall * HEAD }); stage.centre(W.now.pelvis[0], W.now.pelvis[2]); $('out').disabled = W.asleep > 0 || W.mode === 'gone'; stage.draw(); flash(); };
+  const draw = (dt, now = performance.now()) => { for (const m of cast) wear(m, m.W.pose(spare / TICK)); view.foe = cinema.foe = foe(); view.update(dt, eye(), W.mode === 'body' ? view.face : W.face, W.mode === 'body'); if (film && W.mode !== 'gone') cinema.update(dt, { head: head(), at: [W.now.pelvis[0], W.now.pelvis[2]], face: W.mode === 'body' ? view.face : W.face, tall: W.tall * HEAD, low: W.mode === 'body' ? Math.max(24, Math.min(W.tall * HEAD, W.now.pelvis[1] * 1.9)) : W.tall * HEAD }); stage.centre(W.now.pelvis[0], W.now.pelvis[2]); $('out').disabled = W.asleep > 0 || W.mode === 'gone'; $('take').disabled = !able(); if (control?.open) return control.draw(now, spare / TICK); stage.draw(); flash(); };
 
   try { await stage.start({ webgl: asked.has('webgl') }); shut.push(() => { stage.renderer.setAnimationLoop(null); stage.renderer.dispose(); }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
   if (closed) return close;
@@ -100,9 +106,10 @@ export async function openView(main, mode) {
     const [{ Ring }, { load }, { Skeleton }] = await Promise.all([import('../ring.js'), import('../ragdoll.js'), import('../skeleton.js')]), [J] = await Promise.all([load(), ...cast.map(async m => { [m.shown, m.moves] = await Promise.all([Fighter.load(m.id, S.tier), Fighter.moves(m.id)]); if (closed) m.shown.dispose(); else { shut.push(() => m.shown.dispose()); m.shown.pose('standing'); } })]); if (closed) return close;
     ring = new Ring(J, { rim: plan.EDGE, solids: plan.SOLIDS, inside: plan.inside }); shut.push(() => { const r = ring; W = ring = null; for (const m of cast) m.W = null; r.end(); });
     for (const m of cast) { m.W = ring.add(new Skeleton(m.shown.info.poses.standing), m.moves, m.start, heard(m)); m.K = new Knocks(m.moves, m.shown.info.poses.standing, { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0, steel: m.steel }); } W = me.W;
-    await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); }); if (closed) return close; stage.show(...cast.map(m => m.shown)); stage.set({ tier: S.tier, backdrop: 'arena', camera: view.camera, look: S.look }); fit(); view.foe = cinema.foe = foe(); view.jump(eye(), W.face); draw(TICK); await stage.finish(); say(''); if (closed) return close;
+    await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); }); if (closed) return close; stage.show(...cast.map(m => m.shown)); stage.set({ tier: S.tier, backdrop: 'arena', camera: view.camera, look: S.look }); fit(); view.foe = cinema.foe = foe(); view.jump(eye(), W.face);
+    if (mode.control) { control = await controlMode(main, { stage, me, foe: cast[1], wear, closed: back }); shut.push(() => control.dispose()); if (closed) return close; await control.warm(); if (closed) return close; $('take').hidden = false; } draw(TICK); await stage.finish(); say(''); if (closed) return close;
   } catch (e) { console.error(e); say(`${mode.name} did not load. ${e.message}`, true); return close; }
   const watch = new ResizeObserver(() => { fit(); wake(); }); watch.observe(canvas); shut.push(() => watch.disconnect()); const clock = setInterval(() => { facts(); if (W?.mode === 'body') tell(state()); }, 150); shut.push(() => clearInterval(clock)); wake(); stage.renderer.setAnimationLoop(frame);
-  window[mode.handle] = { stage, view, cinema, roll, S, W, K: me.K, cast, ring, advance, draw, state, heard: heard(me), wake, stop: () => stage.renderer.setAnimationLoop(null), go: () => stage.renderer.setAnimationLoop(frame) }; shut.push(() => delete window[mode.handle]);      // for tools and the console
+  window[mode.handle] = { stage, view, cinema, roll, S, W, K: me.K, cast, ring, control, take, share: () => spare, advance, draw, state, heard: heard(me), wake, stop: () => stage.renderer.setAnimationLoop(null), go: () => stage.renderer.setAnimationLoop(frame) }; shut.push(() => delete window[mode.handle]);      // for tools and the console
   return close;
 }

@@ -1,0 +1,19 @@
+/* Control mode. The marionette in it looks as in marionette.css; here is only what a fight adds. */
+.cm { position: fixed; inset: 0; z-index: 3; } .cm[hidden] { display: none; }
+.cm-hold { position: absolute; inset: 0; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body[data-control] :is(#leave, .wk-pad, .wk-side, .wk-facts, .wk-tired) { visibility: hidden; } body[data-control] #game-settings { z-index: 4; }
+#cm-close { position: fixed; z-index: 4; left: max(16px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; transition: opacity .15s; }
+#cm-close svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; } .cm:has(.mr[data-busy]) #cm-close { opacity: .12; }
+.cm-bars { grid-area: bars; display: grid; gap: 4px; align-content: center; pointer-events: none; }
+.cm-bar { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 14px; line-height: 1; text-shadow: 0 1px 2px #14181b; }
+.cm-bar i { height: 10px; border: 1px solid #14181b; background: rgba(17, 21, 24, .6); border-radius: 2px; overflow: hidden; } .cm-bar b { display: block; height: 100%; width: 100%; background: #e2604a; transform-origin: left; } #cm-energy b { background: #ffe21f; }
+.cm .mr { grid-template: "bars switch switch" 48px "room free free" minmax(0, 1fr) "room panel pad" 118px "room tools tools" 46px / minmax(0, 1fr) 360px 140px; } .cm-bars { margin-left: 112px; max-width: 320px; }
+@media (max-width: 899px) and (orientation: portrait) {
+  .cm .mr { grid-template: "switch switch" 44px "bars bars" 30px "room room" minmax(0, 1fr) "panel pad" 112px "tools tools" 46px / minmax(0, 1fr) 108px; } .cm-bars { margin-left: 0; max-width: none; }
+  #cm-close { left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: 44px; height: 44px; }
+}
+@media (max-width: 350px) and (orientation: portrait) { .cm .mr { grid-template-columns: minmax(0, 1fr) 84px; } }
+@media (max-width: 1099px) and (max-height: 520px) {
+  .cm .mr { grid-template: "bars switch switch" 44px "room free free" minmax(0, 1fr) "room panel pad" 112px "room tools tools" 44px / minmax(0, 1fr) 240px 100px; } .cm-bars { margin-left: 106px; }
+  #cm-close { left: max(12px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); width: 44px; height: 44px; }
+}

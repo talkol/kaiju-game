@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { abs, dot, float, max, normalGeometry, positionGeometry, smoothstep, texture, uv, vec3 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from './lib/meshopt/meshopt_decoder.js';      // unpacks the shape: tools/shrink.mjs packs it for the download
 
 const HOME = new URL('fighters/', import.meta.url), files = new Map(), get = async (u, as) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u.pathname ?? u} did not load (${r.status})`); return r[as](); };
@@ -34,9 +35,9 @@ function shine(o, { glow, panels = [], lamps = [] }) {
 }
 const LIT = 14;      // metres that a lamp lights up on him
 
-// The soft light round a bulb, a small card that looks at the camera. It hangs on the bone that carries the lamp.
+// The soft light round a bulb, a small card that looks at the camera. It only adds light and covers nothing, also in a picture with a clear background. It hangs on the bone that carries the lamp.
 const haloes = (o, lamps) => lamps.map(({ at, out, joint, colour, round }) => {
-  const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), c = uv().sub(.5).length().mul(2).oneMinus().max(0); m.colorNode = vec3(...colour).mul(c.pow(4).mul(.34).add(c.pow(2.2).mul(.16)));
+  const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), c = uv().sub(.5).length().mul(2).oneMinus().max(0); m.colorNode = vec3(...colour).mul(c.pow(4).mul(.34).add(c.pow(2.2).mul(.16)));
   const i = o.skeleton.bones.findIndex(b => b.name === joint), s = new THREE.Sprite(m); s.position.set(...at).addScaledVector(new THREE.Vector3(...out).normalize(), .5).applyMatrix4(o.bindMatrix).applyMatrix4(o.skeleton.boneInverses[i]); s.scale.setScalar(round); s.raycast = () => {}; s.frustumCulled = false; s.renderOrder = 6; o.skeleton.bones[i].add(s); return s;
 });
 
@@ -46,6 +47,14 @@ const pictures = o => new Set(Object.values(o.material).filter(v => v?.isTexture
 function edges(shape) {
   const n = shape.attributes.position.count, ix = shape.index, many = ix ? ix.count : n, at = i => ix ? ix.getX(i) : i, seen = new Set(), out = []; for (let i = 0; i < many; i += 3) for (let k = 0; k < 3; k++) { const a = at(i + k), b = at(i + (k + 1) % 3), key = a < b ? a * n + b : b * n + a; if (!seen.has(key)) { seen.add(key); out.push(a, b); } }
   const g = new THREE.BufferGeometry(); for (const k of ['position', 'skinIndex', 'skinWeight']) if (shape.attributes[k]) g.setAttribute(k, shape.attributes[k]); return g.setIndex(new THREE.BufferAttribute(new Uint32Array(out), 1));
+}
+
+// A halfway bone turns with a joint, but only by its share: the kneecap by half of the knee's bend, cables at the neck by half of the neck's turn.
+// In flesh it takes one share of the bend and another of the twist about the bone, so that an arm does not wring where it bends.
+// `rests`: how these bones are turned at rest, in the order in which they come, if he does not stand in his rest pose now. Returns that.
+function halfway(group, joints, rests = []) {
+  const all = []; group.traverse(o => { const j = joints[o.userData.follows]; if (!j) return; const rest = rests[all.length] ?? o.quaternion.clone(), on = Object.getPrototypeOf(o).updateMatrixWorld; const { share, twist } = o.userData, back = rest.clone().invert(); all.push(rest);
+    o.updateMatrixWorld = function (force) { if (twist === undefined) this.quaternion.slerpQuaternions(rest, j.quaternion, share); else partly(this.quaternion.copy(rest), Q.multiplyQuaternions(back, j.quaternion), share, twist); on.call(this, force); }; }); return all;
 }
 
 export const list = () => kept(new URL('index.json', HOME), 'json');
@@ -60,15 +69,17 @@ export async function load(id, tier) {
   const { scene: group } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.slice(0), new URL('.', url).href), joints = {}, meshes = [], shapes = []; let triangles = 0;
   group.traverse(o => { if (o.name in info.poses.standing) joints[o.name] = o; if (o.userData.shape) { o.visible = false; shapes.push(o); } else if (o.isMesh) { meshes.push(o); if (o.isSkinnedMesh) o.raycast = () => {}; for (const v of pictures(o)) v.anisotropy = 8; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; } });
   const missing = Object.keys(info.poses.standing).filter(j => !joints[j]); if (missing.length) throw new Error(`${id}, ${tier}: the file has no node for ${missing.join(', ')}`);
-  // A halfway bone turns with a joint, but only by its share: the kneecap by half of the knee's bend, cables at the neck by half of the neck's turn.
-  // In flesh it takes one share of the bend and another of the twist about the bone, so that an arm does not wring where it bends.
-  group.traverse(o => { const j = joints[o.userData.follows]; if (!j) return; const rest = o.quaternion.clone(), on = o.updateMatrixWorld; const { share, twist } = o.userData, back = rest.clone().invert();
-    o.updateMatrixWorld = function (force) { if (twist === undefined) this.quaternion.slerpQuaternions(rest, j.quaternion, share); else partly(this.quaternion.copy(rest), Q.multiplyQuaternions(back, j.quaternion), share, twist); on.call(this, force); }; });
+  const rests = halfway(group, joints), stand = who => name => { for (const [j, p] of Object.entries(info.poses[name])) { who[j].position.fromArray(p.pos); who[j].quaternion.fromArray(p.quat); } };
   let round = []; if (info.glow || info.panels || info.lamps) for (const o of meshes) if (o.material.map) { shine(o, info); if (info.lamps) round = haloes(o, info.lamps); }
   let lines = null; const paint = meshes.map(o => o.material).find(m => m.map), textures = paint && [paint.map, paint.normalMap].map(t => t?.image.width ?? 0);      // pixels each way: colour, relief
   return { id, tier, info, group, joints, triangles, textures, draws: meshes.length + round.length, bytes: bytes.byteLength,
     // Gives back the memory on the graphics chip. A fighter with large textures has to do this before the next one is loaded many times over.
     dispose() { for (const s of round) s.material.dispose(); for (const o of [...meshes, ...shapes, ...lines || []]) { for (const t of pictures(o)) t.dispose(); o.material.dispose(); o.geometry.dispose(); o.skeleton?.dispose(); } },
-    pose(name) { for (const [j, p] of Object.entries(info.poses[name])) { joints[j].position.fromArray(p.pos); joints[j].quaternion.fromArray(p.quat); } },
+    pose: stand(joints),
+    // Another figure of the same fighter, to be posed by itself. It shares his shape and textures, so it needs no download and hardly any memory. `paint`: a material for all of him instead of his skin; then nothing on him shines.
+    twin(paint) {
+      const other = clone(group), own = {}, skins = [], extra = []; other.traverse(o => { if (o.name in info.poses.standing) own[o.name] = o; if (o.isSprite) { o.raycast = () => {}; if (paint) extra.push(o); } if (o.isLineSegments) extra.push(o); if (o.isMesh && !o.userData.shape) { skins.push(o); if (o.isSkinnedMesh) o.raycast = () => {}; if (paint) { o.material = paint; o.castShadow = o.receiveShadow = false; } } }); for (const o of extra) o.removeFromParent();
+      halfway(other, own, rests); return { id, tier, info, group: other, joints: own, skins, pose: stand(own) };
+    },
     wires(on) { if (on && !lines) { const m = new THREE.LineBasicMaterial({ color: 0x5fe3f2, transparent: true, opacity: .5 }); lines = meshes.map(o => { const l = new THREE.LineSegments(edges(o.geometry), m); if (o.isSkinnedMesh) Object.assign(l, { isSkinnedMesh: true, skeleton: o.skeleton, bindMode: o.bindMode, bindMatrix: o.bindMatrix, bindMatrixInverse: o.bindMatrixInverse }); l.raycast = () => {}; l.frustumCulled = false; o.add(l); return l; }); } lines?.forEach(l => { l.visible = on; }); } };
 }

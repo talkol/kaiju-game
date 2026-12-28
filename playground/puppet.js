@@ -59,16 +59,16 @@ export class Puppet {
     this.place(); this.sole = Object.fromEntries(FEET.map(f => [f, this.at[f].pos[1]])); this.#free(); this.plant(); return this;
   }
 
-  // Takes over a pose given as places and turns against the parent.
-  take(pose) {
+  // Takes over a pose given as places and turns against the parent. `exactly`: also where it goes a little beyond what his joints allow, as his walk and run do.
+  take(pose, exactly) {
     this.pos = [...pose.pelvis.pos]; this.s = {};
     for (const j of ORDER) {
-      const J = JOINTS[j]; if (J.kind !== 'hinge') { this.s[j] = { q: qmul(qinv(this.rest[j].quat), pose[j].quat) }; continue; }
+      const J = JOINTS[j]; if (J.kind !== 'hinge') { this.s[j] = { q: qnorm(qmul(qinv(this.rest[j].quat), pose[j].quat)) }; continue; }
       const q = qmul(qinv(this.straight[j]), pose[j].quat), l = hypot(q[0], q[3]) || 1, b = [q[0] / l, 0, 0, q[3] / l], t = qmul(qinv(b), q);
       this.s[j] = { bend: wrap(2 * atan2(b[0], b[3]) / RAD) * hingeSign(J), twist: J.twist ? wrap(2 * atan2(t[1], t[3]) / RAD) : 0 };
     }
     this.face = parts(JOINTS.pelvis, this.s.pelvis.q).twist * RAD; this.s.pelvis.q = qmul(qexp([0, -this.face, 0]), this.s.pelvis.q);
-    this.clamp(); this.place(); this.#free(); this.plant(); return this;
+    if (!exactly) this.clamp(); this.place(); this.#free(); this.plant(); return this;
   }
   #free() { this.feet = { ankle_l: null, ankle_r: null }; this.placed = new Set(); this.pull = this.start = this.before = this.blocked = null; this.keep = []; this.hang = null; }
 
