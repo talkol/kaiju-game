@@ -267,9 +267,11 @@ const soft = (o = {}) => Object.assign(new THREE.MeshBasicNodeMaterial({ transpa
 const facing = (at, wide, tall) => { const away = cameraPosition.sub(at), f = normalize(away), right = normalize(cross(vec3(0, 1, 0), f)), up = cross(f, right); return at.add(right.mul(positionGeometry.x.mul(wide))).add(up.mul(positionGeometry.y.mul(tall))); };      // a card that looks at the camera
 const upright = (at, wide, tall, lean) => { const away = cameraPosition.sub(at), right = normalize(cross(vec3(0, 1, 0), vec3(away.x, 0, away.z))); return at.add(right.mul(positionGeometry.x.mul(wide))).add(vec3(0, positionGeometry.y.add(.5).mul(tall), 0)).add(lean.mul(positionGeometry.y.add(.5).pow(1.5))); };
 
+const BLOWS = 8, SLIDES = 24;      // how many blows against houses, and how many small clouds of a trail along one, can be seen at the same time
 export class Arena {
   constructor() { this.group = new THREE.Group(); const sky = new THREE.DirectionalLight(0xa9bbe0, 1.5); sky.position.set(-.45, .8, -.75); this.group.add(sky, sky.target);      // the bright sky opposite the sun, so that he is not black from behind
-    this.things = []; this.hits = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -99)); this.next = 0; this.now = 0; this.last = null; }
+    this.things = []; this.hits = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -99)); this.next = 0; this.now = 0; this.last = null;
+    this.spots = Array.from({ length: BLOWS + SLIDES }, () => new THREE.Vector4(0, 0, 0, -99)); this.sides = Array.from({ length: BLOWS + SLIDES }, () => new THREE.Vector4(0, 0, 1, 0)); this.blow = this.slide = 0; }
 
   add(geometry, material, { cast = false, receive = false, far = false, order = 0 } = {}) { const m = new THREE.Mesh(geometry, material); m.castShadow = cast; m.receiveShadow = receive; m.frustumCulled = false; m.renderOrder = order; if (far) m.layers.set(1); this.group.add(m); this.things.push(m); return m; }      // layer 1: not in the mirror and not in the shadows
   clear() { for (const m of this.things) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); } this.things = []; this.mirror?.target.removeFromParent(); this.mirror?.dispose(); this.mirror = null; }
@@ -284,7 +286,7 @@ export class Arena {
       this.add(C.geometry(), new THREE.MeshBasicNodeMaterial({ colorWrite: false, depthWrite: false }), { cast: true });
     }
     this.add(groundShape(D), this.#ground(N, T, camera), { receive: true }); this.add(rock(D), this.#rock(N, D.fine), { receive: D.fine > 0, far: true });
-    this.add(farLand(D), this.#land(N), { far: true }); this.add(hills(), this.#hills(), { far: true }); this.#town(D); this.#mist(D, N); this.add(falls(), this.#water(N), { far: true, order: 2 }); this.#smoke(D, N, glows); this.#glow(glows); this.#dust(D, N);
+    this.add(farLand(D), this.#land(N), { far: true }); this.add(hills(), this.#hills(), { far: true }); this.#town(D); this.#mist(D, N); this.add(falls(), this.#water(N), { far: true, order: 2 }); this.#smoke(D, N, glows); this.#glow(glows); this.#dust(D, N); this.#knocks(D, N);
   }
 
   #solid(N) {
@@ -389,6 +391,31 @@ export class Arena {
   }
 
   thump(x, z, power) { const h = this.hits[this.next]; this.next = (this.next + 1) % 8; h.set(x, z, power, this.now); }
+  // What comes off a house where he touches it: dust that rolls out from the wall and sinks, crumbs that fall as fast as things really fall, and sparks from steel.
+  // Every place has its own slot, as with the rings: `spots` says where and when, `sides` which way the wall looks and how hard it was, below 0 with sparks.
+  #knocks(D, N) {
+    const slots = (blow, slide) => { const list = []; for (let i = 0; i < BLOWS + SLIDES; i++) for (let k = 0, n = i < BLOWS ? blow : slide; k < n; k++) list.push([i, (k + chance(k, i)) / n * Math.PI * 2, chance(k, i + 40), chance(k, i + 80)]); return list; }, put = (g, list) => { g.instanceCount = list.length; g.setAttribute('one', new THREE.InstancedBufferAttribute(new Float32Array(list.flat()), 4)); return g; };
+    const O = attribute('one', 'vec4'), spots = uniformArray(this.spots, 'vec4'), sides = uniformArray(this.sides, 'vec4'), P = spots.element(O.x.toInt()), W = sides.element(O.x.toInt()), way = W.xyz, power = abs(W.w), trail = O.x.greaterThan(BLOWS - .5), big = select(trail, power.mul(.7).add(.38), power.mul(.5).add(.62)), age = clock.sub(P.w).max(0);      // `big` never gets small: a touch has to show beside a fighter of 85 m
+    const t1 = normalize(cross(way, select(way.y.greaterThan(.5), vec3(1, 0, 0), vec3(0, 1, 0)))), t2 = cross(t1, way), ring = t1.mul(sin(O.y)).add(t2.mul(sin(O.y.add(Math.PI / 2)))), away = vec3(0, -500, 0);
+
+    const life = select(trail, float(1.7), power.mul(.8).add(2.4)), t = age.div(life), on = t.lessThan(1), go = t.oneMinus().max(0).pow(4).oneMinus(), size = big.mul(4.6).mul(go.mul(1.9).add(.55)).mul(O.w.mul(.7).add(.6)), sink = age.pow(1.4).mul(big).mul(O.z.mul(2.2).add(.5)).mul(way.y.oneMinus());
+    // The dust gets thinner towards the ground and the wall, or its cards would end there in a hard line.
+    const at = P.xyz.add(ring.mul(big.mul(2).add(big.mul(14).mul(go).mul(O.z.mul(.75).add(.3))))).add(way.mul(size.mul(.42).add(big.mul(go).mul(O.w.mul(9).add(2))))).sub(vec3(0, sink, 0)), m = soft(), U = uv(), c = U.sub(.5).length().mul(2), n = texture(N, U.mul(.34).add(O.zw).add(vec2(0, t.mul(-.06)))).r, show = varying(select(on, t.oneMinus().pow(1.7).mul(smoothstep(0, .07, age)).mul(power.min(1).mul(.35).add(.6)), float(0)));
+    const spread = facing(vec3(at.x, at.y.max(size.mul(.45)), at.z), size.mul(2), size.mul(1.7)), high = varying(spread.y), off = varying(dot(spread.sub(P.xyz), way)); m.positionNode = select(on, spread, away); m.colorNode = vec3(.20, .19, .185).add(vec3(.30, .19, .11).mul(U.y)).mul(n.mul(1.2).add(.4)); m.opacityNode = smoothstep(1, .05, c.add(n.sub(.5).mul(1.6))).mul(smoothstep(1, .6, c)).mul(show).mul(.8).mul(smoothstep(0, 7, high)).mul(smoothstep(-.3, 2.5, off)); this.add(put(card(), slots(D.dust, Math.ceil(D.dust / 6))), m, { far: true, order: 6.1 });
+
+    // Crumbs: splinters of concrete that tumble. Each falls to the ground, stays there for a moment and is gone.
+    const box = new THREE.OctahedronGeometry(.75), crumb = new THREE.InstancedBufferGeometry(); crumb.setAttribute('position', box.attributes.position); crumb.setAttribute('normal', box.attributes.normal); const luck = hash(O.y.mul(91.7).add(O.z.mul(37.1))), wide = luck.pow(3).mul(2.1).add(.55).mul(big.mul(.35).add(.65)), out = ring.mul(big.mul(7).mul(O.z)).add(way.mul(big.mul(O.w.mul(11).add(2)))), rise = out.y.add(big.mul(luck).mul(5)), from = P.xyz.add(ring.mul(big.mul(4).mul(O.w))).add(way.mul(.5)), land = rise.add(rise.mul(rise).add(from.y.max(0).mul(2 * 9.81)).sqrt()).div(9.81), fly = min(age, land), here = vec3(from.x.add(out.x.mul(fly)), from.y.add(rise.mul(fly)).sub(fly.mul(fly).mul(9.81 / 2)).max(wide.mul(.3)), from.z.add(out.z.mul(fly)));
+    const axis = normalize(vec3(O.z.sub(.5), O.w.sub(.5), luck.sub(.5)).add(.01)), spin = fly.mul(luck.mul(7).add(2)).add(O.y), turn = v => v.mul(sin(spin.add(Math.PI / 2))).add(cross(axis, v).mul(sin(spin))).add(axis.mul(dot(axis, v)).mul(sin(spin.add(Math.PI / 2)).oneMinus())), left = smoothstep(4, 3.2, age), up = varying(turn(attribute('normal', 'vec3'))), q = new THREE.MeshBasicNodeMaterial({ fog: false });
+    q.positionNode = select(age.lessThan(4), here.add(turn(positionGeometry.mul(vec3(1.25, .55, .8)).mul(wide.mul(left)))), away); q.colorNode = vec3(.085, .08, .078).add(vec3(.55, .36, .22).mul(dot(normalize(up), vec3(LIGHT.x, LIGHT.y, LIGHT.z)).max(0))).mul(luck.mul(.7).add(.55)); this.add(put(crumb, slots(Math.ceil(D.dust * 1.2), 2)), q, { far: true, order: 0 });
+
+    // Sparks: streaks along the way they fly.
+    const s = soft({ blending: THREE.AdditiveBlending }), last = O.w.mul(.55).add(.3), hot = age.div(last), lit = W.w.lessThan(0).and(hot.lessThan(1)), fast = ring.mul(O.z.mul(20).add(8)).add(way.mul(O.w.mul(18).add(5))).mul(big.mul(.6).add(.6)), drop = vec3(0, -9.81, 0), place = P.xyz.add(way.mul(.4)).add(fast.mul(age)).add(drop.mul(age.mul(age).mul(.5))), dir = fast.add(drop.mul(age)), to = normalize(cameraPosition.sub(place)), line = normalize(dir), flat = normalize(cross(line, to)), V = uv();
+    s.positionNode = select(lit, place.add(line.mul(positionGeometry.y.mul(dir.length().mul(.075).add(.6)))).add(flat.mul(positionGeometry.x.mul(.5))), away); s.colorNode = mix(vec3(5, 2.6, .9), vec3(2.4, .55, .08), hot.clamp(0, 1)); s.opacityNode = smoothstep(1, .1, abs(V.x.sub(.5)).mul(2)).mul(smoothstep(0, .5, V.y)).mul(smoothstep(1, .6, hot)); this.add(put(card(), slots(Math.ceil(D.dust * .7), Math.ceil(D.dust / 8))), s, { far: true, order: 6.2 });
+  }
+
+  // He touched a house at `at`, whose wall or roof looks `out`. `power`: .1 for a touch, 3 for a crash. `slide`: one small cloud of a trail.
+  knock({ at, out, power, slide = false, sparks = false }) { const i = slide ? BLOWS + this.slide : this.blow; if (slide) this.slide = (this.slide + 1) % SLIDES; else this.blow = (this.blow + 1) % BLOWS; this.spots[i].set(...at, this.now); this.sides[i].set(...out, sparks ? -power : power); }
+
   // Moves the time on. Steps are kept short, so that a pause does not make everything jump.
   tick() { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last); this.last = t; clock.value = this.now; if (this.fire && this.hearth) this.fire.value.set(...this.hearth, .8 + .22 * Math.sin(this.now * 7.3) * Math.sin(this.now * 12.1)); }
 }

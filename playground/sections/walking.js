@@ -6,6 +6,7 @@ import * as plan from '../arena-plan.js';
 import { TIERS } from '../tiers.js';
 import { chosen } from '../chosen.js';
 import { WalkView } from './walking-view.js';
+import { Knocks } from '../knocks.js';
 
 const WAYS = { ahead: ['Step forward', 'M12 19V5M5.5 11.5 12 5l6.5 6.5'], left: ['Step left', 'M19 12H5M11.5 5.5 5 12l6.5 6.5'], back: ['Step back', 'M12 5v14M5.5 12.5 12 19l6.5-6.5'], right: ['Step right', 'M5 12h14M12.5 5.5 19 12l-6.5 6.5'] };
 const WHEEL = { left: ['Turn left', 'M9.5 4.5 5 9l4.5 4.5M5 9h8a6 6 0 0 1 6 6v4.5'], right: ['Turn right', 'M14.5 4.5 19 9l-4.5 4.5M19 9h-8a6 6 0 0 0-6 6v4.5'] }, TURNS = { KeyQ: 'left', KeyE: 'right' };
@@ -22,7 +23,7 @@ const PAGE = `
 export async function open(main) {
   main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; if (!TIERS[S.tier]) S.tier = 'high';
   const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); }, tell = text => { if ($('say').textContent !== text) $('say').textContent = text; };
-  const canvas = $('picture'), stage = new Stage(canvas), view = new WalkView(plan.SOLIDS); let closed = false, shown = null, W = null, until = 0, last = 0, spare = 0, pace = 0, seen = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
+  const canvas = $('picture'), stage = new Stage(canvas), view = new WalkView(plan.SOLIDS); let closed = false, shown = null, W = null, K = null, until = 0, last = 0, spare = 0, pace = 0, seen = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
   const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
 
   // ---- What the player does
@@ -50,7 +51,7 @@ export async function open(main) {
   for (const ev of ['pointerup', 'pointercancel']) on(canvas, ev, e => { fingers.delete(e.pointerId); view.hold(); }); on(canvas, 'wheel', e => { e.preventDefault(); view.zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? .04 : .0016))); wake(); }, { passive: false });
 
   // ---- What happens
-  const heard = (what, d = {}) => { if (d.power) { stage.thump(d.x, d.z, d.power); view.thump(d.power * (what === 'step' && W?.mode === 'feet' ? .35 : 1)); } if (what === 'back') { view.jump(eye(), W.face); } if (what === 'out') tell('Knocked out'); if (what === 'up') tell('On his feet'); if (what === 'gone') tell('He fell into the chasm'); if (what === 'tired') tell('Out of energy: he walks'); mark(); };
+  const heard = (what, d = {}) => { if (what === 'hit') K?.hit(d.power); else if (d.power) stage.thump(d.x, d.z, d.power); if (d.power) { view.thump(d.power * (what === 'step' && W?.mode === 'feet' ? .35 : 1)); } if (what === 'back') { K?.forget(); view.jump(eye(), W.face); } if (what === 'out') tell('Knocked out'); if (what === 'up') tell('On his feet'); if (what === 'gone') tell('He fell into the chasm'); if (what === 'tired') tell('Out of energy: he walks'); mark(); };
   const state = () => { if (!W) return ''; if (W.mode === 'gone') return 'Fallen into the chasm'; if (W.mode === 'skid') return W.skid.step > 0 ? 'Catching himself' : 'Sliding'; if (W.mode === 'body') return W.asleep > 0 ? 'Knocked out' : W.state === 'rising' ? 'Getting up' : W.down ? 'Down: press a step' : 'Falling'; return !W.stride ? 'Standing' : W.stride.kind === 'close' && Math.abs(W.rate) > 2 ? 'Turning' : W.speed > W.facts['walk-ahead'].speed * 1.25 ? 'Running' : 'Walking'; };
   const eye = () => { const [x, , z] = W.now.pelvis, H = W.tall; return W.mode === 'gone' ? seen : seen = [x, W.mode === 'body' ? Math.max(H * .55, W.now.pelvis[1] + 6) : H * 1.12, z]; };
   // The flash over his head, for as long as he has no energy to run. It stays on the screen when his head does not.
@@ -67,7 +68,7 @@ export async function open(main) {
 
   // The simulation always takes steps of the same length. A picture shows him between the last two of them.
   const TICK = 1 / 60, fit = () => { if (!stage.tier) return; stage.resize(); const w = canvas.clientWidth, h = canvas.clientHeight; if (w && h) view.frame(w, h); };
-  const busy = () => W && (W.mode !== 'feet' || W.stride || Object.keys(W.held).length), advance = dt => { spare = Math.min(spare + dt, TICK * 6); while (spare >= TICK) { W.step(); spare -= TICK; } };
+  const busy = () => W && (W.mode !== 'feet' || W.stride || Object.keys(W.held).length), advance = dt => { spare = Math.min(spare + dt, TICK * 6); let n = 0; while (spare >= TICK) { W.step(); spare -= TICK; n++; } if (n && K) for (const k of K.look(W.S.world(W.now.turns, W.now.pelvis), n * TICK)) stage.arena?.knock(k); };
   const frame = now => { if (closed || !W) return; if (busy()) wake(4000); if (now > until || document.hidden) { last = 0; return; } const dt = last ? Math.min(.1, (now - last) / 1000) : TICK; if (last && stage.frames > 20) pace = pace ? pace * .94 + (now - last) * .06 : now - last; last = now; advance(dt); draw(dt); };
   const draw = dt => { wear(W.pose(spare / TICK)); shown.group.visible = W.mode !== 'gone'; view.update(dt, eye(), W.mode === 'body' ? view.face : W.face, W.mode === 'body'); stage.centre(W.now.pelvis[0], W.now.pelvis[2]); $('out').disabled = W.asleep > 0 || W.mode === 'gone'; stage.draw(); flash(); };
 
@@ -76,10 +77,10 @@ export async function open(main) {
   try {
     const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id; S.name = people.find(p => p.id === S.fighter).name; say(`Preparing ${TIERS[S.tier].name}`);
     const [{ Walker }, { load }, { Skeleton }, f] = await Promise.all([import('../walker.js'), import('../ragdoll.js'), import('../skeleton.js'), Fighter.load(S.fighter, S.tier)]), [J, moves] = await Promise.all([load(), Fighter.moves(S.fighter)]); if (closed) { f.dispose(); return close; } shown = f; shut.push(() => f.dispose()); f.pose('standing');
-    W = new Walker(J, new Skeleton(f.info.poses.standing), moves, { rim: plan.EDGE, solids: plan.SOLIDS, inside: plan.inside, start: plan.START }, heard); shut.push(() => { const w = W; W = null; w.end(); });
+    W = new Walker(J, new Skeleton(f.info.poses.standing), moves, { rim: plan.EDGE, solids: plan.SOLIDS, inside: plan.inside, start: plan.START }, heard); K = new Knocks(moves, f.info.poses.standing, { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0, steel: people.find(p => p.id === S.fighter).kind === 'jaeger' }); shut.push(() => { const w = W; W = null; w.end(); });
     await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); }); if (closed) return close; stage.show(f); stage.set({ tier: S.tier, backdrop: 'arena', camera: view.camera }); fit(); view.jump(eye(), W.face); draw(TICK); await stage.finish(); say(''); if (closed) return close;
   } catch (e) { console.error(e); say(`Walking did not load. ${e.message}`, true); return close; }
   const watch = new ResizeObserver(() => { fit(); wake(); }); watch.observe(canvas); shut.push(() => watch.disconnect()); const clock = setInterval(() => { facts(); if (W?.mode === 'body') tell(state()); }, 150); shut.push(() => clearInterval(clock)); wake(); stage.renderer.setAnimationLoop(frame);
-  window.walking = { stage, view, S, W, advance, draw, state, heard, wake, stop: () => stage.renderer.setAnimationLoop(null), go: () => stage.renderer.setAnimationLoop(frame) }; shut.push(() => delete window.walking);      // for tools and the console
+  window.walking = { stage, view, S, W, K, advance, draw, state, heard, wake, stop: () => stage.renderer.setAnimationLoop(null), go: () => stage.renderer.setAnimationLoop(frame) }; shut.push(() => delete window.walking);      // for tools and the console
   return close;
 }
