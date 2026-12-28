@@ -22,6 +22,8 @@ export const JOINTS = {
   ...pair('ankle', s => ({ name: 'ankle', kind: 'ball', parent: 'knee' + s, swing: { ahead: 28, back: 48, out: 16, in: 16 }, twist: [-12, 12], ease: .6, group: 'locomotion' })),
 };
 export const ORDER = Object.keys(JOINTS);      // parents always come before their children
+// The joints that carry him, and move him from place to place. They belong together; arms, chest and head do not need them.
+export const CARRY = new Set(ORDER.filter(j => /^(pelvis|hip|knee|ankle)/.test(j)));
 
 // What a player can select. Mostly the joints, and also the two forearms, which twist without a joint of their own.
 //   joint, move  what the mouse wheel or the dial changes

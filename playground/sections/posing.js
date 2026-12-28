@@ -167,6 +167,8 @@ export function posing(main, host) {
       f.pose('standing'); fighter = f; C.body = body(f); poser = new Poser(f.info.poses.standing, C.body); puppet = poser.puppet; S.base = puppet.mark(); S.astray = S.mode === 'joints'; shapes = new Shapes(puppet); host.scene.add(shapes.group); track = host.track?.(C) ?? null;
       words(); size(); look(angles[0], false); watch = new ResizeObserver(size); watch.observe(canvas); on(document, 'visibilitychange', wake);
     },
+    // What still moves in him by itself, after a drag was let go, gets to its end at once.
+    finish() { for (let i = 0; i < 300 && mode().step(1 / 60); i++); },
     // Whatever is being done ends, as if it had not begun. Nothing is selected, and nothing can be undone.
     quiet() { if (S.act) release(true); mode().rest(); fingers.clear(); Object.assign(S, { act: null, picked: null, hover: null, mouse: null, before: null, after: null, past: [], rest: 0 }); delete root.dataset.busy; pick(null); },
     // The camera as in the beginning.

@@ -21,10 +21,16 @@ export class World {
     if (rim) { const list = new J.TriangleList(), t = blockOf(rim, -70); list.resize(t.length); t.forEach((p, i) => { const T = list.at(i); p.forEach((q, k) => { const v = T.get_mV(k); v.x = q[0]; v.y = q[1]; v.z = q[2]; }); }); const M = new J.MeshShapeSettings(list), r = M.Create(); if (r.HasError()) throw new Error('The ground could not be made: ' + r.GetError().c_str()); still(r.Get(), 0, 0, 0); J.destroy(list); }
     else still(box(2000, 20, 2000), 0, -20, 0);
     for (const [x, z, w, d, h] of solids) still(box(w, h / 2, d), x, h / 2, z);
+    // Which parts of two fighters have just met, how fast, and where. `owner` knows whose part a body is (Ragdoll). Read and emptied by who steps the world.
+    this.owner = new Map(); this.met = []; const L = this.ears = new J.ContactListenerJS(), v3 = v => [v.GetX(), v.GetY(), v.GetZ()], nothing = () => {}; L.OnContactValidate = () => J.ValidateResult_AcceptAllContactsForThisBodyPair; L.OnContactPersisted = L.OnContactRemoved = nothing;
+    L.OnContactAdded = (a, b, m) => {
+      a = J.wrapPointer(a, J.Body); b = J.wrapPointer(b, J.Body); const A = this.owner.get(a.GetID().GetIndexAndSequenceNumber()), B = this.owner.get(b.GetID().GetIndexAndSequenceNumber()); if (!A || !B || A.doll === B.doll) return; m = J.wrapPointer(m, J.ContactManifold);
+      const at = v3(m.GetWorldSpaceContactPointOn1(0)), n = v3(m.get_mWorldSpaceNormal()), speed = q => { const c = v3(q.GetCenterOfMassPosition()); return add(v3(q.GetLinearVelocity()), cross(v3(q.GetAngularVelocity()), sub(at, c))); }; this.met.push({ A, B, at, n, speed: dot(sub(speed(a), speed(b)), n), va: speed(a), vb: speed(b) });
+    }; this.system.SetContactListener(L);
   }
   // One step of the simulation. Always the same length, whatever the picture does.
   step(time) { this.jolt.Step(time, 2); }
-  end() { this.J.destroy(this.jolt); }
+  end() { this.J.destroy(this.jolt); this.J.destroy(this.ears); }
 }
 
 // The triangles of a flat block: its top, cut into triangles from the rim inwards, and its sides.
@@ -44,7 +50,7 @@ export class Ragdoll {
       const H = new J.ConvexHullShapeSettings(); H.mMaxConvexRadius = .1; for (const [x, y, z] of shape.hull[j]) { this.v.Set(x, y, z); H.mPoints.push_back(this.v); } const r = H.Create(); if (r.HasError()) throw new Error(`${j}: ${r.GetError().c_str()}`);
       const C = new J.BodyCreationSettings(r.Get(), this.#place(at[j].pos), this.#turn(at[j].quat), J.EMotionType_Dynamic, MOVING); C.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia; C.mMassPropertiesOverride.mMass = shape.mass[j]; C.mInertiaMultiplier = j.startsWith('elbow') || j.startsWith('ankle') || j === 'neck' ? 1.6 : 1.15;
       const G = new J.CollisionGroup(filter, group, i); C.mCollisionGroup = G; C.mFriction = 1; C.mRestitution = .02; C.mLinearDamping = .01; C.mAngularDamping = .25; C.mMaxLinearVelocity = 200; C.mMaxAngularVelocity = 12; C.mAllowSleeping = false; C.mMotionQuality = j === 'elbow_r' || j === 'elbow_l' ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
-      this.part[j] = this.B.CreateBody(C); J.destroy(C); J.destroy(G);
+      this.part[j] = this.B.CreateBody(C); world.owner.set(this.part[j].GetID().GetIndexAndSequenceNumber(), { doll: this, part: j }); J.destroy(C); J.destroy(G);
     });
     this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); for (const j of ORDER) if (JOINTS[j].parent) this.joint[j] = this.#join(j); this.asleep = true;
   }
@@ -99,11 +105,11 @@ export class Ragdoll {
   // Gives a part a speed at its joint and a turn.
   #swing(j, quat, go, w) { const c = this.part[j].GetShape().GetCenterOfMass(), v = add(go, cross(w, qrot(quat, [c.GetX(), c.GetY(), c.GetZ()]))); this.v.Set(...v); this.w.Set(...w); this.B.SetLinearAndAngularVelocity(this.part[j].GetID(), this.v, this.w); }
 
-  // Every joint pulls towards a pose. `strength` (0 to 1, one for all or one each) scales the torque it may use, `pace` how fast it closes in, in rounds a second.
+  // Every joint pulls towards a pose. `strength` (0 to 1, one for all or one each) scales the torque it may use, `pace` how fast it closes in, in rounds a second, `damping` how little it swings past; both also one for all or one each.
   drive(turns, { strength = 1, pace = 1.2, damping = 1 } = {}) {
     for (const [j, { joint, axes, base }] of Object.entries(this.joint)) {
       const s = typeof strength === 'number' ? strength : strength[j] ?? strength.all ?? 1, q = qmul(qinv(base), turns[j]), most = this.torque(j) * s; this.q.Set(q[1], q[2], q[0], q[3]);
-      for (const a of axes) { const M = joint.GetMotorSettings(a), f = M.mSpringSettings; f.mFrequency = pace; f.mDamping = damping; M.mMinTorqueLimit = -most; M.mMaxTorqueLimit = most; joint.SetMotorState(a, s > 0 ? this.J.EMotorState_Position : this.J.EMotorState_Off); } if (s > 0) joint.SetTargetOrientationCS(this.q);
+      for (const a of axes) { const M = joint.GetMotorSettings(a), f = M.mSpringSettings; f.mFrequency = typeof pace === 'number' ? pace : pace[j] ?? pace.all; f.mDamping = typeof damping === 'number' ? damping : damping[j] ?? damping.all; M.mMinTorqueLimit = -most; M.mMaxTorqueLimit = most; joint.SetMotorState(a, s > 0 ? this.J.EMotorState_Position : this.J.EMotorState_Off); } if (s > 0) joint.SetTargetOrientationCS(this.q);
     }
   }
   // No joint pulls any more. Each only resists a little, so that he folds up and does not rattle.

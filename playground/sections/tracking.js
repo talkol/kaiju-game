@@ -3,10 +3,10 @@
 //   everything else goes on as he does.
 // Hips, knees, ankles and pelvis belong together, since they carry him: as soon as the player moves one of them, all of them stay. While something is being
 // dragged or turned nothing follows, so that he holds still under the finger.
-import { ORDER } from '../rig.js';
+import { CARRY, ORDER } from '../rig.js';
 import { Puppet } from '../puppet.js';
 
-const CARRY = new Set(ORDER.filter(j => /^(pelvis|hip|knee|ankle)/.test(j))), SAME = 1.2;      // degrees by which a joint may differ and still count as not moved
+const LOWER = ['leg_l', 'leg_r', 'knee_l', 'knee_r', 'body'], SAME = 1.2;      // degrees by which a joint may differ and still count as not moved
 const { abs, acos, exp, hypot, max, min, sign } = Math;
 const apart = (a, b) => (a.q ? 2 * acos(min(1, abs(a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3]))) * 180 / Math.PI : max(abs(a.bend - b.bend), abs(a.twist - b.twist)));      // degrees between two states of a joint
 const round = d => ((d + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
@@ -18,6 +18,8 @@ export class Tracking {
   get limbs() { return this.C.S.mode === 'limbs'; }
   // The joints that the player has moved.
   get set() { return this.limbs ? null : this.moving; }
+  // What the player wants of him: the joints that differ from how he is now, and whether he has moved legs, hips or body himself. In the Limbs mode his legs also follow an arm.
+  get wants() { const { want } = this.C.poser; if (this.limbs && !Object.values(want).some(w => w.set)) return { joints: [], legs: false }; const joints = this.limbs ? [...this.#differ(this.live())] : [...this.moving]; return { joints, legs: this.limbs ? LOWER.some(k => want[k].set) : joints.some(j => CARRY.has(j)) }; }
   // Whether his legs go on as they do in the fight. Then he may be in the air for a moment, as in every step of a run.
   get walks() { return !this.C.S.act && !this.C.S.turning && ![...this.moving].some(j => CARRY.has(j)); }
 

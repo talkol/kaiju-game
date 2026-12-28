@@ -25,12 +25,16 @@ function wear(who, mix) { who.cast.mix = mix; if (extra(who.kind, mix)) bank?.lo
 export function tune(kind, mix) { keep(kind, mix); for (const who of all) if (who.cast && who.kind === kind) wear(who, mix); }
 const place = m => { const e = m.elements, v = i => unit([e[i], e[i + 1], e[i + 2]]); return { pos: [e[12], e[13], e[14]], quat: qbasis(v(0), v(4), v(8)) }; };
 
+// One fighter strikes another: `f` hears it at that place, once as the one who strikes and once as the one who is struck. `power` as in ears.js.
+const blows = [];
+export function struck(f, { part, at, power }) { if (on && ctx) blows.push({ f, part: /^(ankle)/.test(part) ? 'shin' : part, on: 'body', power, speed: power * 13, at }); }
+
 // Called with every picture.
 export function hear(stage) {
   const there = stage.fighters; if (!on || !ctx || !there.length) return; if (all.length !== there.length || all.some((w, i) => w.f !== there[i] || w.backdrop !== stage.backdrop)) { mixer.hush(ctx.currentTime); all = []; all.push(...there.map(f => meet(f, stage))); all.place = null; } const now = performance.now(), dt = (now - last) / 1000; last = now; if (ctx.state !== 'running' && !document.hidden && now - asked > 400) { asked = now; ctx.resume().catch(() => {}); }      // it slept, or a phone call or the lock screen took the sound away
   if (!all.some(w => w.ears) || ctx.state !== 'running') return;
   const c = stage.camera.matrixWorld.elements, P = PLACES[stage.sounds ?? stage.backdrop] ?? PLACES.dawn, when = ctx.currentTime + .005; mixer.listen([c[12], c[13], c[14]], unit([c[0], c[1], c[2]])); if (all.place !== P) { all.place = P; mixer.echo.gain.setTargetAtTime(P.echo, when, .2); }
-  all.forEach((who, i) => { if (!who.ears) return; const at = {}; for (const j of ORDER) at[j] = place(who.f.joints[j].matrixWorld); const heard = who.ears.listen(at, dt), out = who.cast.react(heard, at, Math.min(dt, .1)); mixer.apply(out, who.kind, when, i ? i + ':' : ''); who.heard = heard; who.out = out; }); mixer.wind(P.wind, when);
+  all.forEach((who, i) => { if (!who.ears) return; const at = {}; for (const j of ORDER) at[j] = place(who.f.joints[j].matrixWorld); const heard = who.ears.listen(at, dt); heard.hits.push(...blows.filter(b => b.f === who.f)); const out = who.cast.react(heard, at, Math.min(dt, .1)); mixer.apply(out, who.kind, when, i ? i + ':' : ''); who.heard = heard; who.out = out; }); blows.length = 0; mixer.wind(P.wind, when);
 }
 // When no more pictures come, because the page rests or the mode was closed, it falls silent, and a little later the sound system sleeps too.
 setInterval(() => { if (!ctx || ctx.state !== 'running') return; const quiet = performance.now() - last; if (quiet > 350) mixer.hush(ctx.currentTime); if (quiet > 5000 || document.hidden && quiet > 800) ctx.suspend().catch(() => {}); }, 200);
