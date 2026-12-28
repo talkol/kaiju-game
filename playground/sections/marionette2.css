@@ -3,7 +3,7 @@
 .m2-marks .ring { fill: none; stroke: #14181b; stroke-width: 1.5; opacity: .75; } .m2-marks .ring.back { opacity: .25; stroke-dasharray: 3 5; } .m2-marks.held .ring:not(.back) { stroke-width: 2; opacity: .9; }
 .m2-marks .line { stroke: var(--amber); stroke-width: 2.5; stroke-linecap: round; } .m2-marks .arrow { fill: var(--amber); stroke: #14181b; stroke-width: 1.5; stroke-linejoin: round; }
 .m2-marks .drop { stroke: #14181b; stroke-width: 1.5; stroke-dasharray: 2 5; opacity: .7; } .m2-marks .spot { fill: #14181b; opacity: .7; }
-.m2-marks .dot { fill: #f4f1ea; stroke: #14181b; stroke-width: 1.75; } .m2-marks .dot.small { stroke-width: 1.5; } .m2-marks .dot.set { fill: var(--amber); } .m2-marks .dot.near { stroke: var(--cyan); stroke-width: 3; } .m2-marks .dot.behind { opacity: .4; }
+.m2-marks .dot { fill: #f4f1ea; stroke: #14181b; stroke-width: 1.75; } .m2-marks .dot.small { stroke-width: 1.25; } .m2-marks .dot.set { fill: var(--amber); } .m2-marks .dot.near { stroke: var(--cyan); stroke-width: 3; } .m2-marks .dot.small.near { stroke-width: 2; } .m2-marks .dot.behind { opacity: .4; }
 
 .m2 { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: grid; gap: 8px; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   grid-template: "head room part" 60px "tools room part" auto ". room part" auto ". room stretch" minmax(160px, 1fr) / 132px 1fr 232px; }

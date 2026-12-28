@@ -1,6 +1,6 @@
 // Marionette2: another way to pose the chosen fighter, to compare with Marionette. He has five parts, and one rule holds for all of them: a part
 // points where you drag it, and one more control stretches or folds it. The rest of him follows by itself. For finer work his elbows, knees and head
-// can be dragged too.
+// can be pulled too. These behave as in Marionette, and their dots are smaller.
 // How he follows is in poser.js. This file is the page: fingers, mouse, buttons and the picture.
 import * as THREE from 'three';
 import { abs, float, fract, fwidth, max, positionWorld, smoothstep, vec3 } from 'three/tsl';
@@ -9,7 +9,7 @@ import { TIERS } from '../tiers.js';
 import * as Fighter from '../fighter.js';
 import { chosen } from '../chosen.js';
 import { body, jointOf } from '../body.js';
-import { Poser, PARTS, partOf } from '../poser.js';
+import { Poser, PARTS, partOf, pulled } from '../poser.js';
 import { View, VIEWS } from './marionette-view.js';
 import { Shapes } from './marionette-shapes.js';
 import { Marks } from './marionette2-marks.js';
@@ -17,7 +17,7 @@ import { Marks } from './marionette2-marks.js';
 
 const WHEEL = .0022, NAMES = Object.keys(PARTS), clip = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const ENDS = { arm: ['Folded', 'Stretched'], leg: ['Folded', 'Stretched'], elbow: ['Folded', 'Stretched'], knee: ['Folded', 'Stretched'], body: ['Crouched', 'Upright'], head: ['', ''] };
-const HANDS = 'Hands, feet, elbows, knees, chest and head go where you drag them.', FREE = { arm: 'Follows the rest of him.', leg: 'Follows the rest of him.', body: 'Follows his arms and legs.', head: 'Looks ahead.', elbow: 'Follows his arm.', knee: 'Follows his foot.' };
+const HANDS = 'Hands, feet, elbows, knees, chest and head go where you drag them.', FREE = { arm: 'Follows the rest of him.', leg: 'Follows the rest of him.', body: 'Follows his arms and legs.', head: 'Follows his body.', elbow: 'Follows his arm.', knee: 'Follows his foot.' };
 
 // The small figure for choosing a part. He faces you, so his left is on the right.
 const FIGURE = { body: 'M38 30h24q8 0 8 8l-4 34q-1 6-8 6H42q-7 0-8-6l-4-34q0-8 8-8z', head: 'M50 5a10 10 0 1 1 0 21 10 10 0 0 1 0-21z', arm_l: 'M74 33q8-1 10 7l8 36q1 8-6 9-6 0-8-6l-8-36q-2-9 4-10z', arm_r: 'M26 33q-8-1-10 7l-8 36q-1 8 6 9 6 0 8-6l8-36q2-9-4-10z', leg_l: 'M53 82h12q5 0 5 6l3 38q0 7-7 7h-4q-6 0-7-6l-4-38q0-7 2-7z', leg_r: 'M47 82H35q-5 0-5 6l-3 38q0 7 7 7h4q6 0 7-6l4-38q0-7-2-7z' }, KNOBS = { elbow_l: [83, 58], elbow_r: [17, 58], knee_l: [62, 106], knee_r: [38, 106] };
@@ -29,7 +29,7 @@ const PAGE = `
   <div class="m2-room"></div>
   <section class="m2-tools" aria-label="Pose and view"><button type="button" id="m2-undo" disabled>Undo</button><button type="button" id="m2-again">Start over</button><button type="button" id="m2-view">Turn view</button></section>
   <section class="m2-part" aria-label="Chosen part">
-    <svg class="m2-figure" viewBox="0 0 100 138" role="group" aria-label="Choose a part">${NAMES.map(k => `<g role="button" tabindex="0" data-part="${k}" aria-label="${PARTS[k].name}" aria-pressed="false">${KNOBS[k] ? `<circle class="room" cx="${KNOBS[k][0]}" cy="${KNOBS[k][1]}" r="11"/><circle cx="${KNOBS[k][0]}" cy="${KNOBS[k][1]}" r="5.5"/>` : `<path d="${FIGURE[k]}"/>`}</g>`).join('')}</svg>
+    <svg class="m2-figure" viewBox="0 0 100 138" role="group" aria-label="Choose a part">${NAMES.map(k => `<g role="button" tabindex="0" data-part="${k}" aria-label="${PARTS[k].name}" aria-pressed="false">${KNOBS[k] ? `<circle class="room" cx="${KNOBS[k][0]}" cy="${KNOBS[k][1]}" r="11"/><circle cx="${KNOBS[k][0]}" cy="${KNOBS[k][1]}" r="3.5"/>` : `<path d="${FIGURE[k]}"/>`}</g>`).join('')}</svg>
     <div class="m2-words"><h2 id="m2-name"></h2><p id="m2-state"></p><button type="button" id="m2-free">Let it follow again</button></div>
   </section>
   <label class="m2-stretch"><span id="m2-most"></span><input type="range" id="m2-out" min="0" max="1" step="any" aria-label="Stretch"><span id="m2-least"></span></label>
@@ -58,7 +58,7 @@ export async function open(main) {
 
   // ---- Undo. Every gesture is one step.
   const begin = () => { S.before ??= JSON.stringify(poser.save()); };
-  const done = () => { if (S.before && S.before !== JSON.stringify(poser.save())) { S.past.push(S.before); if (S.past.length > 100) S.past.shift(); } S.before = null; words(); };
+  const done = () => { poser.finish(); if (S.before && S.before !== JSON.stringify(poser.save())) { S.past.push(S.before); if (S.past.length > 100) S.past.shift(); } S.before = null; words(); };
   const undo = () => { if (!S.past.length || S.act) return; poser.load(JSON.parse(S.past.pop())); words(); wake(); };
 
   // ---- Where things are on the screen
@@ -78,7 +78,7 @@ export async function open(main) {
   function pick(k) { if (k !== S.picked) { S.picked = k; words(); } wake(); }
   function words() {
     const k = S.picked, w = k && poser.want[k], kind = k ? PARTS[k].kind : 'arm'; for (const g of main.querySelectorAll('[data-part]')) { g.setAttribute('aria-pressed', g.dataset.part === k); g.classList.toggle('set', !!poser?.want[g.dataset.part].set); }
-    $('name').textContent = k ? PARTS[k].name : 'Drag any dot'; $('state').textContent = !k ? (S.touch ? HANDS : HANDS + ' The mouse wheel stretches or folds.') : w.set ? (kind === 'body' ? 'Stays the way you turned it.' : kind === 'head' ? 'Looks where you turned it.' : kind === 'leg' && !w.up ? 'Stands where you put it.' : 'Stays where you put it.') : FREE[kind];
+    $('name').textContent = k ? PARTS[k].name : 'Drag any dot'; $('state').textContent = !k ? (S.touch ? HANDS : HANDS + ' The mouse wheel stretches or folds.') : w.set ? (kind === 'body' ? 'Stays the way you turned it.' : kind === 'leg' && !w.up ? 'Stands where you put it.' : 'Stays where you put it.') : FREE[kind];
     $('free').hidden = !w?.set; $('least').textContent = ENDS[kind][0]; $('most').textContent = ENDS[kind][1]; out.disabled = !k; root.classList.toggle('none', !k || kind === 'head'); out.setAttribute('aria-label', k ? `${PARTS[k].name}: ${ENDS[kind].join(' to ').toLowerCase()}` : 'Stretch'); $('undo').disabled = !S.past.length; level();
   }
   const level = () => { if (!poser) return; out.value = S.picked ? poser.asked(S.picked) : 1; out.setAttribute('aria-valuetext', `${Math.round(100 * out.value)} percent`); out.style.setProperty('--at', `${100 * out.value}%`); };
@@ -86,22 +86,19 @@ export async function open(main) {
   // ---- Aiming. The point that was taken moves on a ball round the shoulder or the hip and stays under the finger. Of the two points of the ball that
   // are under a finger, it is the one ahead of him or on that limb's own side: that is where arms and legs can go.
   const V = a => new THREE.Vector3(...a), ground = (x, y, h) => { const r = view.ray(x, y, caster), t = (h - r.origin.y) / r.direction.y; return t > 0 ? r.origin.clone().addScaledVector(r.direction, t) : null; };
-  const onBall = (x, y, c, r, half) => { const ray = view.ray(x, y, caster), foot = ray.origin.clone().addScaledVector(ray.direction, c.clone().sub(ray.origin).dot(ray.direction)), miss = foot.distanceTo(c); return (miss < r ? foot.addScaledVector(ray.direction, -Math.sqrt(r * r - miss * miss) * half * Math.sign(-ray.direction.dot(view.axes().back) || 1)) : foot.sub(c).setLength(r).add(c)).toArray(); };      // the point of a ball that is under the finger, or the nearest one
+  // An elbow, a knee or his head is pulled as in Marionette: in a plane parallel to the picture, through the place where it was taken.
+  const plane = (x, y, p) => { const { back } = view.axes(), r = view.ray(x, y, caster), far = p.clone().sub(r.origin).dot(back) / r.direction.dot(back); return r.origin.clone().addScaledVector(r.direction, far); };
   function hold(what, x, y) {
-    const { k, p } = what; begin(); pick(k); poser.grab(k); S.act = { ...S.act, kind: 'aim', k, x, y }; root.dataset.busy = 'pose'; const A = S.act;
+    const { k, p } = what; begin(); pick(k); poser.grab(k, p); S.act = { ...S.act, kind: 'aim', k, x, y }; root.dataset.busy = 'pose'; const A = S.act;
     if (k === 'body') { const w = poser.want.body; Object.assign(A, { yaw: w.yaw, pitch: w.pitch, x0: x, y0: y, scale: view.metres(view.depthOf(poser.centre(k))) }); words(); return; }
-    if (k === 'head') { const w = poser.want.head, c = poser.centre(k), t = poser.tip(k); Object.assign(A, { yaw: w.yaw, pitch: w.pitch, x0: x, y0: y, scale: view.metres(view.depthOf(c)) / Math.max(11, Math.hypot(t[0] - c[0], t[2] - c[2])) }); words(); return; }
-    const c = V(poser.centre(k)), way = V(poser.way(k)), r = poser.radius(k), share = PARTS[k].of ? 1 : clip(c.distanceTo(V(p)) / r, .4, 1), at = view.onScreen(c.clone().addScaledVector(way, r * share).toArray()), { back } = view.axes();
+    if (pulled(k)) { A.p = V(k === 'head' ? p : poser.tip(k)); A.first = plane(x, y, A.p); words(); return; }
+    const c = V(poser.centre(k)), way = V(poser.way(k)), r = poser.radius(k), share = clip(c.distanceTo(V(p)) / r, .4, 1), at = view.onScreen(c.clone().addScaledVector(way, r * share).toArray()), { back } = view.axes();
     const front = poser.facing() * Math.PI / 180, ahead = new THREE.Vector3(Math.sin(front), 0, Math.cos(front)), aside = new THREE.Vector3(Math.cos(front), 0, -Math.sin(front)).multiplyScalar(PARTS[k].side === 'l' ? .5 : -.5), good = back.dot(ahead.add(aside)) >= 0 ? 1 : -1, z = way.dot(back);
-    Object.assign(A, { share, dx: at[0] - x, dy: at[1] - y, half: Math.abs(z) < .2 ? good : Math.sign(z), good, lifted: poser.up(k) }); words();
+    Object.assign(A, { share, dx: at[0] - x, dy: at[1] - y, half: Math.abs(z) < .2 ? good : Math.sign(z), good }); words();
   }
   function aim(A = S.act) {
     const k = A.k; if (k === 'body') { const f = 57.3 * A.scale / 24; poser.turn(A.yaw + (A.x - A.x0) * f, A.pitch + (A.y - A.y0) * f); return; }
-    if (k === 'head') { poser.look(A.yaw + (A.x - A.x0) * 57.3 * A.scale, A.pitch + (A.y - A.y0) * 57.3 * A.scale); return; }
-    if (PARTS[k].of) {      // an elbow goes round the shoulder. A knee goes round its foot, and takes the leg along when the finger goes up
-      const x = A.x + A.dx, y = A.y + A.dy, knee = PARTS[k].kind === 'knee', was = poser.up(k); let lifted = false; if (knee) { const top = poser.pivot(k, false); top[1] += poser.radius(k, false); lifted = (view.onScreen(top)[1] - y) * view.metres(view.depthOf(top)) > (was ? 1.5 : 3); }
-      poser.bend(k, onBall(x, y, V(poser.pivot(k, lifted)), poser.radius(k, lifted), knee && lifted !== A.lifted ? A.good : A.half), lifted); return;
-    }
+    if (pulled(k)) { const to = plane(A.x, A.y, A.p).sub(A.first).add(A.p); poser.pull(to.toArray(), to.clone().sub(view.camera.position).normalize().toArray()); return; }
     const x = A.x + A.dx, y = A.y + A.dy, c = V(poser.centre(k)), leg = PARTS[k].kind === 'leg'; let r = poser.radius(k) * A.share; const ray = view.ray(x, y, caster), from = c.clone().sub(ray.origin), near = from.dot(ray.direction), foot = ray.origin.clone().addScaledVector(ray.direction, near), miss = foot.distanceTo(c);
     if (miss > r * 1.04 && poser.want[k].out < 1 && !(leg && !poser.want[k].up)) { const full = poser.limb[k].reach(0), want = Math.min(1, miss / (full * A.share)); if (want * full > poser.radius(k)) { let lo = poser.want[k].out, hi = 1; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (poser.limb[k].reach((1 - m) * poser.limb[k].most) < want * full) lo = m; else hi = m; } poser.stretch(k, hi - poser.want[k].out); r = poser.radius(k) * A.share; } }      // pulled away from him, a folded limb stretches
     if (miss > r * .97) A.half = A.good; const way = (miss < r ? foot.addScaledVector(ray.direction, -Math.sqrt(r * r - miss * miss) * A.half * Math.sign(-ray.direction.dot(view.axes().back) || 1)) : foot).sub(c).normalize();
@@ -114,7 +111,7 @@ export async function open(main) {
   function release(back) {
     const A = S.act; if (A?.kind === 'aim') { if (back) poser.load(JSON.parse(S.before)); else { poser.release(); S.after = A; } poser.held = null; done(); S.rest = 1; } S.act = null; delete root.dataset.busy; wake();
   }
-  function stretch(k, by) { if (!S.act) { begin(); if (!poser.want[k].set) { poser.grab(k); poser.release(); } } poser.stretch(k, by); if (!S.act) { clearTimeout(S.wheel); S.wheel = setTimeout(() => { if (!closed && !S.act) { done(); S.rest = 1; wake(); } }, 400); } words(); wake(); }
+  function stretch(k, by) { if (!S.act) { begin(); if (!poser.want[k].set && !pulled(k)) { poser.grab(k); poser.release(); } } poser.stretch(k, by); if (!S.act) { clearTimeout(S.wheel); S.wheel = setTimeout(() => { if (!closed && !S.act) { done(); S.rest = 1; wake(); } }, 400); } words(); wake(); }
 
   // ---- The camera
   const TURNS = ['three', 'front', 'side', 'back']; let turn = 0;
@@ -152,7 +149,7 @@ export async function open(main) {
   }, { passive: false });
 
   // ---- The slider. It also works with the other thumb while a part is being aimed.
-  on(out, 'input', () => { if (!S.picked) return; S.after = null; const w = poser.want[S.picked], v = +out.value, was = poser.asked(S.picked); if (!w.set) { begin(); poser.grab(S.picked); poser.release(); } else begin(); poser.stretch(S.picked, v - was); if (!S.act) wake(); words(); wake(); });
+  on(out, 'input', () => { if (!S.picked) return; S.after = null; const w = poser.want[S.picked], v = +out.value, was = poser.asked(S.picked); begin(); if (!w.set && !pulled(S.picked)) { poser.grab(S.picked); poser.release(); } poser.stretch(S.picked, v - was); if (!S.act) wake(); words(); wake(); });
   on(out, 'change', () => { if (S.act?.kind !== 'aim') { done(); S.rest = 1; } wake(); });
 
   // ---- Buttons and keys
@@ -162,8 +159,8 @@ export async function open(main) {
   on(document, 'keydown', e => {
     if (!poser) return; if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo(); return; } if (e.key === 'Escape') { if (S.act?.kind === 'aim') { release(true); S.act = fingers.size ? { kind: 'spent' } : null; } else pick(null); return; }
     const way = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key], more = { '+': 1, '=': 1, '-': -1 }[e.key]; if (!S.picked || S.act || e.target === out || !(way || more) || e.metaKey || e.ctrlKey) return; e.preventDefault(); const k = S.picked, far = e.shiftKey ? 15 : 5; if (more) { if (k !== 'head') stretch(k, more * .08); return; }
-    if (PARTS[k].of) { const [x, y] = view.onScreen(poser.tip(k)), by = 1.6 * (e.shiftKey ? 3 : 1) / view.metres(view.depthOf(poser.tip(k))); S.act = {}; hold({ k, p: poser.tip(k) }, x, y); S.act.x += way[0] * by; S.act.y -= way[1] * by; aim(); S.act = null; delete root.dataset.busy; poser.release(); done(); S.rest = 1; wake(); return; }
-    begin(); poser.grab(k); if (k === 'head') poser.look(poser.want.head.yaw + way[0] * far, poser.want.head.pitch - way[1] * far); else if (k === 'body') poser.turn(poser.want.body.yaw + way[0] * far, poser.want.body.pitch - way[1] * far); else { const { right } = view.axes(), d = V(poser.want[k].set && PARTS[k].kind === 'arm' ? poser.want[k].way : poser.way(k)); if (way[0]) d.applyAxisAngle(new THREE.Vector3(0, 1, 0), way[0] * far * Math.PI / 180); if (way[1]) { const flat = Math.hypot(d.x, d.z) > .05 ? new THREE.Vector3(d.z, 0, -d.x).normalize() : right.clone().negate(); d.applyAxisAngle(flat, -way[1] * far * Math.PI / 180); } poser.aim(k, d.toArray()); } poser.release(); done(); S.rest = 1; wake();
+    if (pulled(k)) { const [x, y] = view.onScreen(poser.tip(k)), by = 1.6 * (e.shiftKey ? 3 : 1) / view.metres(view.depthOf(poser.tip(k))); S.act = {}; hold({ k, p: poser.tip(k) }, x, y); S.act.x += way[0] * by; S.act.y -= way[1] * by; aim(); S.act = null; delete root.dataset.busy; poser.release(); done(); S.rest = 1; wake(); return; }
+    begin(); poser.grab(k); if (k === 'body') poser.turn(poser.want.body.yaw + way[0] * far, poser.want.body.pitch - way[1] * far); else { const { right } = view.axes(), d = V(poser.want[k].set && PARTS[k].kind === 'arm' ? poser.want[k].way : poser.way(k)); if (way[0]) d.applyAxisAngle(new THREE.Vector3(0, 1, 0), way[0] * far * Math.PI / 180); if (way[1]) { const flat = Math.hypot(d.x, d.z) > .05 ? new THREE.Vector3(d.z, 0, -d.x).normalize() : right.clone().negate(); d.applyAxisAngle(flat, -way[1] * far * Math.PI / 180); } poser.aim(k, d.toArray()); } poser.release(); done(); S.rest = 1; wake();
   });
 
   // ---- The picture. Nothing is worked out or drawn while nothing changes.
@@ -177,7 +174,7 @@ export async function open(main) {
     locate(); if (S.mouse && !S.act) { S.hover = under(...S.mouse, false)?.k || null; canvas.style.cursor = S.hover ? 'grab' : ''; } else if (S.act?.kind === 'aim') canvas.style.cursor = 'grabbing'; if (S.hover !== S.lit) { S.lit = S.hover; for (const g of main.querySelectorAll('[data-part]')) g.classList.toggle('near', g.dataset.part === S.hover); }
     main.querySelector('.m2-figure').classList.toggle('turned', Math.cos(view.yaw * Math.PI / 180) < 0); level();
     const moving = S.act?.kind === 'aim' && poser.moved > .02; shapes.update({ all: false, red: new Set(moving ? puppet.touching().flatMap(t => t.shapes) : []) }); stage.draw();
-    const k = S.picked; marks.draw({ view, poser, tips: S.tips, picked: k, hover: S.hover, held: S.act?.kind === 'aim', coarse: S.touch, ball: k && k !== 'head' && (k === 'body' ? { mid: puppet.at.pelvis.pos, tip: V(puppet.at.pelvis.pos).add(V(poser.tip(k))).sub(V(poser.centre(k))).toArray(), radius: 21 } : { mid: poser.centre(k), tip: poser.tip(k), radius: V(poser.tip(k)).distanceTo(V(poser.centre(k))) }) });
+    const k = S.picked; marks.draw({ view, poser, tips: S.tips, picked: k, hover: S.hover, held: S.act?.kind === 'aim', coarse: S.touch, ball: k && !pulled(k) && (k === 'body' ? { mid: puppet.at.pelvis.pos, tip: V(puppet.at.pelvis.pos).add(V(poser.tip(k))).sub(V(poser.centre(k))).toArray(), radius: 21 } : { mid: poser.centre(k), tip: poser.tip(k), radius: V(poser.tip(k)).distanceTo(V(poser.centre(k))) }) });
   }
 
   try { await stage.start({ webgl: new URLSearchParams(location.search).has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
