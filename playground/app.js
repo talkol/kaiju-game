@@ -8,7 +8,7 @@ import { dismiss } from './dialog.js';
 import { verdict, fallen } from './verdict.js';
 
 const el = document.getElementById('menu'), main = document.getElementById('section'), leave = document.getElementById('leave'), name = document.title;
-const hash = () => MODES.find(m => m.id === location.hash.slice(1).split('?')[0])?.id;
+const hash = () => MODES.find(m => m.id === location.hash.slice(1).split('?')[0].replace('marionette2', 'marionette'))?.id;      // Marionette2 was a mode of its own once
 let running = null, close = null, turns = Promise.resolve();      // `turns`: opening and closing happen strictly one after the other, however fast the buttons are pressed
 const next = f => { turns = turns.then(f).catch(e => { console.error(e); }); };
 

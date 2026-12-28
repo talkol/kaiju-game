@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 const RAD = Math.PI / 180, FOV = 24, MOST = 3, vec = a => new THREE.Vector3(...a);
 // Degrees round him from his front towards his left, and degrees up.
-export const VIEWS = { three: { name: 'Three-quarter', yaw: 35, pitch: 13 }, front: { name: 'Front', yaw: 0, pitch: 5 }, side: { name: 'Side', yaw: 90, pitch: 5 }, top: { name: 'Top', yaw: 0, pitch: 89.5 } };
+export const VIEWS = { three: { yaw: 35, pitch: 13 }, front: { yaw: 0, pitch: 5 }, side: { yaw: 90, pitch: 5 }, back: { yaw: 180, pitch: 8 } };      // in the order of the button
 
 export class View {
   constructor() { this.camera = new THREE.PerspectiveCamera(FOV, 1, 2, 2600); this.yaw = VIEWS.three.yaw; this.pitch = VIEWS.three.pitch; this.zoom = 1; this.far = 250; this.target = new THREE.Vector3(0, 42, 0); this.room = { x: 0, y: 0, w: 1, h: 1 }; this.w = this.h = 1; this.trip = null; }

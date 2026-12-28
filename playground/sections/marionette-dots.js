@@ -1,9 +1,9 @@
-// What Marionette2 draws over the picture: a dot at the end of each of his five parts, much smaller ones on his elbows, knees and head, and round the part being aimed the ball on which its end moves, for as long as it is held.
+// What the Limbs mode of Marionette draws over the picture: a dot at the end of each of his five parts, much smaller ones on his elbows, knees and head, and round the part being aimed the ball on which its end moves, for as long as it is held.
 import { pulled } from '../poser.js';
 
 const NS = 'http://www.w3.org/2000/svg', { PI, sin, cos, hypot, atan2 } = Math, add = (a, b, s = 1) => a.map((v, i) => v + b[i] * s), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = a => { const l = hypot(...a) || 1; return a.map(v => v / l); };
 
-export class Marks {
+export class Dots {
   constructor(svg) { this.svg = svg; this.kept = {}; }
   // One element per name, made when it is first needed and hidden when it is not drawn this time.
   #put(name, tag, cls, attrs) { const e = this.kept[name] ||= this.svg.appendChild(document.createElementNS(NS, tag)); e.setAttribute('class', cls); for (const k in attrs) e.setAttribute(k, attrs[k]); e.style.display = ''; this.used.add(name); }

@@ -1,4 +1,4 @@
-// What is drawn over the fighter: his joints, the movement of the selected one, and lines to the ground that show how far away it is.
+// What the Joints mode of Marionette draws over the fighter: his joints, the movement of the selected one, and lines to the ground that show how far away it is.
 import { HANDLES, JOINTS } from '../rig.js';
 
 // Where the arc of a movement is drawn: metres along the bone from the joint, and its radius.

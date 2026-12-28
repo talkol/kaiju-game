@@ -1,4 +1,4 @@
-// What the user chose, shared by the menu and all modes and kept in the browser: the mode, the fighter, the post-processing level (`look`, see looks.js), the graphics tier and what is known about it (`quality`, see quality.js).
+// What the user chose, shared by the menu and all modes and kept in the browser: the mode, the fighter, how Marionette was left (`marionette`: joints or limbs), the post-processing level (`look`, see looks.js), the graphics tier and what is known about it (`quality`, see quality.js).
 // `maximal` is the Maximal graphics mode: always the top tier. The tier of the Dynamic graphics mode stays kept beside it. The address can ask for another fighter, tier or level: ?fighter=kaiju01&tier=low&look=high
 import { ORDER } from './tiers.js';
 import { LEVELS } from './looks.js';

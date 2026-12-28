@@ -3,8 +3,7 @@
 const alone = [{ id: 'fighter', name: 'Character' }];
 export const MODES = [
   { id: 'fighters', name: 'Fighter', about: 'Look him over in every graphics tier', seats: alone, load: () => import('./sections/fighters.js') },
-  { id: 'marionette', name: 'Marionette', about: 'Bend his joints one by one', seats: alone, load: () => import('./sections/marionette.js') },
-  { id: 'marionette2', name: 'Marionette2', about: 'Pull his hands, feet and head', seats: alone, load: () => import('./sections/marionette2.js') },
+  { id: 'marionette', name: 'Marionette', about: 'Pose him by his joints or his limbs', seats: alone, load: () => import('./sections/marionette.js') },
   { id: 'walking', name: 'Walking', about: 'Walk, run and fall in a ruined city', seats: alone, load: () => import('./sections/walking.js') },
   { id: 'sounds', name: 'Sounds', about: 'Set what he sounds like, in every mode', seats: alone, load: () => import('./sections/sounds.js') },
 ];

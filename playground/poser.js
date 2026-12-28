@@ -1,14 +1,15 @@
 // Poses a whole fighter from five parts: two arms, two legs and his body. The player says where a part points and how far it is stretched, and
 // everything else follows: hips and chest turn into a punch, the knees give, the other arm goes on guard, and he keeps his balance.
-// Made for Marionette2. No interface and no 3D library, so the game and Node can use this file as it is.
+// Made for the Limbs mode of Marionette. No interface and no 3D library, so the game and Node can use this file as it is.
 //
 // How it works: `guide` works out a whole pose from the five parts. The Puppet (puppet.js) then goes there, and sees to it that no joint passes its
 // limit, standing feet stay where they are, and nothing goes through the ground or through himself. A part that was never touched is free: it does
 // what suits the others. A part that was touched stays as it was put.
 //
-// For finer work his elbows, knees and head can be pulled too, and that works as in Marionette: the Puppet follows the finger with that joint, the whole
+// For finer work his elbows, knees and head can be pulled too, and that works as in the Joints mode: the Puppet follows the finger with that joint, the whole
 // body gives way, and the pose stays as it was left. What the five parts would not have given by themselves is remembered joint by joint (`fix`), and
 // `guide` adds it to every pose from then on. A part that is dragged afterwards loses its own share of it.
+// In the same way `carry` takes over any pose that the Puppet was given by other means, so a player can change between the two modes at any time.
 import { JOINTS, ORDER } from './rig.js';
 import { Puppet, parts, reach } from './puppet.js';
 
@@ -35,7 +36,7 @@ export const PARTS = {
   leg_l: { name: 'Left leg', kind: 'leg', side: 'l' }, leg_r: { name: 'Right leg', kind: 'leg', side: 'r' }, head: { name: 'Head', kind: 'head' },
   elbow_l: { name: 'Left elbow', kind: 'elbow', side: 'l', of: 'arm_l' }, elbow_r: { name: 'Right elbow', kind: 'elbow', side: 'r', of: 'arm_r' }, knee_l: { name: 'Left knee', kind: 'knee', side: 'l', of: 'leg_l' }, knee_r: { name: 'Right knee', kind: 'knee', side: 'r', of: 'leg_r' },
 };
-export const pulled = k => !!PARTS[k].of || k === 'head';      // these are pulled as in Marionette, the others point where they are dragged
+export const pulled = k => !!PARTS[k].of || k === 'head';      // these are pulled as in the Joints mode, the others point where they are dragged
 export const partOf = j => j === 'neck' ? 'head' : (/^(shoulder|elbow)_/.test(j) ? 'arm_' : /^(hip|knee|ankle)_/.test(j) ? 'leg_' : 'body') + (JOINTS[j].side ? j.slice(-1) : '');
 
 const LIMBS = { arm: { root: 'shoulder_', mid: 'elbow_', most: 126 }, leg: { root: 'hip_', mid: 'knee_', most: 128 } };
@@ -79,7 +80,7 @@ export class Poser {
   save() { return JSON.parse(JSON.stringify({ want: this.want, heading: this.heading, fix: this.fix })); }
   load(kept) { if (this.pulled) this.puppet.drop({ undo: true }); this.pulled = this.turning = null; Object.assign(this, JSON.parse(JSON.stringify(kept))); this.held = null; this.open.clear(); const round = 360 * Math.round((this.now.face - this.heading) / 360); this.heading += round; this.want.body.yaw += round; this.want.head.yaw += round; }      // the short way round
   // Everything free, facing the way he began.
-  again() { for (const k in PARTS) this.free(k); this.heading = 360 * Math.round(this.now.face / 360); }
+  again() { for (const k in PARTS) this.free(k); this.fix = null; this.heading = 360 * Math.round(this.now.face / 360); }
 
   // ---- What the player does
   // Takes hold of a part. If it was free, it starts from where it is now.
@@ -111,7 +112,7 @@ export class Poser {
     w.way = [a, -sqrt(max(0, 1 - a * a - b * b)), b]; w.up = false;
   }
 
-  // ---- Elbows, knees and head, as in Marionette. The Puppet does the pulling. Here is only what comes before and after it.
+  // ---- Elbows, knees and head, as in the Joints mode. The Puppet does the pulling. Here is only what comes before and after it.
   // Pulls the joint that was grabbed to a point of the world. `depth` is the direction in which the player looks.
   pull(to, depth = null) { if (this.pulled) Object.assign(this.pulled, { to, depth }); }
   // Hands and lifted feet that the player put somewhere hold on while a joint near them moves. One that only came along does not.
@@ -119,7 +120,7 @@ export class Poser {
   #take() { const P = this.puppet, { k, at } = this.pulled, L = this.limb[PARTS[k].of]; this.#hands(); if (L) P.grab(L.root, P.local(L.root, P.at[L.mid].pos)); else P.grab('neck', at); }
   #drag(rounds) { const A = this.pulled; if (A.to) A.left = this.puppet.drag(A.to, { depth: A.depth, rounds }); }
   #drop() { const P = this.puppet, { k, to, was } = this.pulled; this.#drag(8); P.drop(); for (let i = 0; i < 200 && P.land(); i++); this.pulled = null; if (to) this.#adopt(k); else this.want[k].set = was; }
-  // Bends an elbow or a knee, as the wheel does in Marionette. Until `finish` it always counts from the pose in which it began, so turning back brings everything back.
+  // Bends an elbow or a knee, as the wheel does in the Joints mode. Until `finish` it always counts from the pose in which it began, so turning back brings everything back.
   #turn() {
     const P = this.puppet, T = this.turning, { of } = PARTS[T.k], held = this.pulled; T.due = false; if (held) P.drop(); P.turn(this.limb[of].mid, 'bend', T.value, held ? P.mark() : T.from); if (held) { this.turning = null; this.#take(); } else this.#adopt(T.k);
   }
@@ -127,26 +128,45 @@ export class Poser {
 
   // He stays as he is now. The five parts take over what they can say about it, and the rest is remembered.
   #adopt(k) {
-    const P = this.puppet, W = this.want, { of } = PARTS[k], w = W[k]; if (of && !W[of].set) w.along = true; w.set = true;
+    const W = this.want, { of } = PARTS[k], w = W[k]; if (of && !W[of].set) w.along = true; w.set = true; this.#gather(of); if (W.body.set) Object.assign(W.body, this.chest()); if (W.head.set) Object.assign(W.head, this.gaze()); this.#remember();
+  }
+  // What arms and legs can say about the pose he is in. `of` is an arm that counts, although nobody has put it anywhere yet.
+  #gather(of) {
+    const P = this.puppet, W = this.want;
     for (const s of SIDES) {
       const a = 'arm_' + s, l = 'leg_' + s, K = W['knee_' + s], n = W[l], foot = P.feet['ankle_' + s], L = this.limb[l]; if (a === of || W[a].set) this.#keep(a); if (!foot) { this.#keep(l); n.up = true; continue; }
       const m = this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend), ahead = qrot(foot.quat, Z), at = this.spot(l); K.round = K.set ? m.round : 0; K.sink = K.set ? min(SINK, m.bend) : 0; K.toe = !K.set ? 0 : clip(wrap(atan2(ahead[0], ahead[2]) / RAD - this.facing() - this.home[l].yaw), -48, 48);
       if (n.up || hypot(foot.pos[0] - at[0], foot.pos[2] - at[2]) > .5 || n.set) { n.out = 1; this.step(l, foot.pos[0], foot.pos[2]); } n.set = (n.set && !K.along) || hypot(foot.pos[0] - at[0], foot.pos[2] - at[2]) > .5;
     }
-    if (W.body.set) Object.assign(W.body, this.chest()); if (W.head.set) Object.assign(W.head, this.gaze()); this.#remember();
+  }
+
+  // ---- Changing between this way of posing him and another one
+  // Before another one goes on with the Puppet: he comes to rest, and hands and feet that were put somewhere are marked as such. Returns his pose, for `carry`.
+  pause() { this.finish(); this.settle(); this.#hands(); return this.puppet.mark(); }
+  // Afterwards: he stays exactly as he is now, and the five parts go on from there. `was` is the pose that they last gave. What is different now was put there by the player.
+  carry(was) {
+    const P = this.puppet, W = this.want, yaw = q => { const v = qrot(q, Z); return atan2(v[0], v[2]) / RAD; }, feet = SIDES.map(s => 'ankle_' + s), other = (...js) => js.some(j => { const a = was.s[j], b = P.s[j]; return a.q ? 2 * acos(min(1, abs(a.q.reduce((n, v, i) => n + v * b.q[i], 0)))) / RAD > 1.5 : abs(a.bend - b.bend) + abs(a.twist - b.twist) > 1.5; });
+    this.pulled = this.turning = this.held = null; this.open.clear();
+    if (!feet.some(f => P.feet[f])) { const f = feet.reduce((a, b) => (P.at[b].pos[1] - P.sole[b] < P.at[a].pos[1] - P.sole[a] ? b : a)), { pos, quat } = P.at[f]; P.feet[f] = { pos: [pos[0], P.sole[f], pos[2]], quat: about(Y, yaw(quat) * RAD) }; }      // here one foot always stands
+    const round = feet.filter(f => P.feet[f] && was.feet[f]).map(f => wrap(yaw(P.feet[f].quat) - yaw(was.feet[f].quat))); this.heading += round.length ? round.reduce((a, b) => (abs(b) < abs(a) ? b : a)) : wrap((P.face - was.face) / RAD);      // he faces where his feet do, and one foot alone may be turned out
+    if (other('pelvis', 'waist')) W.body.set = true; if (other('neck')) W.head.set = true; for (const s of SIDES) { const a = W['arm_' + s]; if (other('shoulder_' + s, 'elbow_' + s)) a.set = true; if (!a.set) a.way = turnY(this.home['arm_' + s].way, this.heading); }
+    for (const s of SIDES) for (const [l, k] of [['arm_' + s, 'elbow_' + s], ['leg_' + s, 'knee_' + s]]) { const L = this.limb[l]; if (other(L.root, L.mid) && abs(this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend).round) > 8) W[k].set = true; } this.#gather();      // an elbow or a knee that is not where it would go by itself was put there too
+    if (W.body.set) Object.assign(W.body, this.chest()); if (W.head.set) Object.assign(W.head, this.gaze());
+    if (abs(P.pos[1] - was.pos[1]) > 1) { W.body.out = 1; this.balance = [0, 0]; this.raised = 0; this.#follow(1, true); this.#follow(1, true); const low = 1 - (this.#guide(NONE).start.pos[1] - P.pos[1]) / (CROUCH * this.limb.leg_l.reach(0)); W.body.out = low > .96 ? 1 : max(0, low); }      // how far he crouches, so that the slider begins there
+    this.#follow(1, true); this.#follow(1, true); if (W.body.set) W.body.base = this.#lean(W.body.yaw); this.#remember(); this.fix.whole = true;
   }
   // How the pose he is in differs from the one that the five parts would give. Every joint hangs on others, so it takes a few rounds from his feet and hips outward.
   #remember() {
     const P = this.puppet, { pos, face, s, feet } = P; this.balance = [0, 0]; this.raised = 0; for (const f of SIDES) this.now['arm_' + f].raise = 0; this.#follow(1, true); this.#follow(1, true);
-    const F = { s: {}, feet: {}, pos: [0, 0, 0], face: 0, lean: [0, 0] }, home = -this.now.face, yaw = q => { const v = qrot(q, Z); return atan2(v[0], v[2]) / RAD; };
+    const F = { s: {}, feet: {}, pos: [0, 0, 0], face: 0, lean: [0, 0], whole: this.fix?.whole }, home = -this.now.face, yaw = q => { const v = qrot(q, Z); return atan2(v[0], v[2]) / RAD; };
     for (let i = 0; i < 5; i++) {
       const g = this.#guide(F); for (const f in feet) if (feet[f] && g.feet[f]) { const o = F.feet[f] || { pos: [0, 0, 0], turn: 0 }; F.feet[f] = { pos: add(o.pos, turnY(sub(feet[f].pos, g.feet[f].pos), home)), turn: o.turn + wrap(yaw(feet[f].quat) - yaw(g.feet[f].quat)) }; }
       F.pos = add(F.pos, turnY(sub(pos, g.start.pos), home)); F.face += face / RAD - g.face; for (const j of ORDER) { const a = g.raw[j], b = s[j], o = F.s[j]; F.s[j] = b.q ? { q: qmul(o?.q || [0, 0, 0, 1], qmul(qinv(a.q), b.q)) } : { bend: (o?.bend || 0) + b.bend - a.bend, twist: (o?.twist || 0) + b.twist - a.twist }; }
     }
     const [x, z] = this.#tilt(), v = turnY([x, 0, z], home); F.lean = [v[0], v[2]]; this.fix = F; this.eased = JSON.parse(JSON.stringify(F)); this.trust = 1; this.went = null; this.age = this.late = this.loose = this.tried = this.calm = 0;
   }
-  // These joints do again what the five parts say. When no elbow, no knee and no head stays pulled, all of him does.
-  #unfix(joints) { if (!this.fix) return; for (const j of joints) { delete this.fix.s[j]; delete this.fix.feet[j]; } if (joints === TRUNK) Object.assign(this.fix, { pos: [0, 0, 0], face: 0, lean: [0, 0] }); if (!Object.keys(PARTS).some(k => pulled(k) && this.want[k].set)) this.fix = null; }
+  // These joints do again what the five parts say. When no elbow, no knee and no head stays pulled, all of him does, unless the `whole` pose was carried over.
+  #unfix(joints) { if (!this.fix) return; for (const j of joints) { delete this.fix.s[j]; delete this.fix.feet[j]; } if (joints === TRUNK) Object.assign(this.fix, { pos: [0, 0, 0], face: 0, lean: [0, 0] }); if (!this.fix.whole && !Object.keys(PARTS).some(k => pulled(k) && this.want[k].set)) this.fix = null; }
   // The remembered difference comes and goes gently.
   #ease(r) {
     const A = this.eased || NONE, B = this.fix || NONE; if (A === NONE && B === NONE) return 0; const E = { s: {}, feet: {}, pos: blend(A.pos, B.pos, r), face: mix(A.face, B.face, r), lean: blend(A.lean, B.lean, r) }; let far = max(len(sub(A.pos, B.pos)), abs(A.face - B.face));
@@ -172,7 +192,7 @@ export class Poser {
   // Turns his chest: degrees round from where he faces now, and how far he bows.
   turn(yaw, pitch) { const w = this.want.body, by = yaw - w.yaw, far = yaw - this.heading; w.yaw = yaw; this.heading += far - clip(far, -TWIST, TWIST); w.pitch = clip(pitch, -24, 62); for (const s of SIDES) this.want['arm_' + s].way = turnY(this.want['arm_' + s].way, by); this.want.head.yaw += by; }
   // Stretches a part (or folds it, when negative). A fully folded limb is 0, a straight one 1. For the body it is crouching and standing tall.
-  // An elbow or a knee bends as in Marionette: a knee lifts its foot if he can stand on the other one.
+  // An elbow or a knee bends as in the Joints mode: a knee lifts its foot if he can stand on the other one.
   stretch(k, by) {
     const w = this.want[k], { kind, of } = PARTS[k]; if (kind === 'head') return;
     if (of) { const L = this.limb[of]; if (this.turning?.k !== k) { this.finish(); if (!this.pulled) this.#hands(); this.turning = { k, from: this.puppet.mark(), value: this.puppet.s[L.mid].bend }; } this.turning.value = clip(this.turning.value - by * L.most, 0, L.most); this.turning.due = true; w.set = true; this.calm = 0; return; }
@@ -221,7 +241,7 @@ export class Poser {
     const k = min(SMOOTH * this.trust, FASTEST * dt * 60 / max(1e-6, far)) * (this.age > SETTLE ? .86 ** (this.age - SETTLE) : 1);
     const go = { pos: P.pos, face: P.face, s: { ...P.s } }; let some = k; for (let i = 0; i < 12 && some < 1; i++) {
       P.pos = blend(was.pos, go.pos, some); P.face = mix(was.face, go.face, i < 2 ? max(some, .5) : some); for (const j of ORDER) { const a = was.s[j], b = go.s[j]; P.s[j] = b.q ? { q: qmul(a.q, part(qmul(qinv(a.q), b.q), some)) } : { bend: mix(a.bend, b.bend, some), twist: mix(a.twist, b.twist, some) }; }
-      P.clamp(); P.place(); const went = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); if (went <= FASTEST * dt * 60 * 1.05) break; some *= min(.6, FASTEST * dt * 60 / went);
+      P.clamp(); P.place(); const went = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); if (went <= FASTEST * dt * 60 * 1.05) break; if (i > 1 || some >= .5) some *= min(.6, FASTEST * dt * 60 / went);      // the first two tries turn him half the way at once. If that is too far, it says nothing about the rest
     }
     this.moved = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); if (this.open.size && !easing && !this.held && (this.moved < .05 || this.age > SETTLE)) { for (const k of this.open) this.#accept(k); this.open.clear(); this.calm = 0; return true; }
     this.calm = this.moved < .004 && !easing ? (this.calm || 0) + 1 : 0; return this.calm < 6;

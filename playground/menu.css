@@ -3,7 +3,7 @@
   padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
 .mn-mode { grid-area: mode; } .mn-seats { grid-area: seats; display: grid; gap: 16px; min-height: 0; } #start { grid-area: start; }
 #menu h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.2; font-weight: 600; }
-#modes, .mn-people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } #modes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#modes, .mn-people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 #menu [role=radio] { border: 1px solid var(--edge); background: rgba(233, 230, 223, .05); border-radius: 3px; text-align: left; } #menu [role=radio][aria-checked=true] { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
 #menu strong, #menu small { display: block; }
 #modes button { padding: 12px 14px 14px; min-height: 48px; display: grid; align-content: start; gap: 2px; } #modes strong { font-size: 18px; } #modes small { font-size: 14px; }
