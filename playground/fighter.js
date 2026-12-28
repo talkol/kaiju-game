@@ -16,12 +16,12 @@ function partly(to, q, bend, twist) {
 }
 
 // What shines on its own. His model has no picture for that, so `fighter.json` says where. All places are on his shape at rest, in metres, so they stay where they belong however he moves.
-//   glow     a visor, markings in the skin: what is painted in this `colour`, whatever its brightness, so a marking in the shade counts as well. `power`: how strong. `at` and `reach`: only inside this ball
+//   glow     a visor, markings in the skin: what is painted in this `colour`, whatever its brightness, so a marking in the shade counts as well. `power`: how strong. `at` and `reach`: only inside this ball. `between`: only from this height to that one
 //   panels   small lights behind plates and in slots: a box round `at` that reaches `size` to each side, turned by `turn` degrees as seen from the front. `dark`: only what is painted dark in it, as the inside of a slot
 //   lamps    bulbs: what is painted bright within `reach` of `at`. They shine along `out` on his own armour, as strong as `throws`. `joint`: the bone that carries the lamp, for the soft light round it
 function shine(o, { glow, panels = [], lamps = [] }) {
   const c = texture(o.material.map).rgb, bright = max(c.r, max(c.g, c.b)), P = positionGeometry, near = (at, reach) => smoothstep(reach * .8, reach, P.sub(vec3(...at)).length()).oneMinus(), parts = []; let paint = c;
-  if (glow) { const want = new THREE.Vector3(...glow.colour).divideScalar(Math.max(...glow.colour)), off = c.div(bright.max(.01)).sub(vec3(want)), like = smoothstep(.05, .16, dot(off, off)).oneMinus().mul(smoothstep(.06, .20, bright)); parts.push(c.mul(like).mul(glow.at ? near(glow.at, glow.reach) : float(1)).mul(glow.power)); }
+  if (glow) { const want = new THREE.Vector3(...glow.colour).divideScalar(Math.max(...glow.colour)), off = c.div(bright.max(.01)).sub(vec3(want)), like = smoothstep(.05, .16, dot(off, off)).oneMinus().mul(smoothstep(.06, .20, bright)); parts.push(c.mul(like).mul(glow.at ? near(glow.at, glow.reach) : float(1)).mul(glow.between ? smoothstep(glow.between[0] - .15, glow.between[0] + .15, P.y).mul(smoothstep(glow.between[1] - .15, glow.between[1] + .15, P.y).oneMinus()) : float(1)).mul(glow.power)); }
   for (const { at, size, turn = 0, colour, power, dark } of panels) {
     const d = P.sub(vec3(...at)), a = turn * Math.PI / 180, x = d.x.mul(Math.cos(a)).add(d.y.mul(Math.sin(a))), y = d.y.mul(Math.cos(a)).sub(d.x.mul(Math.sin(a))), inside = (v, s) => smoothstep(s - .06, s + .06, abs(v)).oneMinus();
     const round = float(1).sub(x.div(size[0]).pow(2).mul(.35)).sub(y.div(size[1]).pow(2).mul(.45)).max(0);      // brightest in the middle, as with a bulb behind it
