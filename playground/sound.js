@@ -1,6 +1,6 @@
 // Sound for every mode, without any of them knowing. stage.js tells hear() that it has drawn a picture. From the fighter in that picture ears.js works out
 // what can be heard, cast.js decides which sounds that makes, and mixer.js plays them. Here is only what the browser needs: permission, the button, and rest.
-import { Bank, Mixer } from './mixer.js'; import { Ears } from './ears.js'; import { Beast, Machine } from './cast.js'; import { ORDER } from './rig.js'; import { qbasis, unit } from './turns.js'; import { chosen } from './chosen.js';
+import { Bank, Mixer } from './mixer.js'; import { Ears } from './ears.js'; import { Beast, Machine } from './cast.js'; import { ORDER } from './rig.js'; import { qbasis, unit } from './turns.js'; import { chosen } from './chosen.js'; import { extra, keep, kept } from './tune.js';
 
 const PLACES = { arena: { echo: .62, wind: .16 }, dawn: { echo: .42, wind: .1 }, studio: { echo: .26, wind: 0 } }, KEY = 'kaiju-sound', HOME = new URL('fighters/', import.meta.url), json = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u} did not load (${r.status})`); return r.json(); };
 let ctx = null, mixer = null, bank = null, on = (() => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } })(), who = null, last = 0, asked = 0, people = null, plan = null, failed = null;
@@ -17,16 +17,19 @@ for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) a
 function meet(stage) {
   const f = stage.fighter, mine = who = { f, backdrop: stage.backdrop, ears: null }; (async () => {
     const { kind, folder } = await kindOf(f.id), [shape] = await Promise.all([json(new URL(`${folder}/moves.json`, HOME)), stage.backdrop === 'arena' && !plan ? import('./arena-plan.js').then(m => { plan = m; }) : 0]); if (who !== mine) return;
-    const city = stage.backdrop === 'arena' ? { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0 } : {}; mine.kind = kind; mine.cast = kind === 'kaiju' ? new Beast() : new Machine(); mine.ears = new Ears(shape, f.info.poses.standing, city); bank?.load('shared', kind).catch(e => { failed = e; console.error(e); });
+    const city = stage.backdrop === 'arena' ? { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0 } : {}; mine.kind = kind; mine.cast = kind === 'kaiju' ? new Beast() : new Machine(); wear(mine, kept(kind)); mine.ears = new Ears(shape, f.info.poses.standing, city); bank?.load('shared', kind).catch(e => { failed = e; console.error(e); });
   })().catch(e => { failed = e; console.error(e); });
 }
+// The player's settings (tune.js) for one who is heard. tune() is what the Sounds mode calls for every change: it is heard at once, and in every mode from then on.
+function wear(who, mix) { who.cast.mix = mix; if (extra(who.kind, mix)) bank?.load(who.kind + '-more').catch(e => { failed = e; console.error(e); }); }
+export function tune(kind, mix) { keep(kind, mix); if (who?.cast && who.kind === kind) wear(who, mix); }
 const place = m => { const e = m.elements, v = i => unit([e[i], e[i + 1], e[i + 2]]); return { pos: [e[12], e[13], e[14]], quat: qbasis(v(0), v(4), v(8)) }; };
 
 // Called with every picture.
 export function hear(stage) {
   if (!on || !ctx || !stage.fighter) return; if (who?.f !== stage.fighter || who.backdrop !== stage.backdrop) meet(stage); const now = performance.now(), dt = (now - last) / 1000; last = now; if (ctx.state !== 'running' && !document.hidden && now - asked > 400) { asked = now; ctx.resume().catch(() => {}); }      // it slept, or a phone call or the lock screen took the sound away
   if (!who.ears || ctx.state !== 'running') return;
-  const at = {}; for (const j of ORDER) at[j] = place(stage.fighter.joints[j].matrixWorld); const c = stage.camera.matrixWorld.elements, P = PLACES[stage.backdrop] ?? PLACES.dawn, when = ctx.currentTime + .005; mixer.listen([c[12], c[13], c[14]], unit([c[0], c[1], c[2]])); if (who.place !== P) { who.place = P; mixer.echo.gain.setTargetAtTime(P.echo, when, .2); }
+  const at = {}; for (const j of ORDER) at[j] = place(stage.fighter.joints[j].matrixWorld); const c = stage.camera.matrixWorld.elements, P = PLACES[stage.sounds ?? stage.backdrop] ?? PLACES.dawn, when = ctx.currentTime + .005; mixer.listen([c[12], c[13], c[14]], unit([c[0], c[1], c[2]])); if (who.place !== P) { who.place = P; mixer.echo.gain.setTargetAtTime(P.echo, when, .2); }
   const heard = who.ears.listen(at, dt), out = who.cast.react(heard, at, Math.min(dt, .1)); mixer.apply(out, who.kind, when); mixer.wind(P.wind, when); who.heard = heard; who.out = out;
 }
 // When no more pictures come, because the page rests or the mode was closed, it falls silent, and a little later the sound system sleeps too.
