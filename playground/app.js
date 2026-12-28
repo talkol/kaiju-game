@@ -2,6 +2,9 @@
 import { MODES } from './modes.js';
 import { menu } from './menu.js';
 import { choose } from './chosen.js';
+import { meter } from './meter.js';
+import { dismiss } from './dialog.js';
+import { verdict } from './verdict.js';
 
 const el = document.getElementById('menu'), main = document.getElementById('section'), leave = document.getElementById('leave'), name = document.title;
 const hash = () => MODES.find(m => m.id === location.hash.slice(1).split('?')[0])?.id;
@@ -9,15 +12,15 @@ let running = null, close = null, turns = Promise.resolve();      // `turns`: op
 const next = f => { turns = turns.then(f).catch(e => { console.error(e); }); };
 
 function enter(mode) {
-  if (running) return; const mine = running = { mode }; document.body.classList.add('running'); el.inert = true; document.title = `${mode.name} · ${name}`;
+  if (running) return; const mine = running = { mode }; document.body.classList.add('running'); el.inert = true; dismiss(); document.title = `${mode.name} · ${name}`; meter.begin();
   next(async () => {
     if (running !== mine) return; main.dataset.section = mode.id; main.focus({ preventScroll: true });
     try { close = await (await mode.load()).open(main); } catch (e) { console.error(e); main.innerHTML = '<p id="wait" class="bad" role="status"></p>'; main.firstChild.textContent = `${mode.name} did not open. ${e.message}`; }
   });
 }
 function exit() {
-  if (!running) return; running = null; document.body.classList.remove('running'); delete main.dataset.section; el.inert = false; document.title = name; list.focus();
-  next(() => { const f = close; close = null; try { f?.(); } finally { main.replaceChildren(); } });
+  if (!running) return; running = null; const run = meter.end(); dismiss(); document.body.classList.remove('running'); delete main.dataset.section; el.inert = false; document.title = name; list.focus();
+  next(() => { const f = close; close = null; try { f?.(); } finally { main.replaceChildren(); } }); if (run) verdict(run);
 }
 
 // The browser's own back button, and the swipe from the edge on a phone, also lead from the simulation to the menu. After a reload the menu shows.

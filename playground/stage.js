@@ -6,6 +6,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { TIERS } from './tiers.js';
+import { meter } from './meter.js';
 import { Arena, DAWN, LIGHT, MIDDLE as LEVEL, REACH as WIDE, hazed } from './arena.js';
 
 const SUN = new THREE.Vector3(-.88, .37, .26).normalize();      // where the sun stands, in both backdrops
@@ -62,7 +63,7 @@ const joined = list => { const g = new THREE.BufferGeometry(), out = { position:
   g.setAttribute('position', new THREE.Float32BufferAttribute(out.position, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(out.normal, 3)); g.setIndex(out.index); return g; };
 
 export class Stage {
-  constructor(canvas) { this.canvas = canvas; this.scene = new THREE.Scene(); this.fighter = null; this.wire = false; this.busy = false; this.gpu = null; this.frames = 0; }
+  constructor(canvas) { this.canvas = canvas; this.scene = new THREE.Scene(); this.fighter = null; this.wire = false; this.busy = false; this.gpu = this.wait = null; this.frames = 0; }      // gpu: ms the graphics chip works on a picture, where the browser tells. wait: ms until it is done with one, where it does not
 
   // `webgl` leaves WebGPU out, to test what older browsers get.
   async start({ webgl = false } = {}) {
@@ -133,7 +134,7 @@ export class Stage {
     if (newArena) this.arena.set(tier, T, camera);
     const h = this.sun.shadow; if (h.mapSize.x !== T.shadow.size) { h.mapSize.set(T.shadow.size, T.shadow.size); h.map?.dispose(); h.map = null; } this.edge = T.shadow.edge === 'contact' && this.backend !== 'WebGPU' ? 'soft' : T.shadow.edge;      // WebGL 2 cannot read distances from a shadow map
     h.filterNode = shadowEdge({ ...T.shadow, edge: this.edge }, h.camera.far - h.camera.near, this.reach); h.normalBias = B.arena ? .1 + 340 / T.shadow.size : .12;
-    this.#ground(); this.#effects(); this.resize(); this.gpu = null; this.frames = 0;
+    this.#ground(); this.#effects(); this.resize(); this.gpu = this.wait = null; this.frames = 0;
   }
 
   #effects() {
@@ -152,6 +153,26 @@ const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); mai
 
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; const n = Math.min(this.tier.sharp, devicePixelRatio || 1, Math.sqrt(this.tier.pixels * 1e6 / (w * h))); this.renderer.setPixelRatio(n); this.renderer.setSize(w, h, false); this.pixels = [Math.round(w * n), Math.round(h * n)]; }
 
+  // The size of the picture on this screen before any tier limits it, to compare measurements.
+  get area() { return this.canvas.clientWidth * this.canvas.clientHeight * (devicePixelRatio || 1) ** 2; }
+
+  // How long a picture takes when the screen does not hold it back, in ms: draws as fast as it can for about a second. Null if `stopped` says so on the way.
+  // Four pictures at a time, as in a running game, where the next one is prepared while the graphics chip still works. Every one needs its own updateFrame, or three.js draws the scene only once.
+  async race(stopped = () => false, { warm = 350, long = 700, together = 4 } = {}) {
+    const R = this.renderer, times = [], round = async n => { const t = performance.now(); for (let i = 0; i < n; i++) { R.updateFrame(); this.arena?.tick(); this.pipeline.render(); } await this.#done(); return (performance.now() - t) / n; }; meter.still = true;
+    try {
+      await round(1); await new Promise(r => setTimeout(r)); if (stopped()) return null;      // builds the shaders
+      for (const t = performance.now(); performance.now() - t < warm;) { await round(2); if (stopped()) return null; }      // a phone's graphics chip needs a moment to reach full speed
+      for (const t = performance.now(); performance.now() - t < long || times.length < 3;) { times.push(await round(together)); if (stopped()) return null; }
+    } finally { meter.still = false; }
+    return times.sort((a, b) => a - b)[times.length >> 1];
+  }
+  // Waits until the graphics chip has done everything it was given.
+  async #done() {
+    const { device, gl } = this.renderer.backend; if (device) return device.queue.onSubmittedWorkDone();
+    const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); while (gl.getSyncParameter(s, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); gl.deleteSync(s);
+  }
+
   // Draws one picture and waits until it can be seen. The first one in a tier also builds its shaders, which takes up to a second or so.
   async finish() { this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }
 
@@ -159,7 +180,7 @@ const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); mai
     this.arena?.tick();
     const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
-    this.pipeline.render();
-    if (time) this.timer.end().then(t => { this.busy = false; if (t && t.delta > 0) this.gpu = this.gpu === null ? t.delta : this.gpu * .8 + t.delta * .2; }, () => { this.busy = false; });
+    this.pipeline.render(); meter.drew(this);
+    if (time) { const smooth = (was, ms) => was === null ? ms : was * .8 + ms * .2, from = performance.now(); Promise.all([this.timer.end(), this.renderer.backend.device?.queue.onSubmittedWorkDone().then(() => performance.now() - from)]).then(([t, ms]) => { this.busy = false; if (t && t.delta > 0) this.gpu = smooth(this.gpu, t.delta); if (ms) this.wait = smooth(this.wait, ms); }, () => { this.busy = false; }); }
   }
 }

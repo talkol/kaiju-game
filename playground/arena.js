@@ -12,14 +12,6 @@ export const LIGHT = way(38, 15);                               // where the sun
 const DISC = way(26, 1.7), FLAT = new THREE.Vector2(DISC.x, DISC.z).normalize();      // where the sun is seen: lower, as in the picture, while shadows keep a bearable length
 export const REACH = [215, 84], MIDDLE = 14;                    // the shadow map covers this many metres to each side and up and down, round a point this high above the ground
 
-// What differs between the tiers. `fine` is how much detail the shapes have.
-const DETAIL = {
-  ultra:  { fine: 3, city: 9000, cars: 62, puffs: 34, sheets: 3, dust: 34, columns: 5.5 },
-  high:   { fine: 2, city: 7000, cars: 54, puffs: 28, sheets: 3, dust: 26, columns: 6.5 },
-  medium: { fine: 1, city: 4000, cars: 44, puffs: 20, sheets: 2, dust: 18, columns: 8 },
-  low:    { fine: 0, city: 1800,  cars: 32, puffs: 12, sheets: 1, dust: 12, columns: 11 },
-};
-
 const random = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
 const chance = (a, b = 0, c = 0) => { const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return s - Math.floor(s); };      // always the same number for the same place
 
@@ -285,7 +277,7 @@ export class Arena {
 
   // Everything that depends on the tier.
   set(id, T, camera) {
-    this.clear(); const D = this.detail = DETAIL[id], N = makeNoise(), glows = []; camera.layers.enable(1);
+    this.clear(); const D = this.detail = T.arena, N = makeNoise(), glows = []; camera.layers.enable(1);
     const S = new Shape(); BUILDINGS.forEach((b, k) => building(S, b, k, D.fine)); streetThings(S, D, glows); this.add(S.geometry(), this.#solid(N), { cast: D.fine > 0, receive: true });
     if (!D.fine) {      // Low: plain blocks that nobody sees throw the shadows, since its shadow map is too coarse for piers and window bands
       const C = new Shape(), lump = (x, z, w, d, h) => C.box(HOME, x - w / 2 + 1, x + w / 2 - 1, 0, h - .6, z - d / 2 + 1, z + d / 2 - 1, 0); for (const b of BUILDINGS) { (b.parts || [[0, 0, b.w, b.d, b.h]]).forEach(([dx, dz, w, d, h], i) => lump(b.x + dx, b.z + dz, w, d, i ? h * .8 : h)); for (const [dx, dz, rx, rz, h] of b.rubble || []) lump(b.x + dx, b.z + dz, rx * 1.2, rz * 1.2, h * .7); }

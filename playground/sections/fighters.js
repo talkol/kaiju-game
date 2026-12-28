@@ -2,19 +2,21 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Stage } from '../stage.js';
-import { TIERS, ORDER } from '../tiers.js';
+import { TIERS, ORDER, SETTINGS } from '../tiers.js';
 import * as Fighter from '../fighter.js';
 import { chosen, choose } from '../chosen.js';
 import { choice, part } from '../choice.js';
+import { bench } from '../bench.js';
+import { advice } from '../verdict.js';
 
 // Where the camera stands: degrees round him from his front towards his left, its height, distance, the height it looks at, its field of view, and how far ahead of his middle it looks. A fighter's file can have its own `views`.
 const VIEWS = { picture: 'Picture', front: 'Front', left: 'His left', back: 'Back', right: 'His right', head: 'Head', fight: 'In a fight' };
 const ORBIT = { front: [0, 38], left: [90, 38], back: [180, 38], right: [-90, 38], fight: [205, 60, 300, 43, 37], head: [24, 74, 62, 73] };
-const whole = n => Math.round(n).toLocaleString('en-US'), thousand = n => n / 1000 + 'k';
+const whole = n => Math.round(n).toLocaleString('en-US');
 
 const PAGE = `
 <div class="stage"><canvas id="picture" tabindex="0" aria-label="The fighter. Drag to turn, pinch or scroll to zoom. Keys 1 to 4 switch the tier."></canvas><p id="wait" role="status">Loading</p></div>
-<section class="facts" id="facts" aria-label="Details of this tier"><h2 id="facts-title"></h2><dl id="numbers"></dl><p id="note"></p></section>
+<section class="facts" id="facts" aria-label="Details of this tier"><h2 id="facts-title"></h2><h3>Settings</h3><dl id="settings"></dl><h3>In the ruined city</h3><dl id="settings-city"></dl><h3>Right now</h3><dl id="numbers"></dl><p id="note"></p></section>
 <section class="desk">
   <div id="tiers" class="tiers" role="radiogroup" aria-label="Graphics tier"></div>
   <div class="tools">
@@ -23,6 +25,7 @@ const PAGE = `
     <label class="pick"><span>Backdrop</span><select id="backdrop"><option value="dawn">City</option><option value="studio">Plain</option></select></label>
     <button id="wire" aria-pressed="false">Triangles</button>
     <button id="more" aria-pressed="false" aria-controls="facts">Details</button>
+    <button id="test">Benchmark</button>
   </div>
 </section>`;
 
@@ -62,10 +65,9 @@ export async function open(main) {
 
   function facts() {
     const T = TIERS[S.tier], f = shown; if (!f) return; const same = new Set(Object.values(f.info.files)).size === 1, [w, h] = stage.pixels || [0, 0], over = f.triangles > T.triangles;
-    $('facts-title').textContent = T.name; const rows = [['Made for', T.device || 'Between Ultra and Medium'], ['Triangles', `${whole(f.triangles)} of ${thousand(T.triangles)}`, over], ['Draw calls', f.draws], ['Textures', f.textures ? `${f.textures[0] / 1024}K colour, ${f.textures[1] / 1024}K relief` : 'None'], ['Model file', (f.bytes / 1e6).toFixed(1) + ' MB'],
-      ['Shadow map', `${T.shadow.size} px, ${{ contact: 'softens with distance', soft: 'soft', hard: 'hard' }[stage.edge]}`], ['Ambient occlusion', T.occlusion ? `${T.occlusion.samples} samples` : 'Off'], ['Reflections', T.reflection ? ({ 1: 'Full size', .5: 'Half size', .25: 'Quarter size' })[T.reflection.scale] : 'Sky only'], ['Anti-aliasing', T.samples ? `MSAA ${T.samples}×` : 'FXAA'],
-      ['Resolution', `${w} × ${h}`], ['GPU time', stage.gpu ? stage.gpu.toFixed(1) + ' ms' : stage.renderer.backend.hasTimestamp === false ? 'Not available here' : 'Measuring'], ['Frames a second', pace ? Math.round(1000 / pace) : 'Measuring'], ['Drawn with', stage.backend]];
-    $('numbers').replaceChildren(...rows.map(([k, v, bad]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; if (bad) d.className = 'over'; d.append(a, b); return d; }));
+    $('facts-title').textContent = T.name; const list = (box, rows) => $(box).replaceChildren(...rows.map(([k, v, bad]) => { const d = document.createElement('div'); d.append(part('dt', k), part('dd', v)); if (bad) d.className = 'over'; return d; })), said = city => SETTINGS.filter(s => !!s.city === city).map(s => [s.name, s.say(T, stage.edge)]);
+    list('settings', [...said(false), ['Textures', f.textures ? `${f.textures[0] / 1024}K colour, ${f.textures[1] / 1024}K relief` : 'None']]); list('settings-city', said(true));
+    list('numbers', [['Triangles', whole(f.triangles), over], ['Resolution', `${w} × ${h}`], ['Draw calls', f.draws], ['Model file', (f.bytes / 1e6).toFixed(1) + ' MB'], ['GPU time', stage.gpu ? stage.gpu.toFixed(1) + ' ms' : stage.renderer.backend.hasTimestamp === false ? 'Not available here' : 'Measuring'], ['Frames a second', pace ? Math.round(1000 / pace) : 'Measuring'], ['Drawn with', stage.backend]]);
     $('note').textContent = `${f.info.stage}.${same ? ' All four tiers still use the same model, so they differ only in light, shadow, reflections and sharpness.' : ''}`;
   }
 
@@ -82,16 +84,24 @@ export async function open(main) {
     } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); }
   }
 
-  const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', thousand(TIERS[t].triangles))] })), v => put({ tier: v })); mark(S.tier);
+  // The benchmark borrows the stage for a few seconds and shows two fighters in the city. Then he comes back, in the tier the player takes from it.
+  let testing = false;
+  async function test() {
+    if (testing || !shown) return; testing = true; ++turn; main.dataset.testing = ''; const back = shown, people = (await Fighter.list()).filter(p => p.ready), rival = people.find(p => p.id !== S.fighter) || people[0]; let to = S.tier, why = null, away = false; const gone = () => { away ||= document.hidden; }; gone(); document.addEventListener('visibilitychange', gone); stage.renderer.setAnimationLoop(null); stage.wires(false);
+    try { const r = await bench(stage, [S.fighter, rival.id], { stopped: () => closed || away, told: async (t, i, n) => { say(`Testing ${TIERS[t].name}, ${i + 1} of ${n}`); await painted(); } }); if (closed) return; say(''); if (r) to = await advice(r, S.tier); else why = 'The page was in the background.'; } catch (e) { console.error(e); why = e.message; } finally { document.removeEventListener('visibilitychange', gone); }
+    if (closed) return; stage.show(back); stage.wires(S.wire); delete main.dataset.testing; testing = false; ready.clear(); await put({ tier: to }); if (closed) return; look(S.view === 'own' ? 'picture' : S.view); stage.renderer.setAnimationLoop(frame); if (why) say(`The benchmark did not finish. ${why}`, true);
+  }
+
+  const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', TIERS[t].triangles / 1000 + 'k')] })), v => put({ tier: v })); mark(S.tier);
   $('view').value = S.view; $('pose').value = S.pose; $('backdrop').value = S.backdrop;
   on($('view'), 'change', e => look(e.target.value)); on($('pose'), 'change', e => { S.pose = e.target.value; shown?.pose(S.pose); if (S.view === 'picture' && S.pose !== shown?.info.picture?.pose) own(); wake(); }); on($('backdrop'), 'change', e => put({ backdrop: e.target.value }));
-  on($('wire'), 'click', () => { S.wire = !S.wire; $('wire').setAttribute('aria-pressed', S.wire); stage.wires(S.wire); wake(); }); on($('more'), 'click', () => { const o = $('facts').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
+  on($('wire'), 'click', () => { S.wire = !S.wire; $('wire').setAttribute('aria-pressed', S.wire); stage.wires(S.wire); wake(); }); on($('test'), 'click', test); on($('more'), 'click', () => { const o = $('facts').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
   const own = () => { S.view = 'own'; $('view').value = 'own'; }; hold.addEventListener('start', () => { own(); wake(); }); for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown']) on(main, ev, () => wake(), { passive: true });
-  on(document, 'keydown', e => { if (e.target.matches('select, input') || e.metaKey || e.ctrlKey || e.altKey) return; const t = ORDER['1234'.indexOf(e.key)]; if (t && t !== S.tier) put({ tier: t }); }); on(document, 'visibilitychange', () => wake());
-  const watch = new ResizeObserver(() => { if (S.view !== 'own') look(S.view); else { aim(); fit(); } wake(); }); watch.observe(canvas);
+  on(document, 'keydown', e => { if (testing || e.target.matches('select, input') || e.metaKey || e.ctrlKey || e.altKey) return; const t = ORDER['1234'.indexOf(e.key)]; if (t && t !== S.tier) put({ tier: t }); }); on(document, 'visibilitychange', () => wake());
+  const watch = new ResizeObserver(() => { if (testing) return; if (S.view !== 'own') look(S.view); else { aim(); fit(); } wake(); }); watch.observe(canvas);
 
   try { await stage.start({ webgl: asked.has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return () => { closed = true; off.abort(); watch.disconnect(); }; }
-  await put(); stage.renderer.setAnimationLoop(frame); const clock = setInterval(() => performance.now() < until && facts(), 500);
-  window.fighters = { stage, camera, hold, S, put, look, get shown() { return shown; }, wake };        // for tools/test.mjs and the console
+  await put(); stage.renderer.setAnimationLoop(frame); const clock = setInterval(() => performance.now() < until && !testing && facts(), 500);
+  window.fighters = { stage, camera, hold, S, put, look, test, get shown() { return shown; }, wake };        // for tools/test.mjs and the console
   return () => { closed = true; off.abort(); watch.disconnect(); clearInterval(clock); hold.dispose(); stage.renderer.setAnimationLoop(null); stage.renderer.dispose(); delete window.fighters; };
 }
