@@ -107,9 +107,11 @@ export function posing(main, host) {
   }
 
   // ---- Fingers and mouse on the picture
-  function release(back) { const A = S.act; if (A?.kind === 'pose') mode().release(back); S.act = null; delete root.dataset.busy; wake(); }
+  function release(back) { try { if (S.act?.kind === 'pose') mode().release(back); } finally { S.act = null; delete root.dataset.busy; wake(); } }
   const place = e => { const c = canvas.getBoundingClientRect(); return [e.clientX - c.left, e.clientY - c.top]; };
   const pair = () => { const [a, b] = [...fingers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, far: Math.hypot(a[0] - b[0], a[1] - b[1]) }; };
+  // While something is being dragged nothing else answers. A first finger that touches the screen while a drag still seems to go on means that its end got lost, so it ends now.
+  on(document, 'pointerdown', e => { if (!e.isPrimary || !host.active() || !S.act && !fingers.size) return; fingers.clear(); release(false); }, { capture: true });
   on(canvas, 'pointerdown', e => {
     if (!puppet || e.button === 2) return; S.after = null; canvas.setPointerCapture(e.pointerId); const [x, y] = place(e), touch = e.pointerType !== 'mouse'; if (touch !== S.touch) { S.touch = touch; words(); } S.hover = null; fingers.set(e.pointerId, [x, y]);
     if (fingers.size === 2) { if (S.act?.kind === 'pose') release(e.timeStamp - S.act.since < 350); S.act = { kind: 'two', ...pair() }; root.dataset.busy = 'camera'; return; }      // a second finger always means the camera. If it came right after the first, the pose goes back

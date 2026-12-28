@@ -1,7 +1,7 @@
 /* Control mode. The marionette in it looks as in marionette.css; here is only what a fight adds. */
 .cm { position: fixed; inset: 0; z-index: 3; } .cm[hidden] { display: none; }
 .cm-hold { position: absolute; inset: 0; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-body[data-control] :is(#leave, .wk-pad, .wk-side, .wk-facts, .wk-tired) { visibility: hidden; } body[data-control] #game-settings { z-index: 4; }
+body[data-control] :is(#leave, .wk-pad, .wk-side, .wk-tired) { visibility: hidden; } body[data-control] #game-settings { z-index: 4; }
 #cm-close { position: fixed; z-index: 4; left: max(16px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; transition: opacity .15s; }
 #cm-close svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; } .cm:has(.mr[data-busy]) #cm-close { opacity: .12; }
 .cm-bars { grid-area: bars; display: grid; gap: 4px; align-content: center; pointer-events: none; }

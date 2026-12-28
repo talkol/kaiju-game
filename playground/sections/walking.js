@@ -2,4 +2,4 @@
 import { START } from '../arena-plan.js';
 import { openView } from './view-mode.js';
 
-export const open = main => openView(main, { name: 'Walking', handle: 'walking', cast: c => [{ id: c.fighter, start: START }] });
+export const open = main => openView(main, { name: 'Walking', handle: 'walking', knock: true, cast: c => [{ id: c.fighter, start: START }] });

@@ -3,10 +3,12 @@
 import * as THREE from 'three';
 import { cameraProjectionMatrix, float, instancedDynamicBufferAttribute, normalView, positionView, positionViewDirection, smoothstep, uniform, uv, vec3, vec4 } from 'three/tsl';
 
-// `fighter` is loaded (fighter.js). Returns another figure of him, all in white. It is always behind everything solid, wherever it stands, so that it never covers the pose that is being made.
+// `fighter` is loaded (fighter.js). Returns another figure of him, all in white. What of it is in front of the pose that is being made covers it, and what is behind is hidden.
+// Where both are the same, the pose wins: the white one is drawn as if it were BACK metres farther away.
+const BACK = 1.5;
 export function ghost(fighter) {
   // He is drawn twice: first only his distance, and then what of him is nearest. Else his far side would show through, and his arms through his chest.
-  const seen = cameraProjectionMatrix.mul(vec4(positionView, 1)), far = positionView.z.negate().sub(60).div(900).clamp(0, 1), place = vec4(seen.xy, far.mul(.0009).add(.999).mul(seen.w), seen.w);
+  const seen = cameraProjectionMatrix.mul(vec4(positionView, 1)), far = cameraProjectionMatrix.mul(vec4(positionView.xy, positionView.z.sub(BACK), 1)), place = vec4(seen.xy, far.z.div(far.w).mul(seen.w), seen.w);
   const deep = new THREE.MeshBasicNodeMaterial({ transparent: true, colorWrite: false }), white = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); deep.vertexNode = white.vertexNode = place;
   const rim = normalView.dot(positionViewDirection).abs().oneMinus(); white.colorNode = vec3(.92, .96, 1); white.opacityNode = rim.pow(1.5).mul(.55).add(.13);
   const twin = fighter.twin(white); for (const o of twin.skins) { const first = o.clone(); first.material = deep; first.frustumCulled = false; first.raycast = () => {}; first.renderOrder = 7; o.renderOrder = 8; o.parent.add(first); }

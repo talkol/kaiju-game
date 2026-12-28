@@ -14,7 +14,7 @@ const between = (a, b, r) => { if (!a.q) return { bend: a.bend + (b.bend - a.ben
 
 export class Tracking {
   // `C` is what both ways of posing him work with (posing.js). `live` gives the pose he has now, as places and turns against the parent, where he stands at [0, 0].
-  constructor(C, live) { this.last = null; this.C = C; this.live = live; this.moving = new Set(); this.real = new Puppet(C.fighter.info.poses.standing, C.body); this.now = null; }
+  constructor(C, live) { this.last = null; this.C = C; this.live = live; this.moving = new Set(); this.real = new Puppet(C.fighter.info.poses.standing, C.body); this.now = null; this.stale = true; }      // `now`: the pose he had when his was last taken over. `stale`: it has to be taken over again, even if he has not moved since
   get limbs() { return this.C.S.mode === 'limbs'; }
   // The joints that the player has moved.
   get set() { return this.limbs ? null : this.moving; }
@@ -22,13 +22,13 @@ export class Tracking {
   get walks() { return !this.C.S.act && !this.C.S.turning && ![...this.moving].some(j => CARRY.has(j)); }
 
   // Nothing is moved: he is as he is.
-  begin() { const { poser, puppet } = this.C; this.moving.clear(); this.now = this.live(); this.#seen(this.real.take(this.now, true)); poser.reset(); poser.follow(this.now); if (!this.limbs) puppet.take(this.now, true); }
+  begin() { const { poser, puppet } = this.C; this.moving.clear(); this.now = this.live(); this.stale = false; this.#seen(this.real.take(this.now, true)); poser.reset(); poser.follow(this.now); if (!this.limbs) puppet.take(this.now, true); }
   again() { this.begin(); }
 
   // One picture further. Returns whether he has changed.
   step(dt) {
     const { S, poser, puppet } = this.C; if (S.act || S.before || S.turning) return false; if (this.limbs && (poser.held || poser.pulled || poser.turning || poser.open.size)) return false;
-    const pose = this.live(); if (this.limbs) { if (this.now && this.#still(pose, this.now)) return false; this.now = pose; poser.follow(pose); return true; }
+    const pose = this.live(); if (this.limbs) { if (!this.stale && this.#still(pose, this.now)) return false; this.now = pose; this.stale = false; poser.follow(pose); return true; }
     this.now = pose; const R = this.real.take(pose, true), stays = !this.walks, was = this.last, r = 1 - exp(-dt / .05); this.#seen(R); let far = 0;      // a gap closes gently. What he moves in the fight counts at once
     for (const j of ORDER) { if (this.moving.has(j) || stays && CARRY.has(j)) continue; const a = puppet.s[j], b = R.s[j], d = apart(a, b); far = max(far, d); puppet.s[j] = d < .05 ? b : between(a, b, min(1, max(r, was ? apart(was.s[j], b) / d : 0))); }
     if (!stays) { const d = [0, 1, 2].map(k => R.pos[k] - puppet.pos[k]), turn = round(R.face - puppet.face), k = min(1, max(r, was ? hypot(...R.pos.map((v, i) => v - was.pos[i])) / max(1e-6, hypot(...d)) : 0)), t = min(1, max(r, was ? abs(round(R.face - was.face)) / max(1e-9, abs(turn)) : 0)); far = max(far, hypot(...d) * 4, abs(turn) * 57); puppet.pos = puppet.pos.map((v, i) => v + d[i] * k); puppet.face += turn * t; puppet.feet = { ...R.feet }; puppet.placed = new Set(); }
@@ -51,7 +51,7 @@ export class Tracking {
   #limbs(pose) { const { poser, puppet } = this.C, own = puppet.mark(); poser.reset(); poser.follow(pose); const was = puppet.mark(); if (!this.moving.size) return; puppet.back(own); poser.carry(was); this.moving.clear(); }
   #joints(pose) { this.moving = Object.values(this.C.poser.want).some(w => w.set) ? this.#differ(pose) : new Set(); }
   undo({ want, mark, mine }) {
-    const { S, poser, puppet } = this.C, turned = this.limbs !== mine.limbs; S.astray = false; if (mine.limbs) { if (turned) puppet.back(mark); poser.load(want); if (turned) this.#joints(mine.now); else this.now = null; return; }
-    puppet.back(mark); this.moving = new Set(mine.moving); if (turned) { this.#limbs(mine.now); this.now = null; }
+    const { S, poser, puppet } = this.C, turned = this.limbs !== mine.limbs; S.astray = false; if (mine.limbs) { if (turned) puppet.back(mark); poser.load(want); if (turned) this.#joints(mine.now); else this.stale = true; return; }
+    puppet.back(mark); this.moving = new Set(mine.moving); if (turned) { this.#limbs(mine.now); this.stale = true; }
   }
 }
