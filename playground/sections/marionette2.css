@@ -3,7 +3,7 @@
 .m2-marks .ring { fill: none; stroke: #14181b; stroke-width: 1.5; opacity: .75; } .m2-marks .ring.back { opacity: .25; stroke-dasharray: 3 5; } .m2-marks.held .ring:not(.back) { stroke-width: 2; opacity: .9; }
 .m2-marks .line { stroke: var(--amber); stroke-width: 2.5; stroke-linecap: round; } .m2-marks .arrow { fill: var(--amber); stroke: #14181b; stroke-width: 1.5; stroke-linejoin: round; }
 .m2-marks .drop { stroke: #14181b; stroke-width: 1.5; stroke-dasharray: 2 5; opacity: .7; } .m2-marks .spot { fill: #14181b; opacity: .7; }
-.m2-marks .dot { fill: #f4f1ea; stroke: #14181b; stroke-width: 1.75; } .m2-marks .dot.set { fill: var(--amber); } .m2-marks .dot.near { stroke: var(--cyan); stroke-width: 3; } .m2-marks .dot.behind { opacity: .4; }
+.m2-marks .dot { fill: #f4f1ea; stroke: #14181b; stroke-width: 1.75; } .m2-marks .dot.small { stroke-width: 1.5; } .m2-marks .dot.set { fill: var(--amber); } .m2-marks .dot.near { stroke: var(--cyan); stroke-width: 3; } .m2-marks .dot.behind { opacity: .4; }
 
 .m2 { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: grid; gap: 8px; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   grid-template: "head room part" 60px "tools room part" auto ". room part" auto ". room stretch" minmax(160px, 1fr) / 132px 1fr 232px; }
@@ -13,8 +13,8 @@
 .m2-tools { grid-area: tools; display: grid; gap: 6px; align-content: start; }
 .m2-part { grid-area: part; align-self: start; padding: 12px 14px 14px; display: grid; gap: 8px; }
 .m2-figure { display: block; height: 176px; margin: 0 auto; overflow: visible; touch-action: manipulation; } .m2-figure.turned { transform: scaleX(-1); }
-.m2-figure g { cursor: pointer; outline: none; } .m2-figure path { fill: rgba(233, 230, 223, .2); stroke: rgba(233, 230, 223, .55); stroke-width: 1.2; stroke-linejoin: round; }
-.m2-figure .set path { fill: rgba(255, 181, 71, .5); stroke: var(--amber); } .m2-figure .near path { stroke: var(--cyan); } .m2-figure g[aria-pressed=true] path { fill: var(--ink); stroke: #fff; } .m2-figure g.set[aria-pressed=true] path { fill: var(--amber); stroke: #fff; } .m2-figure g:focus-visible path { stroke: var(--cyan); stroke-width: 3; }
+.m2-figure g { cursor: pointer; outline: none; } .m2-figure :is(path, circle) { fill: rgba(233, 230, 223, .2); stroke: rgba(233, 230, 223, .55); stroke-width: 1.2; stroke-linejoin: round; } .m2-figure circle { fill: #4a4d4f; } .m2-figure g circle.room { fill: transparent !important; stroke: none !important; }
+.m2-figure .set :is(path, circle) { fill: rgba(255, 181, 71, .5); stroke: var(--amber); } .m2-figure .near :is(path, circle) { stroke: var(--cyan); } .m2-figure g[aria-pressed=true] :is(path, circle) { fill: var(--ink); stroke: #fff; } .m2-figure g.set[aria-pressed=true] :is(path, circle) { fill: var(--amber); stroke: #fff; } .m2-figure g:focus-visible :is(path, circle) { stroke: var(--cyan); stroke-width: 3; }
 .m2-words h2 { margin: 0; font-size: 19px; line-height: 1.2; font-weight: 600; } .m2-words p { margin: 2px 0 0; color: var(--soft); line-height: 1.3; } .m2-words button { width: 100%; margin-top: 10px; }
 .m2-stretch { grid-area: stretch; justify-self: end; align-self: end; width: 92px; height: min(300px, 100%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; color: var(--soft); font-size: 14px; line-height: 1.1; user-select: none; -webkit-user-select: none; touch-action: none; }
 .m2-stretch input { flex: 1; min-height: 0; width: 56px; margin: 0; writing-mode: vertical-lr; direction: rtl; appearance: none; -webkit-appearance: none; background: none; touch-action: none; cursor: grab; }

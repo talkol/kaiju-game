@@ -1,4 +1,6 @@
-// What Marionette2 draws over the picture: a dot at the end of each of his five parts, and round the one being aimed the ball on which its end moves, for as long as it is held.
+// What Marionette2 draws over the picture: a dot at the end of each of his five parts, smaller ones on his elbows, knees and head, and round the one being aimed the ball on which its end moves, for as long as it is held.
+import { PARTS } from '../poser.js';
+
 const NS = 'http://www.w3.org/2000/svg', { PI, sin, cos, hypot, atan2 } = Math, add = (a, b, s = 1) => a.map((v, i) => v + b[i] * s), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = a => { const l = hypot(...a) || 1; return a.map(v => v / l); };
 
 export class Marks {
@@ -27,7 +29,7 @@ export class Marks {
         const low = [tip[0], 0, tip[2]], g = view.onScreen(low); if (held && tip[1] > 3) { this.#put('drop', 'line', 'drop', { x1: t[0], y1: t[1], x2: g[0], y2: g[1] }); this.#put('spot', 'circle', 'spot', { cx: g[0], cy: g[1], r: 3 }); }      // straight down to the ground: how far ahead or behind it is
       }
     }
-    for (const k in tips) { const [x, y] = tips[k].at, on = k === picked, near = k === hover; this.#put('dot-' + k, 'circle', `dot${poser.want[k].set ? ' set' : ''}${on ? ' on' : ''}${near ? ' near' : ''}${tips[k].hidden && !on ? ' behind' : ''}`, { cx: x, cy: y, r: (coarse ? 8 : 6.5) + (on || near ? 2 : 0) }); this.svg.append(this.kept['dot-' + k]); }
+    for (const k in tips) { const [x, y] = tips[k].at, on = k === picked, near = k === hover, small = PARTS[k].of || k === 'head'; this.#put('dot-' + k, 'circle', `dot${small ? ' small' : ''}${poser.want[k].set ? ' set' : ''}${on ? ' on' : ''}${near ? ' near' : ''}${tips[k].hidden && !on ? ' behind' : ''}`, { cx: x, cy: y, r: (coarse ? 8 : 6.5) - (small ? 2 : 0) + (on || near ? 2 : 0) }); this.svg.append(this.kept['dot-' + k]); }
     this.svg.classList.toggle('held', !!held); for (const n in this.kept) if (!this.used.has(n)) this.kept[n].style.display = 'none';
   }
 }
