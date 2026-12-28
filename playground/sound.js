@@ -1,6 +1,6 @@
 // Sound for every mode, without any of them knowing. stage.js tells hear() that it has drawn a picture. From the fighter in that picture ears.js works out
 // what can be heard, cast.js decides which sounds that makes, and mixer.js plays them. Here is only what the browser needs: permission, on and off, and rest.
-import { Bank, Mixer } from './mixer.js'; import { Ears } from './ears.js'; import { Beast, Machine } from './cast.js'; import { ORDER } from './rig.js'; import { qbasis, unit } from './turns.js'; import { chosen } from './chosen.js'; import { extra, keep, kept } from './tune.js';
+import { Bank, Mixer } from './mixer.js'; import { Ears } from './ears.js'; import { Beast, Machine } from './cast.js'; import { ORDER } from './rig.js'; import { qbasis, unit } from './turns.js'; import { chosen } from './chosen.js'; import { keep, kept } from './tune.js';
 
 const PLACES = { arena: { echo: .62, wind: .16 }, dawn: { echo: .42, wind: .1 }, studio: { echo: .26, wind: 0 } }, KEY = 'kaiju-sound', HOME = new URL('fighters/', import.meta.url), json = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u} did not load (${r.status})`); return r.json(); };
 let ctx = null, mixer = null, bank = null, all = [], on = (() => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } })(), last = 0, asked = 0, people = null, plan = null, failed = null;
@@ -17,12 +17,11 @@ for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) a
 function meet(f, stage) {
   const mine = { f, backdrop: stage.backdrop, ears: null }; (async () => {
     const { kind, folder } = await kindOf(f.id), [shape] = await Promise.all([json(new URL(`${folder}/moves.json`, HOME)), stage.backdrop === 'arena' && !plan ? import('./arena-plan.js').then(m => { plan = m; }) : 0]); if (!all.includes(mine)) return;
-    const city = stage.backdrop === 'arena' ? { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0 } : {}; mine.kind = kind; mine.cast = kind === 'kaiju' ? new Beast() : new Machine(); wear(mine, kept(kind)); mine.ears = new Ears(shape, f.info.poses.standing, city); bank?.load('shared', kind).catch(e => { failed = e; console.error(e); });
+    const city = stage.backdrop === 'arena' ? { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0 } : {}; mine.kind = kind; mine.cast = kind === 'kaiju' ? new Beast() : new Machine(); mine.cast.mix = kept(kind); mine.ears = new Ears(shape, f.info.poses.standing, city); bank?.load('shared', kind).catch(e => { failed = e; console.error(e); });
   })().catch(e => { failed = e; console.error(e); }); return mine;
 }
 // The player's settings (tune.js) for one who is heard. tune() is what the Sounds mode calls for every change: it is heard at once, and in every mode from then on.
-function wear(who, mix) { who.cast.mix = mix; if (extra(who.kind, mix)) bank?.load(who.kind + '-more').catch(e => { failed = e; console.error(e); }); }
-export function tune(kind, mix) { keep(kind, mix); for (const who of all) if (who.cast && who.kind === kind) wear(who, mix); }
+export function tune(kind, mix) { keep(kind, mix); for (const who of all) if (who.cast && who.kind === kind) who.cast.mix = mix; }
 const place = m => { const e = m.elements, v = i => unit([e[i], e[i + 1], e[i + 2]]); return { pos: [e[12], e[13], e[14]], quat: qbasis(v(0), v(4), v(8)) }; };
 
 // One fighter strikes another: `f` hears it at that place, once as the one who strikes and once as the one who is struck. `power` as in ears.js.

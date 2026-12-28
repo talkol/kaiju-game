@@ -44,7 +44,7 @@ export async function open(main) {
   function layers() {
     const high = (what, get) => slider('Pitch', what, [-12, 12, 1], m => get(m).pitch, (m, v) => { get(m).pitch = v; }, pitch), row = (name, ...inside) => make('section', { className: 'sd-layer' }, part('h3', name), ...inside);
     $('layers').append(row('Everything', high('Everything', m => m)), ...Object.entries(LAYERS[kind]).map(([id, L]) => {
-      const box = row(L.name); if (L.kinds) { const s = make('select', {}, ...Object.entries(L.kinds).map(([k, n]) => make('option', { value: k, textContent: n }))); s.setAttribute('aria-label', L.name); on(s, 'change', () => change(m => { m[id].kind = s.value; })); show.push(() => { s.value = mix[id].kind; }); box.append(make('span', { className: 'sd-kind' }, s)); }
+      const box = row(L.name);
       box.append(slider('Loudness', L.name, [0, 2, .05], m => m[id].loud, (m, v) => { m[id].loud = v; }, loudness), high(L.name, m => m[id])); return box;
     }));
     markPreset = choice($('presets'), Object.entries(PRESETS[kind]).map(([id, [name]]) => ({ id, parts: [part('strong', name)] })), id => change(m => Object.assign(m, mixOf(kind, PRESETS[kind][id][1]))));

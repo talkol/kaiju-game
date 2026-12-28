@@ -3,11 +3,9 @@
 .sd-panel h2, .sd-panel h3 { margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600; } .sd-panel h2 { margin: 16px 0 6px; }
 .sd-row { display: grid; grid-template-columns: 1fr; gap: 6px; } #does { grid-template-columns: repeat(4, 1fr); } #presets { grid-template-columns: repeat(3, 1fr); }
 .sd-panel button { min-height: 44px; padding: 6px 8px; border: 1px solid var(--edge); border-radius: 3px; background: rgba(233, 230, 223, .05); } .sd-panel button strong { font-size: 15px; } .sd-panel button:disabled { color: var(--soft); }
-/* One layer: its name and which kind, and below that how loud and how deep, side by side. */
+/* One layer: its name, and below that how loud and how deep, side by side. */
 .sd-layer { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--edge); } .sd-layer > h3:only-of-type { min-height: 20px; }
 .sd-layer > h3:has(+ .sd-bar) { grid-column: 1 / -1; } .sd-layer:first-child > h3 { grid-column: auto; }
-.sd-kind { position: relative; display: block; } .sd-kind select { appearance: none; width: 100%; min-height: 36px; padding: 4px 26px 4px 10px; border: 1px solid var(--edge); border-radius: 3px; background: rgba(233, 230, 223, .05); } .sd-kind option { color: #14181b; }
-.sd-kind::after { content: ""; position: absolute; right: 11px; top: 13px; width: 6px; height: 6px; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
 .sd-bar { display: grid; grid-template-columns: 1fr auto; font-size: 14px; line-height: 1.2; } .sd-bar span { color: var(--soft); } .sd-bar output { font-variant-numeric: tabular-nums; }
 .sd-bar input { grid-column: 1 / -1; width: 100%; height: 34px; margin: 0; appearance: none; background: none; cursor: pointer; touch-action: pan-y; }
 .sd-bar input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: rgba(233, 230, 223, .28); } .sd-bar input::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(233, 230, 223, .28); }

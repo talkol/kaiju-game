@@ -13,7 +13,7 @@ export class Bank {
     const x = buffer.getChannelData(0); let top = 0, zero = 0; for (let i = 0; i < Math.min(x.length, buffer.sampleRate * .15); i++) if (Math.abs(x[i]) > top) { top = Math.abs(x[i]); zero = i; } this.sets[name] = { buffer, zero: zero / buffer.sampleRate, sounds: F.sounds };
   }
   // Which sounds there are by a name: his own come before the shared ones, and last those that are only there if the player chose them.
-  find(kind, sound) { for (const s of [kind, 'shared', kind + '-more']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
+  find(kind, sound) { for (const s of [kind, 'shared']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
 }
 
 // The echo of a city: single slaps from the fronts of houses, then a tail in which the deep notes hang longest.
