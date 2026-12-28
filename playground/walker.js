@@ -13,7 +13,7 @@ export const RULES = {
   full: 100, gain: 4, runStep: 10, getUp: 12,              // energy: at the start, back per second, for a running step, for getting up
   tired: 1.8,                                             // for at least this long it shows that he has no energy left to run
   out: 1, blow: 9, tone: .045,                             // how long he is unconscious, how fast the blow throws his chest over (m/s), and how much of his strength is left while he falls
-  quicken: 11, slow: 6,                                   // how fast he picks up speed and drops back to a walk, m/s²
+  quicken: 14, slow: 6,                                   // how fast he picks up speed and drops back to a walk, m/s²
   grip: [.56, .92],                                       // how hard his feet brake when he stops from a run, against what would tip him over. Differs every time
   turn: { walk: 14, run: 9, spot: 15, gather: 22, tap: 10 },      // how fast he turns while he walks, runs and stands (degrees a second), how fast he picks that up (degrees a second, every second), and how far a tap turns him (degrees)
   crash: 15, room: .8, deep: .6, crush: 1,                 // from this speed he falls when he hits a building; how much room he leaves beside one, how deep his body may be in a wall before it stops him, and how deep an arm at a run, in metres
