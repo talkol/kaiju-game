@@ -1,4 +1,4 @@
-// Walking: one fighter alone in the arena. Steps, running, falling and getting up as section 3 of the brief describes view mode.
+// Walking: one fighter alone in the arena. Steps, turning, running, falling and getting up as sections 3 and 5 of the brief describe view mode.
 import { Stage } from '../stage.js';
 import * as Fighter from '../fighter.js';
 import * as plan from '../arena-plan.js';
@@ -9,11 +9,13 @@ import { WalkView } from './walking-view.js';
 export const id = 'walking', title = 'Walking';
 
 const WAYS = { ahead: ['Step forward', 'M12 19V5M5.5 11.5 12 5l6.5 6.5'], left: ['Step left', 'M19 12H5M11.5 5.5 5 12l6.5 6.5'], back: ['Step back', 'M12 5v14M5.5 12.5 12 19l6.5-6.5'], right: ['Step right', 'M5 12h14M12.5 5.5 19 12l-6.5 6.5'] };
+const WHEEL = { left: ['Turn left', 'M9.5 4.5 5 9l4.5 4.5M5 9h8a6 6 0 0 1 6 6v4.5'], right: ['Turn right', 'M14.5 4.5 19 9l-4.5 4.5M19 9h-8a6 6 0 0 0-6 6v4.5'] }, TURNS = { KeyQ: 'left', KeyE: 'right' };
+const button = (what, k, area, [name, d]) => `<button type="button" data-${what}="${k}" style="grid-area:${area}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`;
 const KEYS = { ArrowUp: 'ahead', KeyW: 'ahead', ArrowDown: 'back', KeyS: 'back', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 const PAGE = `
 <link rel="stylesheet" href="${new URL('walking.css', import.meta.url).href}">
-<div class="stage"><canvas id="picture" tabindex="0" aria-label="The fighter in the city, from behind. Arrow keys or W, A, S and D step, a double press runs, K knocks him out. Drag to look round, pinch or scroll to zoom."></canvas><p id="wait" role="status">Loading</p></div>
-<div class="wk-pad" role="group" aria-label="Steps">${Object.entries(WAYS).map(([k, [name, d]]) => `<button type="button" data-way="${k}" style="grid-area:${k}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`).join('')}</div>
+<div class="stage"><canvas id="picture" tabindex="0" aria-label="The fighter in the city, from behind. Arrow keys or W, A, S and D step, a double press runs, Q and E turn him, K knocks him out. Drag to look round, pinch or scroll to zoom."></canvas><p id="wait" role="status">Loading</p></div>
+<div class="wk-pad" role="group" aria-label="Steps and turns">${button('turn', 'left', 'tl', WHEEL.left)}${button('way', 'ahead', 'ahead', WAYS.ahead)}${button('turn', 'right', 'tr', WHEEL.right)}${['left', 'back', 'right'].map(k => button('way', k, k, WAYS[k])).join('')}</div>
 <div class="wk-side"><button type="button" id="tell" aria-pressed="false" aria-controls="facts">Details</button><button type="button" id="out">Knock out</button></div>
 <section class="wk-facts" id="facts" aria-label="Details" hidden><dl id="numbers"></dl></section><p class="wk-say" id="say" role="status"></p>`;
 
@@ -24,11 +26,18 @@ export async function open(main) {
   const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
 
   // ---- What the player does
-  const press = way => { W?.press(way); wake(); mark(); }, release = way => { W?.release(way); mark(); }, letGo = () => { W?.letGo(); mark(); }, out = () => { W?.knockOut(); wake(); };
-  const mark = () => { for (const b of main.querySelectorAll('[data-way]')) { const h = W?.held[b.dataset.way]; b.classList.toggle('held', !!h); b.classList.toggle('run', !!h?.run && W.energy > 0); } };
-  for (const b of main.querySelectorAll('[data-way]')) { const way = b.dataset.way; on(b, 'pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(way); }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, ev, () => release(way)); on(b, 'contextmenu', e => e.preventDefault()); on(b, 'keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press(way); } }); on(b, 'keyup', e => { if (e.key === ' ' || e.key === 'Enter') release(way); }); }
-  on(document, 'keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const way = KEYS[e.code]; if (way) { e.preventDefault(); if (!e.repeat) press(way); } else if (e.code === 'KeyK' && !e.repeat) out(); });
-  on(document, 'keyup', e => { const way = KEYS[e.code]; if (way) release(way); }); on(window, 'blur', letGo); on(document, 'visibilitychange', () => { if (document.hidden) letGo(); wake(); });
+  const press = way => { W?.press(way); wake(); mark(); }, release = way => { W?.release(way); mark(); }, steer = (side, on) => { W?.steer(side, on); if (on) wake(); mark(); }, letGo = () => { W?.letGo(); mark(); }, out = () => { W?.knockOut(); wake(); };
+  const mark = () => { for (const b of main.querySelectorAll('[data-way]')) { const h = W?.held[b.dataset.way]; b.classList.toggle('held', !!h); b.classList.toggle('run', !!h?.run && W.energy > 0); } for (const b of main.querySelectorAll('[data-turn]')) b.classList.toggle('held', !!W?.wheel[b.dataset.turn]); };
+  // One thumb can do both: sliding from Step forward onto a turn button, or from there onto Step forward, adds the second to the first.
+  const does = (b, down) => b.dataset.way ? (down ? press : release)(b.dataset.way) : steer(b.dataset.turn, down), pair = (a, b) => !!a.dataset.turn !== !!b.dataset.turn && [a, b].some(q => q.dataset.way === 'ahead');
+  for (const b of main.querySelectorAll('.wk-pad button')) {
+    let finger = null, also = null; const add = q => { if (q === also) return; if (also) does(also, false); also = q; if (q) does(q, true); }, up = () => { if (finger === null) return; finger = null; add(null); does(b, false); };
+    on(b, 'pointerdown', e => { e.preventDefault(); if (finger !== null) return; finger = e.pointerId; b.setPointerCapture(e.pointerId); does(b, true); }); on(b, 'pointermove', e => { if (e.pointerId !== finger) return; const q = document.elementFromPoint(e.clientX, e.clientY)?.closest('.wk-pad button'); add(q && q !== b && pair(b, q) ? q : q && q !== b ? also : null); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) on(b, ev, e => { if (e.pointerId === finger) up(); }); on(b, 'contextmenu', e => e.preventDefault());
+    on(b, 'keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); does(b, true); } }); on(b, 'keyup', e => { if (e.key === ' ' || e.key === 'Enter') does(b, false); }); on(b, 'blur', () => { if (finger === null) does(b, false); });
+  }
+  on(document, 'keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const way = KEYS[e.code]; if (way) { e.preventDefault(); if (!e.repeat) press(way); } else if (TURNS[e.code]) { if (!e.repeat) steer(TURNS[e.code], true); } else if (e.code === 'KeyK' && !e.repeat) out(); });
+  on(document, 'keyup', e => { const way = KEYS[e.code]; if (way) release(way); if (TURNS[e.code]) steer(TURNS[e.code], false); }); on(window, 'blur', letGo); on(document, 'visibilitychange', () => { if (document.hidden) letGo(); wake(); });
   on($('out'), 'click', out); on($('tell'), 'click', () => { const o = $('facts').hidden; $('facts').hidden = !o; $('tell').setAttribute('aria-pressed', o); facts(); wake(); });
   // One finger or the mouse looks round, two fingers zoom.
   const fingers = new Map(); let apart = 0; const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
@@ -38,7 +47,7 @@ export async function open(main) {
 
   // ---- What happens
   const heard = (what, d = {}) => { if (d.power) { stage.thump(d.x, d.z, d.power); view.thump(d.power * (what === 'step' && W?.mode === 'feet' ? .35 : 1)); } if (what === 'back') { view.jump(eye(), W.face); } if (what === 'out') tell('Knocked out'); if (what === 'up') tell('On his feet'); if (what === 'gone') tell('He fell into the chasm'); mark(); };
-  const state = () => { if (!W) return ''; if (W.mode === 'gone') return 'Fallen into the chasm'; if (W.mode === 'skid') return W.skid.step > 0 ? 'Catching himself' : 'Sliding'; if (W.mode === 'body') return W.asleep > 0 ? 'Knocked out' : W.state === 'rising' ? 'Getting up' : W.down ? 'Down: press a step' : 'Falling'; return !W.stride ? 'Standing' : W.speed > W.facts['walk-ahead'].speed * 1.25 ? 'Running' : 'Walking'; };
+  const state = () => { if (!W) return ''; if (W.mode === 'gone') return 'Fallen into the chasm'; if (W.mode === 'skid') return W.skid.step > 0 ? 'Catching himself' : 'Sliding'; if (W.mode === 'body') return W.asleep > 0 ? 'Knocked out' : W.state === 'rising' ? 'Getting up' : W.down ? 'Down: press a step' : 'Falling'; return !W.stride ? 'Standing' : W.stride.kind === 'close' && Math.abs(W.rate) > 2 ? 'Turning' : W.speed > W.facts['walk-ahead'].speed * 1.25 ? 'Running' : 'Walking'; };
   const eye = () => { const [x, , z] = W.now.pelvis, H = W.tall; return W.mode === 'gone' ? seen : seen = [x, W.mode === 'body' ? Math.max(H * .55, W.now.pelvis[1] + 6) : H * 1.12, z]; };
   const wear = p => { for (const [j, q] of Object.entries(p.turns)) shown.joints[j].quaternion.fromArray(q); shown.joints.pelvis.position.fromArray(p.pelvis); };
   function facts() {

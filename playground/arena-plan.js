@@ -14,7 +14,7 @@ export const EDGE = (() => {
 
 // Buildings, about as high as a fighter's waist. x, z: the middle. w: along x, d: along z, h: height.
 //   parts   the solid boxes he is made of, where that is not simply the whole of it: [x and z from the middle, w, d, h]
-//   rubble  heaps at its foot: [x and z from the middle, half its length along x, half along z, height]
+//   rubble  only for the eye. Heaps at its foot: [x and z from the middle, half its length along x, half along z, height]
 //   bites   only for the eye. Holes in a wall: [side, how far along it (0 to 1, left to right from outside), how high (0 to 1), how large in metres]. The front side faces -z, the viewer of the concept picture
 export const BUILDINGS = [
   { id: 'A', x: 225, z: 40, w: 50, d: 30, h: 56, bites: [['front', .72, .70, 13]] },
@@ -42,8 +42,11 @@ export const BUILDINGS = [
 // Where he starts, and which way he looks (degrees from +z towards +x).
 export const START = { x: 72, z: -52, face: 0 };
 
-// Everything solid, as boxes [x, z, half of w, half of d, height]. Heaps count too: he cannot walk through them.
-export const SOLIDS = BUILDINGS.flatMap(b => [...(b.parts || [[0, 0, b.w, b.d, b.h]]).map(([x, z, w, d, h]) => [b.x + x, b.z + z, w / 2, d / 2, h]), ...(b.rubble || []).map(([x, z, w, d, h]) => [b.x + x, b.z + z, w * .7, d * .7, h * .6])]);
+// Everything solid besides the ground, as boxes [x, z, half of w, half of d, height]. Only the buildings: Tal wants no collisions with anything smaller,
+// such as cars, street lamps, traffic lights, beacons and the heaps of rubble.
+export const SOLIDS = BUILDINGS.flatMap(b => (b.parts || [[0, 0, b.w, b.d, b.h]]).map(([x, z, w, d, h]) => [b.x + x, b.z + z, w / 2, d / 2, h]));
+// The ground under the heaps, in the same form. Not solid; the drawing keeps cars and lamps off it.
+export const HEAPS = BUILDINGS.flatMap(b => (b.rubble || []).map(([x, z, w, d, h]) => [b.x + x, b.z + z, w * .7, d * .7, h * .6]));
 
 // How far a place is from the rim: positive on the ground, negative over the chasm.
 export function inside(x, z) {

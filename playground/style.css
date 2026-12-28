@@ -1,9 +1,9 @@
 :root { color-scheme: dark; --ink: #e9e6df; --soft: #a9b0b2; --plate: rgba(17, 21, 24, .78); --edge: rgba(233, 230, 223, .14); --amber: #ffb547; --cyan: #7fdcea; --gap: 12px;
   font: 400 15px/1.4 "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif; }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; touch-action: manipulation; }      /* no zoom from a double tap, anywhere. Two fingers still zoom the page, outside the 3D pictures */
 html, body { height: 100%; margin: 0; }
-body { background: #14181b; color: var(--ink); overflow: hidden; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
-button, select { font: inherit; color: inherit; }
+body { background: #14181b; color: var(--ink); overflow: hidden; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }      /* text can't be selected: a held or quickly repeated press belongs to the controls */
+button, select { font: inherit; color: inherit; -webkit-user-select: none; user-select: none; }
 button { cursor: pointer; } button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 canvas:focus-visible { outline: none; }

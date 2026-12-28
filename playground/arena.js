@@ -2,7 +2,7 @@
 // of the city in the haze. Everything is made here in code when the arena is first shown. stage.js builds it, moves its light and draws it.
 import * as THREE from 'three';
 import { Fn, Loop, abs, attribute, bumpMap, cameraPosition, clamp, cross, dot, exp, float, floor, fract, fwidth, hash, instanceIndex, max, min, mix, normalWorld, normalize, output, positionGeometry, positionWorld, reflector, select, sin, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
-import { BEACONS, BUILDINGS, EDGE, FALLS, SOLIDS, STREETS, inside } from './arena-plan.js';
+import { BEACONS, BUILDINGS, EDGE, FALLS, HEAPS, SOLIDS, STREETS, inside } from './arena-plan.js';
 
 export const FAR = 13000;                                       // a camera in the arena has to see this far; a near plane of 2 m is fine
 // From 0 at a to 1 at b. Unlike the built-in one it may also run backwards (a above b), on every graphics chip.
@@ -160,7 +160,7 @@ function heap(S, x, z, rx, rz, h, r, tone, fine) {
 }
 
 // ---- Things in the streets
-const covered = (x, z, r) => SOLIDS.some(([a, b, w, d]) => Math.abs(x - a) < w + r && Math.abs(z - b) < d + r), free = (x, z, r) => inside(x, z) > r && !covered(x, z, r);
+const covered = (x, z, r) => [...SOLIDS, ...HEAPS].some(([a, b, w, d]) => Math.abs(x - a) < w + r && Math.abs(z - b) < d + r), free = (x, z, r) => inside(x, z) > r && !covered(x, z, r);
 function car(S, x, z, yaw, kind, r, fine) {
   const T = turned(x, 0, z, yaw), wheels = (w, l, q) => { for (const a of [-1, 1]) for (const b of [-1, 1]) S.box(T, a * w - .14, a * w + .14, 0, q * 2, b * l - q, b * l + q, 0x141414, PAINT, 59); };
   if (kind === 'bus') { S.box(T, -1.3, 1.3, .45, 3.2, -6, 6, 0xc98a1e, SHINY); S.box(T, -1.34, 1.34, 1.55, 2.6, -5.7, 5.4, 0x14181b, GLASS, 3, 1); S.box(T, -1.15, 1.15, 1.3, 2.75, 6, 6.05, 0x14181b, SHINY, 32); S.box(T, -.9, .9, 3.2, 3.5, -3, 2.5, 0xb87c1a, PAINT, 59); wheels(1.2, 4, .5); }
