@@ -10,7 +10,7 @@ import { abs, add, cross, dot, hypot, max, min, qrot, scale, sub, unit } from '.
 // Blows. `least`: slower than this, in m/s, a touch is no blow. `weight`: how much of him is behind a blow, in weights of the part that strikes. `again`: seconds until
 // the same part can strike again. `head`: from this energy, in megajoules, a blunt blow to the head knocks out. `near`: who strikes within this many metres makes the other look out. `arm`: his arm pushes on
 // behind the part that strikes, so so many times the weight counts that is really behind the place where it lands, but never more than the whole part. At the tip of a long sword that is much less than at a fist.
-export const BLOWS = { least: 5, weight: 2.5, again: .6, head: 600, near: 115, arm: 2.5 };
+export const BLOWS = { least: 5, weight: 1.7, again: .6, head: 1150, near: 115, arm: 2.5 };
 // Everything else that hurts. `fall`: from this speed, in m/s, meeting the ground or a house does, `rise`: while he gets up, `self`: against a part of his own, and `own`: only this share of such a blow counts, because he holds back, `bump`: against the other one, when neither strikes.
 // `after`: so many seconds after a blow his own limbs do not hurt him, because the blow that threw them has already counted.
 // `trip`: what has been cut off throws over who runs into it, from this weight in tonnes.

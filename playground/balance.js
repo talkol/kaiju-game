@@ -43,8 +43,9 @@ const LIE = 84;
 
 export class Rise {
   // `clip` is the movement from moves.json. `pace` is how fast he goes: less when he has little energy. `help` is the most he gets from outside.
-  constructor(D, clip, { pace = 1, help = .35, blocked = () => false } = {}) {
-    Object.assign(this, { D, clip, pace, help, blocked, time: 0, stuck: 0, clock: 0, used: 0, all: 0 }); D.loose(true); D.read(); const P = D.at.pelvis, front = qrot(D.at.waist.quat, [0, 0, 1]), up = qrot(P.quat, [0, 1, 0]);
+  // `other`: he rolls over the other way round. A fin on his back or an arm can hold his chest while his hips turn, and then the same way fails every time.
+  constructor(D, clip, { pace = 1, help = .35, blocked = () => false, other = false } = {}) {
+    Object.assign(this, { D, clip, pace, help, blocked, other, time: 0, stuck: 0, clock: 0, used: 0, all: 0 }); D.loose(true); D.read(); const P = D.at.pelvis, front = qrot(D.at.waist.quat, [0, 0, 1]), up = qrot(P.quat, [0, 1, 0]);
     if (front[1] > -.25 && up[1] < .8) this.#roll(); else this.#gather();
   }
   #mark() { const p = this.D.pose(); this.was = { turns: p.turns, pos: p.pelvis, quat: p.turns.pelvis }; this.clock = 0; }
@@ -52,7 +53,8 @@ export class Rise {
   // Lying on his back or his side: over onto his front, about the line from hips to head.
   #roll() {
     this.#mark(); this.state = 'roll'; const q = this.was.quat; this.face = flatTurn(q); this.flat = qmul(turnY(this.face), turnX(LIE)); const d = qmul(qinv(this.flat), q); let a = wrap(2 * atan2(d[1], d[3]) / RAD); const { shoulder_l: l, shoulder_r: r } = this.D.at;
-    if (abs(a) > 140 && abs(l.pos[1] - r.pos[1]) > 1.5) { const way = l.pos[1] > r.pos[1] ? 1 : -1; if (Math.sign(a) !== way) a += 360 * way; if (abs(a) > 215) a = wrap(a); } this.turn = a; this.rest = qlog(qnorm(qmul(qinv(turnY(a)), d))); this.takes = 1.4 + abs(a) / 55;
+    if (abs(a) > 140 && abs(l.pos[1] - r.pos[1]) > 1.5) { const way = l.pos[1] > r.pos[1] ? 1 : -1; if (Math.sign(a) !== way) a += 360 * way; if (abs(a) > 215) a = wrap(a); }
+    if (this.other && abs(a) > 60) a -= 360 * Math.sign(a); this.other = false; this.turn = a; this.rest = qlog(qnorm(qmul(qinv(turnY(a)), d))); this.takes = 1.4 + abs(a) / 55;
   }
   // On his front, on his knees or sitting: into the nearest moment of the movement.
   #gather() {

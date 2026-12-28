@@ -6,9 +6,9 @@
 // ground can give (`pushes` in balance.js). He is 80 metres tall and sways about seven times slower than a person, so all of this is gentle: joints that
 // pull too hard throw him over.
 import { pushes } from './balance.js';
-import { ORDER } from './rig.js';
+import { JOINTS, ORDER } from './rig.js';
 import { SIDES } from './skeleton.js';
-import { add, cross, ease, hypot, len, max, min, qinv, qlog, qmix, qmul, qnorm, qrot, scale, sub, within } from './turns.js';
+import { PI, add, cross, dot, ease, hypot, len, max, min, qexp, qinv, qlog, qmix, qmul, qnorm, qrot, scale, sub, within } from './turns.js';
 
 const G = 9.81;
 export const HOLD = {
@@ -16,19 +16,42 @@ export const HOLD = {
   climb: 3, spin: 1.5,              // the most that his hips pick up speed, upwards (m/s²) and turning (radians/s²)
   pace: 1.5, firm: 2.5, soft: 1.2, leg: .5,      // how fast his joints close in, in rounds a second: during a move, and once he holds the pose, but softly in the legs that stand, or he rocks himself over. Strength of those legs, as a share
   arm: 3, might: 1.5, damp: 2, trunk: 3,      // so many times faster his arms close in, because a heavy fist or sword hangs on them, and so many times stronger they are; and how much more arms and trunk are damped, or they swing past the goal
-  late: .45,                        // so many seconds after hips and waist his arms begin: a punch comes from the hips. Else the fist is ahead of his body, swings out wide and goes past what it is aimed at
+  late: .3,                         // so many seconds after hips and waist his arms begin: a punch comes from the hips. Else the fist is ahead of his body, swings out wide and goes past what it is aimed at
+  chest: 3, core: 1.5,              // so many times faster his waist closes in, and so many times stronger it is. Else the swing holds his chest back, and at Hail Mary the fist only grazes what it is aimed at
+  coast: { arm: [.25, 1], leg: [.25, 1] },       // an arm or a kick that hits nothing swings on past the pose: so many seconds until it stands still, and so many to come back. Braking harder than that throws him over
+  got: .97, press: .6, least: .6,   // it is there when it has gone this share of its way, or when it is late by this share of its time, but by no less than so many seconds: then something holds it up
+  lead: .7,                         // it is never told to be further ahead of where it is than this many radians, or it shoots off as soon as it comes free
+  kick: 2.5, boot: 1.2,             // so many times faster a leg that kicks closes in than one that stands, and so many times stronger it is
+  clear: 2, pick: .3,               // before it kicks it bends, so that the foot is this high above the ground after so many seconds
+  mind: 1,                          // on one foot an arm that turns less than this, in radians, only helps him to keep his balance, and does so gently
+  float: 1, soak: 8, dip: 1,        // an arm that goes up takes him with it. When his weight rises faster than this many m/s he pushes that much less (m/s² for every m/s) and gives way in his knees by so many metres for every m/s, and stays on the ground
+  hurl: 53,                         // how fast a foot is when a kick arrives, in m/s
+  after: .7,                        // on a step this share of the swing comes after the foot has landed. If the blow lands together with the foot, all of its momentum hits his body at once, and at Fast he falls
   room: 4,                          // his weight may move this many metres away from the middle of his feet, where the pose wants it
   grip: 1.2, foot: 3.6,             // how hard his feet hold on to the ground: what he counts on, and the friction of the soles
-  help: 0, twist: .5,               // help from outside: a push, as a share of his weight, and a turn, as a share of his weight 40 m away. The turn is what makes him resist toppling well, as the brief wants
+  help: 0, twist: .8,               // help from outside: a push, as a share of his weight, and a turn, as a share of his weight 40 m away. The turn is what makes him resist toppling well, as the brief wants
   near: 3.5,                        // a foot that would only move this many metres stays where it is. A longer way is a step, and that is up to walker.js
   off: 5, wait: 4,                  // a foot leaves the ground when his weight is on its way to within this many metres of the other one, or after this many seconds
   lost: 50, low: .55,               // he falls when his hips are this many degrees off, or this low, as a share of his height
 };
 
-// The four speeds of a move: how fast the joint that has the longest way turns, in degrees a second, and how fast the joints close in, in rounds a second,
-// and how fast a foot goes to another place, in m/s.
-export const SPEEDS = { slow: { name: 'Slow', turn: 40, pace: 1.2, step: 8 }, normal: { name: 'Normal', turn: 70, pace: 1.5, step: 11 }, fast: { name: 'Fast', turn: 120, pace: 1.8, step: 14 }, hail: { name: 'Hail Mary', turn: 200, pace: 2.3, step: 18 } };
+// The four speeds of a move: how fast the joint that has the longest way turns on average, in degrees a second, and how fast the joints close in, in rounds a second, how fast a foot goes
+// to another place, and how fast it is when a kick arrives, in m/s. Arms and kicks are twice as fast as their average when they arrive.
+export const SPEEDS = { slow: { name: 'Slow', turn: 36, pace: 1.2, step: 8, kick: 31 }, normal: { name: 'Normal', turn: 60, pace: 1.5, step: 11, kick: 42 }, fast: { name: 'Fast', turn: 88, pace: 1.8, step: 14, kick: 53 }, hail: { name: 'Hail Mary', turn: 170, pace: 2.3, step: 18, kick: 64 } };
 export const span = (from, to, speed, joints = ORDER) => within(max(...joints.map(j => len(qlog(qnorm(qmul(qinv(from[j]), to[j])))) * 57.3)) / SPEEDS[speed].turn, .5, 6);      // how many seconds a move takes
+
+// How far along a strike is after `t` seconds: 1 is the pose. It picks up speed all the way and is fastest when it gets there. If nothing is there to stop it, it goes on and only
+// then comes back. `there`: when it really got there, which is later than it was told to, because it is heavy. Until then it is told to go on as fast.
+// Past the pose he slows down evenly within `coast` seconds, so that nothing jerks at him, and takes `home` seconds to come back.
+export function surge(t, takes, there = takes, [coast, home] = HOLD.coast.arm) {
+  if (t <= 0) return 0; if (t < takes) return (t / takes) ** 2; const speed = 2 / takes; if (t < there) return 1 + speed * (t - takes);
+  const x = t - there + min(there - takes, coast * .4); return 1 + (x < coast ? speed * (x - x * x / 2 / coast) : speed * coast / 2 * (1 - ease(min(1, (x - coast) / home))));
+}
+// The turn between `a` and `b`, at an even speed, and past `b` when `u` is more than 1.
+export const swung = (a, b, u) => (u <= 0 ? a : qnorm(qmul(qexp(scale(qlog(qnorm(qmul(b, qinv(a)))), u)), a)));
+
+// What moves together, beside the legs that carry him. A leg does so only when it kicks.
+export const LIMBS = { trunk: ['waist', 'neck'], ...Object.fromEntries(SIDES.flatMap(s => [['arm' + s, ['shoulder' + s, 'elbow' + s]], ['leg' + s, ['hip' + s, 'knee' + s, 'ankle' + s]]])) };
 
 // The underside of a foot: how high it is, and the points that would touch the ground first. `shape` as below, `at` as from Skeleton.world().
 export function sole(shape, at, s) { const { pos, quat } = at['ankle' + s], p = shape.hull['ankle' + s].map(v => add(pos, qrot(quat, v))), y = min(...p.map(v => v[1])); return { y, points: p.filter(v => v[1] < y + .8) }; }
@@ -46,12 +69,32 @@ export class Stance {
   #middle(sides) { const c = sides.map(s => { const p = this.#sole(this.D.at, s).points; return scale(p.reduce(add), 1 / p.length); }); return scale(c.reduce(add), 1 / c.length); }
 
   // Into the pose `goal` within `takes` seconds, his arms `late` seconds after the rest. Poses are { turns, pelvis }, in the axes of the arena. From the pose he has, unless `from` says otherwise.
-  go(goal, takes, from = this.D.pose(), late = this.R.late) {
+  // `going`: limbs that are on their way to this pose already, and just go on. For each one { from, time, takes, there }, as in `limbs`.
+  go(goal, takes, from = this.D.pose(), late = this.R.late, going = {}) {
     const S = this.S, D = this.D, R = this.R, A = S.world(from.turns, from.pelvis); let B = S.world(goal.turns, goal.pelvis);
     // The foot that has the shortest way stays where it is, and the pose goes there.
     const way = s => sub(D.at['ankle' + s].pos, B['ankle' + s].pos), air = s => this.#sole(D.at, s).y > 1.5, rest = SIDES.filter(s => this.#sole(B, s).y < 1).sort((a, b) => air(a) - air(b) || hypot(way(a)[0], way(a)[2]) - hypot(way(b)[0], way(b)[2]))[0]; if (rest) { const [x, , z] = way(rest); goal = { ...goal, pelvis: add(goal.pelvis, [x, 0, z]) }; B = S.world(goal.turns, goal.pelvis); }
-    Object.assign(this, { from, goal, takes, late, B, clock: 0, lift: null, held: 0, high: D.at.pelvis.pos[1], climb: 0, tilt: 0, landed: null, done: false }); this.feet = {};
-    for (const s of SIDES) { const j = 'ankle' + s, up = this.#sole(B, s).y > 1, far = s !== rest && hypot(D.at[j].pos[0] - B[j].pos[0], D.at[j].pos[2] - B[j].pos[2]) > R.near; this.feet[s] = { up, swing: up || far || air(s), pos: [...D.at[j].pos], quat: D.at[j].quat };  }
+    Object.assign(this, { from, goal, takes, late, B, clock: 0, lift: null, held: 0, high: D.at.pelvis.pos[1], climb: 0, tilt: 0, landed: null, done: false }); this.feet = {}; this.limbs = {};
+    for (const s of SIDES) { const j = 'ankle' + s, up = this.#sole(B, s).y > 1, far = s !== rest && hypot(D.at[j].pos[0] - B[j].pos[0], D.at[j].pos[2] - B[j].pos[2]) > R.near; this.feet[s] = { up, swing: up || far || air(s), pos: [...D.at[j].pos], quat: D.at[j].quat }; }
+    // A kick takes as long as its way is, and on one foot his arms take as long as that, so that everything arrives together.
+    const kick = max(0, ...SIDES.filter(s => this.feet[s].up).map(s => max(takes, 2 * len(sub(this.B['ankle' + s].pos, D.at['ankle' + s].pos)) / R.hurl))), arms = max(takes, kick - late);
+    for (const name of Object.keys(LIMBS)) if (name[0] !== 'l' || this.feet[name.slice(-2)].up) this.limbs[name] = going[name] ? { ...going[name], on: true } : { from: from.turns, time: name[0] === 'a' ? -late : 0, takes: { a: arms, t: arms + late, l: kick }[name[0]], there: Infinity };
+  }
+  // Arms, and a leg that kicks, get faster until they are there. His chest gets there with his arms but gently, like all that carries him, or he would fall. Returns how those joints should be turned now.
+  #strike(dt, begun) {
+    const { R, goal } = this, A = this.D.at, out = {};
+    for (const [name, L] of Object.entries(this.limbs)) {
+      const kind = name.replace(/_.$/, ''), pace = R.pace * { arm: R.arm, trunk: R.chest, leg: R.kick }[kind], damp = { arm: R.damp, trunk: R.trunk, leg: 1 }[kind], time = L.on || begun ? L.time + damp / (PI * pace) : 0; if (L.on || begun) L.time += dt;      // so much later than it is told to a joint gets there
+      const ways = LIMBS[name].map(j => { const way = qlog(qnorm(qmul(goal.turns[j], qinv(L.from[j])))), l = len(way); return { j, way: l, went: l < .02 ? 0 : dot(qlog(qnorm(qmul(qmul(qinv(A[JOINTS[j].parent].quat), A[j].quat), qinv(L.from[j])))), way) / l }; }).filter(w => w.way >= .02 || (out[w.j] = goal.turns[w.j], false));
+      const way = ways.reduce((n, w) => n + w.way, 0), went = ways.reduce((n, w) => n + min(w.way, w.went), 0); if (L.there === Infinity && time > L.takes && (went >= way * R.got || time > L.takes + max(R.press * L.takes, R.least))) L.there = time;
+      const u = kind === 'trunk' || kind === 'arm' && way < R.mind && SIDES.some(s => this.feet[s].up) ? ease(min(1, time / L.takes)) : surge(time, L.takes, L.there, R.coast[kind]); for (const w of ways) out[w.j] = swung(L.from[w.j], goal.turns[w.j], min(u, max(0, w.went + R.lead) / w.way));
+    }
+    return out;
+  }
+  // A leg that kicks bends until its foot is `high` metres above the ground, on its whole way. Straight from one pose into the other the foot would drag along the ground and push him over.
+  #tuck(now, M, s, high) {
+    const { S } = this, low = high - this.#sole(M, s).y; if (low <= 0) return false; const hip = M['hip' + s], knee = M['knee' + s], foot = M['ankle' + s], l = S.bend('hip' + s, M.pelvis.quat, hip.pos, add(foot.pos, [0, low, 0]), add(sub(knee.pos, scale(add(hip.pos, foot.pos), .5)), qrot(M.pelvis.quat, [0, 0, 2])));
+    now.turns['hip' + s] = l['hip' + s]; now.turns['knee' + s] = l['knee' + s]; now.turns['ankle' + s] = qnorm(qmul(qinv(qmul(l.upper, l['knee' + s])), foot.quat)); return true;
   }
   // No joint pulls towards the goal any more. He keeps what he has reached.
   brake() { const p = this.D.pose(); this.go(p, .01, p, 0); }
@@ -61,12 +104,13 @@ export class Stance {
     const { D, S, R, mass: m } = this, W = m * G; D.read(); const P = D.at.pelvis, sway = Math.sqrt(G / max(20, D.mid[1])), swing = SIDES.filter(s => this.feet[s].swing), stand = SIDES.filter(s => !this.feet[s].swing);
     // Before a foot leaves the ground, his weight has to be on its way over the other one.
     if (swing.length === 1 && this.lift === null) { const c = this.#middle(stand); if (hypot(...[0, 2].map(k => D.mid[k] + D.go[k] / sway - c[k])) < R.off || this.clock > R.wait) this.lift = this.clock; }
-    const t = swing.length ? (this.lift === null ? 0 : this.clock - this.lift) : this.clock, u = ease(min(1, t / this.takes)), next = ease(min(1, (t + .05) / this.takes)), arms = ease(within((t - this.late) / this.takes, 0, 1)); this.clock += dt; if (t >= this.takes + this.late) { this.done = true; this.held += dt; }
-    const mix = k => ({ turns: Object.fromEntries(ORDER.map(j => [j, qmix(this.from.turns[j], this.goal.turns[j], /^(sh|el)/.test(j) ? arms : k)])), pos: add(this.from.pelvis, scale(sub(this.goal.pelvis, this.from.pelvis), k)) }), now = mix(u), then = mix(next), M = S.world(now.turns, now.pos);
+    const t = swing.length ? (this.lift === null ? 0 : this.clock - this.lift) : this.clock, u = ease(min(1, t / this.takes)), next = ease(min(1, (t + .05) / this.takes)), strikes = this.#strike(dt, !swing.length || this.lift !== null); this.clock += dt; if (t >= max(this.takes + this.late, ...Object.values(this.limbs).map(L => L.takes))) { this.done = true; this.held += dt; }
+    const mix = k => ({ turns: Object.fromEntries(ORDER.map(j => [j, strikes[j] || qmix(this.from.turns[j], this.goal.turns[j], k)])), pos: add(this.from.pelvis, scale(sub(this.goal.pelvis, this.from.pelvis), k)) }), now = mix(u), then = mix(next); let M = S.world(now.turns, now.pos);
+    for (const s of SIDES) if (this.feet[s].up && this.limbs['leg' + s].time > 0 && this.#tuck(now, M, s, min(this.#sole(this.B, s).y, R.clear) * min(1, this.limbs['leg' + s].time / R.pick))) M = S.world(now.turns, now.pos);
     const on = SIDES.filter(s => !(this.feet[s].swing && this.lift !== null)), touch = on.filter(s => this.#sole(D.at, s).y < .45), over = this.#middle(swing.length === 1 ? stand : on.length ? on : SIDES); { const w = this.#weight(M), d = [0, 2].map(k => w[k] - over[k]), q = min(1, R.room / max(1e-6, hypot(...d))); over[0] += d[0] * q; over[2] += d[1] * q; }
     this.climb += within(4 * (now.pos[1] - this.high) - 4 * this.climb, -R.climb, R.climb) * dt; this.high += this.climb * dt;
     // The push he needs from the ground, and the one he gets.
-    const side = k => within(R.sway * R.sway * (over[k] - D.mid[k]) - 2 * R.sway * D.go[k], -4, 4), a = [side(0), within(R.rise * R.rise * (this.high - P.pos[1]) + 2 * R.rise * (this.climb - P.v[1]), -G * .8, 6), side(2)], off = qlog(qnorm(qmul(now.turns.pelvis, qinv(P.quat)))), going = scale(qlog(qnorm(qmul(then.turns.pelvis, qinv(now.turns.pelvis)))), 20);
+    const side = k => within(R.sway * R.sway * (over[k] - D.mid[k]) - 2 * R.sway * D.go[k], -4, 4), lift = max(0, D.go[1] - max(0, this.climb) - R.float), a = [side(0), max(-G * .8, within(R.rise * R.rise * (this.high - P.pos[1]) + 2 * R.rise * (this.climb - P.v[1]), -G * .8, 6) - lift * R.soak), side(2)], off = qlog(qnorm(qmul(now.turns.pelvis, qinv(P.quat)))), going = scale(qlog(qnorm(qmul(then.turns.pelvis, qinv(now.turns.pelvis)))), 20);
     const spin = add(scale(off, R.turn * R.turn), scale(sub(going, P.w), 2 * R.turn)), l = len(spin), force = scale(add(a, [0, G, 0]), m), turn = scale(spin, m * 350 * (l > R.spin ? R.spin / l : 1)); this.tilt = len(off) * 57.3;
     const spots = touch.flatMap(s => { const p = this.#sole(D.at, s).points, pick = new Set(); for (const [k, d] of [[0, 1], [0, -1], [2, 1], [2, -1]]) pick.add(p.reduce((x, y) => (y[k] * d > x[k] * d ? y : x))); return [...pick].map(v => ['ankle' + s, v]); }), got = pushes(spots.map(p => p[1]), D.mid, force, turn, R.grip, W, max(force[1], W * .2) * 1.1);
     if (spots.length) {
@@ -74,11 +118,12 @@ export class Stance {
       const cut = (v, most) => { const n = len(v); return n > most ? scale(v, most / n) : v; }, more = cut(sub(force, got.F), R.help * W), twist = cut(sub(turn, got.T), R.twist * W * 40); D.push('pelvis', add(sum, more), add(add(round, twist), cross(sub(D.mid, P.mid), more)));
     }
     // What every joint pulls towards. The legs that stand reach from where his hips should be to where the feet are.
-    const turns = { ...now.turns }, hips = add(P.pos, [a[0] * .25, within(this.high - P.pos[1], -3, 3), a[2] * .25]), strength = { all: 1 };
+    const turns = { ...now.turns }, hips = add(P.pos, [a[0] * .25, within(this.high - P.pos[1], -3, 3) - min(6, lift * R.dip), a[2] * .25]), strength = { all: 1 };
     for (const s of on) { const F = this.feet[s], q = now.turns.pelvis, knee = sub(M['knee' + s].pos, scale(add(M['hip' + s].pos, M['ankle' + s].pos), .5)), l = S.bend('hip' + s, q, add(hips, qrot(q, S.rest['hip' + s].pos)), F.pos, add(knee, qrot(q, [0, 0, 2]))); turns['hip' + s] = l['hip' + s]; turns['knee' + s] = l['knee' + s]; turns['ankle' + s] = qnorm(qmul(qinv(qmul(l.upper, l['knee' + s])), F.quat)); for (const k of ['hip', 'knee', 'ankle']) strength[k + s] = R.leg; }
     // A foot that was moved to another place stands again as soon as it gets there.
     for (const s of swing) { const F = this.feet[s]; if (this.lift !== null && !F.up && u > .7 && this.#sole(D.at, s).y < .3) { F.pos = [...D.at['ankle' + s].pos]; F.quat = this.B['ankle' + s].quat; F.swing = false; this.landed = s; } }
-    const k = ease(this.held / 2), pace = { all: R.pace + (R.firm - R.pace) * k }; for (const s of on) for (const j of ['hip', 'knee', 'ankle']) pace[j + s] = R.pace + (R.soft - R.pace) * k; const damping = { all: 1, waist: R.trunk }; for (const s of SIDES) for (const j of ['shoulder', 'elbow']) { pace[j + s] = pace.all * R.arm; strength[j + s] = R.might; damping[j + s] = R.damp; }
+    const k = ease(this.held / 2), pace = { all: R.pace + (R.firm - R.pace) * k }; for (const s of on) for (const j of ['hip', 'knee', 'ankle']) pace[j + s] = R.pace + (R.soft - R.pace) * k; const damping = { all: 1, waist: R.trunk }; pace.waist = pace.all * (R.chest + (1 - R.chest) * k); strength.waist = R.core; for (const s of SIDES) for (const j of ['shoulder', 'elbow']) { pace[j + s] = pace.all * R.arm; strength[j + s] = R.might; damping[j + s] = R.damp; }
+    for (const s of SIDES) if (this.feet[s].up && !on.includes(s)) for (const j of ['hip', 'knee', 'ankle']) { pace[j + s] = pace.all * R.kick; strength[j + s] = R.boot; }
     D.drive(turns, { strength, pace, damping });
   }
   // He can no longer be kept up.
