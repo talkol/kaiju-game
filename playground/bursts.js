@@ -7,19 +7,21 @@ import { abs, attribute, cameraPosition, cross, dot, float, hash, min, mix, mrt,
 const SLOTS = 8, G = 9.81;
 export const NEAR = 2;      // the layer of what only the picture of depth sees
 // cone: how wide they scatter, as a share of the way they go. speed: slowest and fastest, m/s. over: seconds the source goes on. life: seconds one of them can be seen. wide: metres. long: how much speed stretches it. share: how many, as a part of what the tier allows.
+// light: what it throws on its surroundings (flashes.js): its colour, how strong, how many metres it reaches, seconds in which it fades to a third, and how many metres before the source it hangs.
 // colour: light it gives off or throws back. glow: 1 shines on its own, 0 is lit by the sun. shard: a flat splinter that tumbles. lands: a liquid. It leaves in a few strands and stays on the ground as spots.
 export const KINDS = {
-  sparks: { name: 'Sparks',          cone: 1.3, speed: [16, 52], over: .10, life: 1.5, wide: .30, long: .050, share: 1,   colour: [11, 4.6, 1.1], glow: 1 },
+  sparks: { name: 'Sparks',          cone: 1.3, speed: [16, 52], over: .10, life: 1.5, wide: .30, long: .050, share: 1,   colour: [11, 4.6, 1.1], glow: 1, light: { colour: [1, .43, .11], power: 1500, reach: 75, lasts: .34, off: 5 } },
   steam:  { name: 'Steam burst',     cone: .34, speed: [10, 78], over: 1.3, life: 3.4, wide: 3.4, steam: true, share: .35, colour: [.62, .62, .64] },
   spray:  { name: 'Hydraulic spray', cone: .17, speed: [15, 29], over: 1.5, life: 6.5, wide: .34, long: .075, share: 1,   colour: [.21, .135, .042], glow: 0, lands: true },
-  fluid:  { name: 'Glowing fluid',   cone: .75, speed: [6, 23],  over: .60, life: 7,   wide: .42, long: .085, share: 1,   colour: [.10, 2.3, 1.9], glow: .75, lands: true },
+  fluid:  { name: 'Glowing fluid',   cone: .75, speed: [6, 23],  over: .60, life: 7,   wide: .42, long: .085, share: 1,   colour: [.10, 2.3, 1.9], glow: .75, lands: true, light: { colour: [.04, 1, .83], power: 420, reach: 45, lasts: 1.4, off: 4 } },
   glass:  { name: 'Glass',           cone: .95, speed: [3, 15],  over: .22, life: 5.5, wide: .95, long: 0,   share: 1,   colour: [.34, .42, .48], glow: 0, shard: true },
 };
 const list = (n, w = 0) => Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, w));
 
 export class Bursts {
-  // `many`: drops in one burst, from the tier.
-  constructor(many) {
+  // `many`: drops in one burst, from the tier. `flashes`: the light of sparks, which also falls on steam.
+  constructor(many, flashes) {
+    this.flashes = flashes;
     this.group = new THREE.Group(); this.now = 0; this.last = null; this.until = 0; this.next = 0; this.warm = 14; this.clock = uniform(0); this.sun = uniform(new THREE.Vector3(0, 1, 0)); this.light = uniform(new THREE.Color(1, 1, 1));
     this.at = list(SLOTS, -99); this.out = list(SLOTS); this.hue = list(SLOTS); this.how = list(SLOTS); this.body = list(SLOTS); this.parts = [this.#drops(many), this.#steam(Math.ceil(many * KINDS.steam.share))]; this.parts.push(this.#depth()); for (const m of this.parts) { m.frustumCulled = false; this.group.add(m); }
   }
@@ -66,8 +68,8 @@ export class Bursts {
   #steam(many) {
     const { g, O, A, C, B, W, luck, age, first, on, away } = this.#flight(many), m = Bursts.#material(), t = age.div(B.y).clamp(0, 1), slow = age.mul(-1.9).exp().oneMinus().div(1.9), p = A.xyz.add(first.mul(slow)).add(vec3(0, age.mul(age).mul(.35).add(age.mul(1.4)), 0)), size = B.x.mul(luck.mul(.6).add(.6)).mul(t.sqrt().mul(4.2).add(.35)), to = normalize(cameraPosition.sub(p)), right = normalize(cross(vec3(0, 1, 0), to)), over = cross(to, right);
     const spin = O.y.mul(6.28).add(age.mul(luck.sub(.5))), c = sin(spin.add(1.57)), s = sin(spin), X = positionGeometry.x.mul(c).sub(positionGeometry.y.mul(s)), Y = positionGeometry.x.mul(s).add(positionGeometry.y.mul(c)), at = p.add(right.mul(X.mul(size))).add(over.mul(Y.mul(size))); m.positionNode = select(on.and(B.w.greaterThan(1.5)), at, away);
-    const U = uv().sub(.5), high = varying(at.y), show = varying(smoothstep(0, .05, t).mul(t.oneMinus().pow(1.6)).mul(W.w.min(1).mul(.35).add(.65))), k = varying(vec3(O.w.mul(40), luck.mul(70), age.mul(.9))), hue = varying(C.rgb), q = vec2(X.div(1), Y.div(1)), way = varying(dot(to.negate(), this.sun).max(0).pow(6)), top = varying(Y);
+    const U = uv().sub(.5), high = varying(at.y), show = varying(smoothstep(0, .05, t).mul(t.oneMinus().pow(1.6)).mul(W.w.min(1).mul(.35).add(.65))), k = varying(vec3(O.w.mul(40), luck.mul(70), age.mul(.9))), hue = varying(C.rgb), q = vec2(X.div(1), Y.div(1)), way = varying(dot(to.negate(), this.sun).max(0).pow(6)), top = varying(Y), near = varying(this.flashes.on(at));
     const curl = sin(U.x.mul(8).add(k.x).add(sin(U.y.mul(7).add(k.y)).mul(1.4)).add(k.z)).mul(sin(U.y.mul(9).add(k.y).sub(k.z).add(sin(U.x.mul(6).add(k.x)).mul(1.3)))), body = smoothstep(1, .15, U.length().mul(2).add(curl.mul(.34))).mul(smoothstep(1, .7, U.length().mul(2))).mul(show).mul(smoothstep(0, 3, high)).mul(.20);
-    m.outputNode = vec4(hue.mul(this.light.mul(top.add(.5).mul(.55).add(.25).add(way.mul(1.4))).add(vec3(.16, .19, .24))).mul(curl.mul(.16).add(1)).mul(body), body); const M = new THREE.Mesh(g, m); M.renderOrder = 6.4; return M;
+    m.outputNode = vec4(hue.mul(this.light.mul(top.add(.5).mul(.55).add(.25).add(way.mul(1.4))).add(vec3(.16, .19, .24)).add(near.mul(.16))).mul(curl.mul(.16).add(1)).mul(body), body); const M = new THREE.Mesh(g, m); M.renderOrder = 6.4; return M;
   }
 }

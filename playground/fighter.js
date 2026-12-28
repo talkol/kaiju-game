@@ -1,6 +1,6 @@
 // Loads a fighter in one tier and poses it. No interface, so the game can use this file as it is.
 import * as THREE from 'three';
-import { dot, float, max, positionGeometry, smoothstep, texture, vec3 } from 'three/tsl';
+import { abs, dot, float, max, normalGeometry, positionGeometry, smoothstep, texture, uv, vec3 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './lib/meshopt/meshopt_decoder.js';      // unpacks the shape: tools/shrink.mjs packs it for the download
 
@@ -14,12 +14,31 @@ function partly(to, q, bend, twist) {
   return to.multiply(PART.slerpQuaternions(NONE, q, bend)).multiply(PART.slerpQuaternions(NONE, T, twist));
 }
 
-// What shines on its own: a visor, markings in the skin. His painted colours say where, since his model has no picture for it: `glow` in fighter.json names the colour, how strong it shines, and where it is found, as a ball round `at` with the radius `reach`.
-// It works on the colour without its brightness, so a marking in the shade counts as well.
-function shine(o, { colour, power, at, reach }) {
-  const c = texture(o.material.map).rgb, bright = max(c.r, max(c.g, c.b)), want = new THREE.Vector3(...colour).divideScalar(Math.max(...colour)), off = c.div(bright.max(.01)).sub(vec3(want)), like = smoothstep(.16, .05, dot(off, off)).mul(smoothstep(.06, .20, bright));
-  o.material.emissiveNode = c.mul(like).mul(at ? smoothstep(reach, reach * .8, positionGeometry.sub(vec3(...at)).length()) : float(1)).mul(power);
+// What shines on its own. His model has no picture for that, so `fighter.json` says where. All places are on his shape at rest, in metres, so they stay where they belong however he moves.
+//   glow     a visor, markings in the skin: what is painted in this `colour`, whatever its brightness, so a marking in the shade counts as well. `power`: how strong. `at` and `reach`: only inside this ball
+//   panels   small lights behind plates and in slots: a box round `at` that reaches `size` to each side, turned by `turn` degrees as seen from the front. `dark`: only what is painted dark in it, as the inside of a slot
+//   lamps    bulbs: what is painted bright within `reach` of `at`. They shine along `out` on his own armour, as strong as `throws`. `joint`: the bone that carries the lamp, for the soft light round it
+function shine(o, { glow, panels = [], lamps = [] }) {
+  const c = texture(o.material.map).rgb, bright = max(c.r, max(c.g, c.b)), P = positionGeometry, near = (at, reach) => smoothstep(reach * .8, reach, P.sub(vec3(...at)).length()).oneMinus(), parts = []; let paint = c;
+  if (glow) { const want = new THREE.Vector3(...glow.colour).divideScalar(Math.max(...glow.colour)), off = c.div(bright.max(.01)).sub(vec3(want)), like = smoothstep(.05, .16, dot(off, off)).oneMinus().mul(smoothstep(.06, .20, bright)); parts.push(c.mul(like).mul(glow.at ? near(glow.at, glow.reach) : float(1)).mul(glow.power)); }
+  for (const { at, size, turn = 0, colour, power, dark } of panels) {
+    const d = P.sub(vec3(...at)), a = turn * Math.PI / 180, x = d.x.mul(Math.cos(a)).add(d.y.mul(Math.sin(a))), y = d.y.mul(Math.cos(a)).sub(d.x.mul(Math.sin(a))), inside = (v, s) => smoothstep(s - .06, s + .06, abs(v)).oneMinus();
+    const round = float(1).sub(x.div(size[0]).pow(2).mul(.35)).sub(y.div(size[1]).pow(2).mul(.45)).max(0);      // brightest in the middle, as with a bulb behind it
+    parts.push(vec3(...colour).mul(power).mul(round).mul(inside(x, size[0])).mul(inside(y, size[1])).mul(inside(d.z, size[2])).mul(dark ? smoothstep(.16, .36, bright).oneMinus() : bright.mul(1.3).add(.45)));
+  }
+  for (const { at, out, reach, colour, power, throws } of lamps) {
+    const bulb = near(at, reach).mul(smoothstep(.42, .68, bright)); parts.push(vec3(...colour).mul(power).mul(bulb)); paint = paint.mul(bulb.mul(-.85).add(1));      // a bulb that is on looks the same in sun and shade
+    const to = vec3(...at).sub(P), d2 = dot(to, to), way = to.div(d2.sqrt().max(.01)); parts.push(c.mul(vec3(...colour)).mul(throws).mul(dot(normalGeometry, way).max(0)).mul(smoothstep(.05, .6, dot(way, vec3(...out).normalize()).negate())).mul(d2.div(LIT * LIT).oneMinus().max(0).pow(2)).div(d2.add(12)));
+  }
+  o.material.emissiveNode = parts.reduce((a, b) => a.add(b)); if (lamps.length) o.material.colorNode = paint;
 }
+const LIT = 14;      // metres that a lamp lights up on him
+
+// The soft light round a bulb, a small card that looks at the camera. It hangs on the bone that carries the lamp.
+const haloes = (o, lamps) => lamps.map(({ at, out, joint, colour, round }) => {
+  const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), c = uv().sub(.5).length().mul(2).oneMinus().max(0); m.colorNode = vec3(...colour).mul(c.pow(4).mul(.34).add(c.pow(2.2).mul(.16)));
+  const i = o.skeleton.bones.findIndex(b => b.name === joint), s = new THREE.Sprite(m); s.position.set(...at).addScaledVector(new THREE.Vector3(...out).normalize(), .5).applyMatrix4(o.bindMatrix).applyMatrix4(o.skeleton.boneInverses[i]); s.scale.setScalar(round); s.raycast = () => {}; s.frustumCulled = false; s.renderOrder = 6; o.skeleton.bones[i].add(s); return s;
+});
 
 const pictures = o => new Set(Object.values(o.material).filter(v => v?.isTexture));
 
@@ -45,11 +64,11 @@ export async function load(id, tier) {
   // In flesh it takes one share of the bend and another of the twist about the bone, so that an arm does not wring where it bends.
   group.traverse(o => { const j = joints[o.userData.follows]; if (!j) return; const rest = o.quaternion.clone(), on = o.updateMatrixWorld; const { share, twist } = o.userData, back = rest.clone().invert();
     o.updateMatrixWorld = function (force) { if (twist === undefined) this.quaternion.slerpQuaternions(rest, j.quaternion, share); else partly(this.quaternion.copy(rest), Q.multiplyQuaternions(back, j.quaternion), share, twist); on.call(this, force); }; });
-  if (info.glow) for (const o of meshes) if (o.material.map) shine(o, info.glow);
+  let round = []; if (info.glow || info.panels || info.lamps) for (const o of meshes) if (o.material.map) { shine(o, info); if (info.lamps) round = haloes(o, info.lamps); }
   let lines = null; const paint = meshes.map(o => o.material).find(m => m.map), textures = paint && [paint.map, paint.normalMap].map(t => t?.image.width ?? 0);      // pixels each way: colour, relief
-  return { id, tier, info, group, joints, triangles, textures, draws: meshes.length, bytes: bytes.byteLength,
+  return { id, tier, info, group, joints, triangles, textures, draws: meshes.length + round.length, bytes: bytes.byteLength,
     // Gives back the memory on the graphics chip. A fighter with large textures has to do this before the next one is loaded many times over.
-    dispose() { for (const o of [...meshes, ...shapes, ...lines || []]) { for (const t of pictures(o)) t.dispose(); o.material.dispose(); o.geometry.dispose(); o.skeleton?.dispose(); } },
+    dispose() { for (const s of round) s.material.dispose(); for (const o of [...meshes, ...shapes, ...lines || []]) { for (const t of pictures(o)) t.dispose(); o.material.dispose(); o.geometry.dispose(); o.skeleton?.dispose(); } },
     pose(name) { for (const [j, p] of Object.entries(info.poses[name])) { joints[j].position.fromArray(p.pos); joints[j].quaternion.fromArray(p.quat); } },
     wires(on) { if (on && !lines) { const m = new THREE.LineBasicMaterial({ color: 0x5fe3f2, transparent: true, opacity: .5 }); lines = meshes.map(o => { const l = new THREE.LineSegments(edges(o.geometry), m); if (o.isSkinnedMesh) Object.assign(l, { isSkinnedMesh: true, skeleton: o.skeleton, bindMode: o.bindMode, bindMatrix: o.bindMatrix, bindMatrixInverse: o.bindMatrixInverse }); l.raycast = () => {}; l.frustumCulled = false; o.add(l); return l; }); } lines?.forEach(l => { l.visible = on; }); } };
 }

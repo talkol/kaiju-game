@@ -8,8 +8,8 @@ const OFTEN = .1, LEAST = 5;              // a tenth of the time below the targe
 const DAY = 864e5, MONTH = 30 * DAY, LAST = ORDER.length - 1;
 
 // ---- Speed. What a fight of two in the city costs on an M4 Mac mini, in ms: a part that is always the same, mostly triangles, and a part for each million pixels, which grows with the post-processing level. CHIP is what bench.js finds on that Mac. Both come from tools/calibrate.mjs.
-const CHIP = { flops: 1.88e12, texels: 1.65e9, triangles: 9e8 };
-const COST = { ultra: [7.89, 4.47], high: [4, 2.5], medium: [2.4, 2.02], low: [.73, .63] }, LOOK = { low: .92, medium: 1, high: 1.23 };
+const CHIP = { flops: 1.86e12, texels: 1.6e9, triangles: 8.87e8 };
+const COST = { ultra: [8.38, 4.66], high: [4.31, 2.49], medium: [2.55, 2.04], low: [.73, .7] }, LOOK = { low: .92, medium: 1, high: 1.23 };
 const cost = (t, screen, look = 'medium') => { const [w, h] = picture(TIERS[t], ...screen); return [COST[t][0], COST[t][1] * (LOOK[look] ?? 1) * w * h / 1e6]; }, sum = ([a, b]) => a + b;
 // The frames a second to expect in every tier. `chip`: the result of bench.js. `screen`: width, height and pixels per point. `look`: the post-processing level. The weaker of sums and texture reads decides on the pixels.
 export const expect = (chip, screen, look) => Object.fromEntries(ORDER.map(t => { const [fixed, pixels] = cost(t, screen, look); return [t, 1000 / (fixed * CHIP.triangles / chip.triangles + pixels * Math.max(CHIP.flops / chip.flops, CHIP.texels / chip.texels))]; }));

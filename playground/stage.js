@@ -6,7 +6,8 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { Film, velocity } from './film.js';
-import { Bursts, NEAR } from './bursts.js';
+import { Bursts, KINDS, NEAR } from './bursts.js';
+import { Flashes } from './flashes.js';
 import { TIERS, picture } from './tiers.js';
 import { meter } from './meter.js';
 import { Arena, DAWN, LIGHT, MIDDLE as LEVEL, REACH as WIDE, hazed } from './arena.js';
@@ -75,7 +76,7 @@ export class Stage {
     await R.init(); this.backend = R.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2'; this.timer = new THREE.GPUTimer(R);
     R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; this.pipeline = new THREE.RenderPipeline(R); this.film = new Film(R);
     this.sun = new THREE.DirectionalLight(0xffffff, 1); this.sun.castShadow = true; this.sun.target.position.copy(MIDDLE); this.sun.position.copy(SUN).multiplyScalar(260).add(MIDDLE);
-    Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 20, far: 900 }); this.sun.shadow.normalBias = .12; this.sun.shadow.bias = -.0002; this.scene.add(this.sun, this.sun.target);
+    Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 20, far: 900 }); this.sun.shadow.normalBias = .12; this.sun.shadow.bias = -.0002; this.scene.add(this.sun, this.sun.target); this.flashes = new Flashes(); this.scene.add(this.flashes);
     this.town = this.#town(); this.scene.add(this.town); return this;
   }
 
@@ -114,8 +115,9 @@ export class Stage {
   // A machine lets off steam now and then, wherever it stands (`vents` in fighter.json).
   #breathe() { const now = this.bursts.now; for (const f of this.#all) { const V = f.info.vents; if (!V || !f.group.visible) continue; f.breath ??= now + 2.5; if (now < f.breath) continue; f.breath = now + 4 + 3 * Math.random(); for (const v of V) { const j = f.joints[v.joint], at = new THREE.Vector3(...v.at).applyMatrix4(j.matrixWorld), out = new THREE.Vector3(...v.out).transformDirection(j.matrixWorld); this.burst('steam', { at: at.toArray(), out: out.toArray(), power: .25 }); } } }
   get #all() { return (this.all || [this.fighter]).filter(Boolean); }
-  // Something flies off: sparks, steam, spray, fluid or glass (bursts.js). `at` and `out` are [x, y, z].
-  burst(kind, how) { this.bursts?.burst(kind, how); }
+  // Something flies off: sparks, steam, spray, fluid or glass (bursts.js). `at` and `out` are [x, y, z]. Sparks and glowing fluid also throw light on what is near.
+  burst(kind, how) { this.bursts?.burst(kind, how); this.#flash(kind, how); }
+  #flash(kind, { at, out = [0, 1, 0], power = 1, colour }) { const { light } = KINDS[kind]; if (light) this.flashes.add({ at, out, power, light, colour }); }
   // Where the fighters are, all that are in the picture: the middle of each.
   #where() { return this.#all.filter(f => f.group.visible).map(f => { const m = (f.joints.pelvis ?? f.group).matrixWorld.elements; return [m[12], m[13], m[14]]; }); }
 
@@ -141,7 +143,7 @@ export class Stage {
   set({ tier = this.tierId, backdrop = this.backdrop, camera = this.camera, look = this.look, eye = this.eye }) {
     const newLight = backdrop !== this.backdrop, newArena = BACKDROPS[backdrop].arena && (newLight || tier !== this.tierId || camera !== this.camera); const newBits = !this.bursts || tier !== this.tierId; Object.assign(this, { tierId: tier, tier: TIERS[tier], backdrop, camera, look, eye }); const T = this.tier, B = BACKDROPS[backdrop], S = this.scene, R = this.renderer;
     if (newLight) {
-      if (B.arena) { this.arena = new Arena(); this.arena.broke = (at, out, power) => this.burst('glass', { at, out, power }); S.add(this.arena.group); } else { this.arena?.dispose(); this.arena = null; }
+      if (B.arena) { this.arena = new Arena(this.flashes); this.arena.sparked = (at, out, power) => this.#flash('sparks', { at, out, power }); this.arena.broke = (at, out, power) => this.burst('glass', { at, out, power }); S.add(this.arena.group); } else { this.arena?.dispose(); this.arena = null; }
       const sky = new THREE.Scene(); sky.backgroundNode = B.sky(positionWorldDirection); const make = new THREE.PMREMGenerator(R); this.light?.dispose(); this.light = make.fromScene(sky, 0, .1, 100); make.dispose();
       S.environment = this.light.texture; S.environmentIntensity = B.fill; S.backgroundNode = B.sky(positionWorldDirection); this.sun.color.set(B.sun); this.sun.intensity = B.power; R.toneMappingExposure = B.exposure; this.town.visible = B.city;
       if (B.haze) { const away = positionWorld.sub(cameraPosition), low = exp(positionWorld.y.max(0).mul(-.007)), amount = exp(away.length().mul(B.haze).mul(low).pow(1.35).negate()).oneMinus(); S.fogNode = fog(B.sky(vec3(away.x, away.y.max(0).mul(.25), away.z).normalize()), amount); } else if (B.arena) { const h = hazed(); S.fogNode = fog(h.rgb, h.a); } else S.fogNode = null;
@@ -150,7 +152,7 @@ export class Stage {
     if (newArena) this.arena.set(tier, T, camera);
     const h = this.sun.shadow; if (h.mapSize.x !== T.shadow.size) { h.mapSize.set(T.shadow.size, T.shadow.size); h.map?.dispose(); h.map = null; } this.edge = T.shadow.edge === 'contact' && this.backend !== 'WebGPU' ? 'soft' : T.shadow.edge;      // WebGL 2 cannot read distances from a shadow map
     h.filterNode = shadowEdge({ ...T.shadow, edge: this.edge }, h.camera.far - h.camera.near, this.reach); h.normalBias = B.arena ? .1 + 340 / T.shadow.size : .12;
-    if (newBits) { this.bursts?.dispose(); this.bursts = new Bursts(T.bits); S.add(this.bursts.group); } this.bursts.sun.value.copy(this.sun.position).sub(this.sun.target.position).normalize(); this.bursts.light.value.copy(this.sun.color).multiplyScalar(B.power / 4); this.bursts.warm = 14;
+    if (newBits) { this.bursts?.dispose(); this.bursts = new Bursts(T.bits, this.flashes); S.add(this.bursts.group); } this.bursts.sun.value.copy(this.sun.position).sub(this.sun.target.position).normalize(); this.bursts.light.value.copy(this.sun.color).multiplyScalar(B.power / 4); this.bursts.warm = 14; this.flashes.limit = T.lights;
     this.#ground(); this.#effects(); this.resize(); this.gpu = this.wait = null; this.frames = 0;
   }
 
@@ -170,7 +172,7 @@ export class Stage {
   // A staged picture, as in cinematic mode, and back. No shader changes, so it can happen at any moment.
   staged(on) { this.eye = on ? 'cinema' : 'game'; if (this.film) this.film.eye = this.eye; }
 
-  show(fighter) { if (this.fighter) this.scene.remove(this.fighter.group); this.fighter = fighter; this.bursts?.clear(); if (fighter) { this.scene.add(fighter.group); this.wires(this.wire); } }
+  show(fighter) { if (this.fighter) this.scene.remove(this.fighter.group); this.fighter = fighter; this.bursts?.clear(); this.flashes?.clear(); if (fighter) { this.scene.add(fighter.group); this.wires(this.wire); } }
   wires(on) { this.wire = on; this.fighter?.wires(on); }
 
   // This screen: width and height in points, and pixels per point.
@@ -181,7 +183,7 @@ export class Stage {
   async finish() { this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }
 
   draw() {
-    this.arena?.tick(); this.bursts.tick(); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
+    this.arena?.tick(); this.bursts.tick(); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt); this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
     const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
     this.pipeline.render(); this.film.after(); meter.drew(this); hear(this);
