@@ -7,17 +7,17 @@ const HOLDS = TARGET - 1;                 // a screen that shows exactly 30 meas
 const OFTEN = .1, LEAST = 5;              // a tenth of the time below the target is often; fewer seconds than this say nothing
 const DAY = 864e5, MONTH = 30 * DAY, LAST = ORDER.length - 1;
 
-// ---- Speed. What a fight of two in the city costs on an M4 Mac mini, in ms: a part that is always the same, mostly triangles, and a part for each million pixels. CHIP is what bench.js finds on that Mac. Both come from tools/calibrate.mjs.
+// ---- Speed. What a fight of two in the city costs on an M4 Mac mini, in ms: a part that is always the same, mostly triangles, and a part for each million pixels, which grows with the post-processing level. CHIP is what bench.js finds on that Mac. Both come from tools/calibrate.mjs.
 const CHIP = { flops: 1.88e12, texels: 1.65e9, triangles: 9e8 };
-const COST = { ultra: [5.79, 2.86], high: [3.01, 1.59], medium: [2.03, 1.37], low: [.81, .90] };
-const cost = (t, screen) => { const [w, h] = picture(TIERS[t], ...screen); return [COST[t][0], COST[t][1] * w * h / 1e6]; }, sum = ([a, b]) => a + b;
-// The frames a second to expect in every tier. `chip`: the result of bench.js. `screen`: width, height and pixels per point. The weaker of sums and texture reads decides on the pixels.
-export const expect = (chip, screen) => Object.fromEntries(ORDER.map(t => { const [fixed, pixels] = cost(t, screen); return [t, 1000 / (fixed * CHIP.triangles / chip.triangles + pixels * Math.max(CHIP.flops / chip.flops, CHIP.texels / chip.texels))]; }));
+const COST = { ultra: [7.89, 4.47], high: [4, 2.5], medium: [2.4, 2.02], low: [.73, .63] }, LOOK = { low: .92, medium: 1, high: 1.23 };
+const cost = (t, screen, look = 'medium') => { const [w, h] = picture(TIERS[t], ...screen); return [COST[t][0], COST[t][1] * (LOOK[look] ?? 1) * w * h / 1e6]; }, sum = ([a, b]) => a + b;
+// The frames a second to expect in every tier. `chip`: the result of bench.js. `screen`: width, height and pixels per point. `look`: the post-processing level. The weaker of sums and texture reads decides on the pixels.
+export const expect = (chip, screen, look) => Object.fromEntries(ORDER.map(t => { const [fixed, pixels] = cost(t, screen, look); return [t, 1000 / (fixed * CHIP.triangles / chip.triangles + pixels * Math.max(CHIP.flops / chip.flops, CHIP.texels / chip.texels))]; }));
 
-// ---- Memory. No browser tells how much there is, and a phone closes a page that takes too much. MB for a fight of two, measured in Safari's engine at the size of a phone, at the worst moment while loading.
-export const NEEDS = { ultra: 2310, high: 1610, medium: 1130, low: 690 };
-// `device`: { handheld, memory }, a phone or tablet, and the GB of memory where the browser tells. iPhones with 12 GB close a page at 2048 MB. A page should not take more than a third of everything either.
-const space = ({ handheld, memory } = {}) => Math.min(handheld ? 2048 : Infinity, memory ? memory * 1024 / 3 : Infinity);
+// ---- Memory. No browser tells how much there is, and a phone closes a page that takes too much. MB for a fight of two in the ruined city, measured in Safari's engine at the size of a phone, at the worst moment while loading.
+export const NEEDS = { ultra: 2850, high: 1880, medium: 1280, low: 830 };
+// `device`: { handheld, memory }, a phone or tablet, and the GB of memory where the browser tells. iPhones with 12 GB close a page at 2048 MB. A page should not take more than a third of everything either. Most browsers never report more than 8 GB, so 8 means 8 or more and sets no limit.
+const space = ({ handheld, memory } = {}) => Math.min(handheld ? 2048 : Infinity, memory < 8 ? memory * 1024 / 3 : Infinity);
 // The best tier that is safe on this device. `memory.burst`: tiers in which the browser closed the page, { ultra: when }. They and all above them are left out for a month.
 export function top(device, memory = {}, now = Date.now()) {
   const fits = ORDER.findIndex(t => NEEDS[t] <= space(device)), below = ORDER.findLastIndex(t => now - (memory.burst?.[t] ?? 0) < MONTH) + 1;
@@ -33,14 +33,14 @@ export const best = (fps, highest = ORDER[0]) => ORDER.find((t, i) => i >= ORDER
 //   burst  tiers that took too much memory, as above
 // Returns the next tier `to`, the reason `why`, and where it matters `next`, the tier above, with the frames a second `hope` it can be expected to reach.
 export function judge(run, memory = {}, device = {}, now = Date.now()) {
-  const i = ORDER.indexOf(run.tier), is = (why, to = run.tier, more = {}) => ({ from: run.tier, to, why, ...more }), heavier = k => sum(cost(ORDER[k], run.screen)) / sum(cost(run.tier, run.screen));
+  const i = ORDER.indexOf(run.tier), is = (why, to = run.tier, more = {}) => ({ from: run.tier, to, why, ...more }), heavier = k => sum(cost(ORDER[k], run.screen, run.look)) / sum(cost(run.tier, run.screen, run.look));
   if (run.seconds < LEAST) return is('short');
   if (run.fps < HOLDS || run.dips > OFTEN) {
     if (i === LAST) return is('lowest'); let k = i + 1; while (k < LAST && run.fps / heavier(k) < TARGET) k++; return is(run.fps < HOLDS ? 'slow' : 'dips', ORDER[k]);
   }
   if (i === 0) return is('highest'); if (run.fps < ROOM) return is('fits', run.tier, { next: ORDER[i - 1] }); if (run.slow < HOLDS) return is('uneven', run.tier, { next: ORDER[i - 1] });
   // Upwards. The screen shows no more than 60 or 120 frames a second, so how much room there is comes from how long the graphics chip worked on a picture, and from the benchmark. The lower of the two counts. Without either, a tier that keeps up with the screen may go up one step.
-  const highest = ORDER.indexOf(top(device, memory, now)), known = memory.chip && expect(memory.chip, run.screen), power = run.cost ? Math.max(run.fps, 1000 / run.cost) : null; let to = i, stop = null;
+  const highest = ORDER.indexOf(top(device, memory, now)), known = memory.chip && expect(memory.chip, run.screen, run.look), power = run.cost ? Math.max(run.fps, 1000 / run.cost) : null; let to = i, stop = null;
   for (let k = i - 1; k >= 0 && !stop; k--) {
     const next = ORDER[k], hope = Math.min(power ? power / heavier(k) : Infinity, known ? known[next] : Infinity, power || known ? Infinity : run.fps / heavier(k)), blind = !power && !known && k === i - 1 && run.fps >= 55;
     if (k < highest) stop = is('memory', run.tier, { next }); else if (now - (memory.slow?.[next] ?? 0) < DAY) stop = is('tried', run.tier, { next }); else if (hope < ROOM && !blind) stop = is('near', run.tier, { next, hope }); else to = k;

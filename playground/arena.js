@@ -1,7 +1,7 @@
 // The picture of the arena (its plan is in arena-plan.js): a torn city block on a pillar of rock at dawn, with mist in the chasm and the rest
 // of the city in the haze. Everything is made here in code when the arena is first shown. stage.js builds it, moves its light and draws it.
 import * as THREE from 'three';
-import { Fn, Loop, abs, attribute, bumpMap, cameraPosition, clamp, cross, dot, exp, float, floor, fract, fwidth, hash, instanceIndex, max, min, mix, normalWorld, normalize, output, positionGeometry, positionWorld, reflector, select, sin, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, Loop, abs, attribute, bumpMap, cameraPosition, clamp, cross, dot, exp, float, floor, fract, fwidth, hash, instanceIndex, max, min, mix, normalWorld, normalize, output, positionGeometry, positionWorld, reflector, select, sin, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { BEACONS, BUILDINGS, EDGE, FALLS, HEAPS, SOLIDS, STREETS, inside } from './arena-plan.js';
 
 export const FAR = 13000;                                       // a camera in the arena has to see this far; a near plane of 2 m is fine
@@ -50,7 +50,7 @@ const hazed = Fn(() => {
   const veil = mix(vec3(.120, .165, .235), vec3(.80, .38, .16), s.pow(110)).add(vec3(.10, .045, .015).mul(s.pow(10)));
   return vec4(mix(veil.mul(smoothstep(-90, 0, y).mul(.72).add(.28)), below(d), b.mul(a.oneMinus())), a.oneMinus().mul(b.oneMinus()).oneMinus());
 });
-export const DAWN = { sky: seen, sun: 0xffb36b, power: 5.2, fill: 2.3, haze: 0, exposure: 1.1, city: false, arena: true };
+export const DAWN = { sky: seen, sun: 0xffb36b, power: 5.2, fill: 2.3, haze: 0, exposure: 1.1, city: false, arena: true, shafts: .0016, key: -3.6 };
 
 // ---- Shapes: collects triangles for one mesh. A colour is 0xRRGGBB. A frame is [origin, three axes], twelve numbers.
 const CONCRETE = 0, GLASS = 1, PAINT = 2, GLOW = 3, RAW = 4, SHINY = 5;
@@ -263,14 +263,15 @@ function falls() {
 }
 
 const card = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; };
-const soft = (o = {}) => Object.assign(new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), o);
+// `forceSinglePass`: three.js draws a see-through surface with two sides twice, with a program for each side. These are flat cards, so once is enough.
+const soft = (o = {}) => Object.assign(new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false }), o);
 const facing = (at, wide, tall) => { const away = cameraPosition.sub(at), f = normalize(away), right = normalize(cross(vec3(0, 1, 0), f)), up = cross(f, right); return at.add(right.mul(positionGeometry.x.mul(wide))).add(up.mul(positionGeometry.y.mul(tall))); };      // a card that looks at the camera
 const upright = (at, wide, tall, lean) => { const away = cameraPosition.sub(at), right = normalize(cross(vec3(0, 1, 0), vec3(away.x, 0, away.z))); return at.add(right.mul(positionGeometry.x.mul(wide))).add(vec3(0, positionGeometry.y.add(.5).mul(tall), 0)).add(lean.mul(positionGeometry.y.add(.5).pow(1.5))); };
 
 const BLOWS = 8, SLIDES = 24;      // how many blows against houses, and how many small clouds of a trail along one, can be seen at the same time
 export class Arena {
   constructor() { this.group = new THREE.Group(); const sky = new THREE.DirectionalLight(0xa9bbe0, 1.5); sky.position.set(-.45, .8, -.75); this.group.add(sky, sky.target);      // the bright sky opposite the sun, so that he is not black from behind
-    this.things = []; this.hits = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -99)); this.next = 0; this.now = 0; this.last = null;
+    this.things = []; this.hits = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -99)); this.next = 0; this.now = 0; this.last = null; this.calm = 0; this.rough = uniform(0);
     this.spots = Array.from({ length: BLOWS + SLIDES }, () => new THREE.Vector4(0, 0, 0, -99)); this.sides = Array.from({ length: BLOWS + SLIDES }, () => new THREE.Vector4(0, 0, 1, 0)); this.blow = this.slide = 0; }
 
   add(geometry, material, { cast = false, receive = false, far = false, order = 0 } = {}) { const m = new THREE.Mesh(geometry, material); m.castShadow = cast; m.receiveShadow = receive; m.frustumCulled = false; m.renderOrder = order; if (far) m.layers.set(1); this.group.add(m); this.things.push(m); return m; }      // layer 1: not in the mirror and not in the shadows
@@ -311,13 +312,13 @@ export class Arena {
     const asphalt = mix(vec3(.028, .033, .041), vec3(.012, .015, .020), stain).mul(grit.mul(.8).add(.6)).mul(select(is(3), float(.8), float(1))).mul(plate.mul(-.55).add(1)).mul(crack.mul(-.7).add(1));
     const dry = select(is(1), mix(asphalt, base.mul(1.15), worn.mul(.6).add(.36)), select(is(2), base.mul(.42).mul(stain.mul(.7).add(.6)).mul(walk.mul(-.4).add(1)), asphalt)); m.colorNode = dry.mul(mix(float(1), float(.55), puddle));
     const dull = mix(float(.46), float(.60), grit).add(select(is(2), float(.2), float(0))); m.roughnessNode = mix(dull, float(T.reflection ? .16 : .08), puddle);
-    if (!T.reflection) { m.envMapIntensity = 1; return m; }
+    // Ripples that run across the wet street and the puddles from where something heavy came down: which way the water leans, and how much light that throws to the eye.
+    const hits = this.waves = uniformArray(this.hits, 'vec4'), wet = puddle.mul(.72).add(.28).mul(select(is(2), float(.3), float(1))), ring = Fn(() => { const s = vec2(0).toVar(); If(this.rough.greaterThan(0), () => { Loop(8, ({ i }) => { const h = hits.element(i), d = P.sub(h.xy), l = d.length().max(.1), age = clock.sub(h.w), front = age.mul(30).add(3), back = l.sub(front), w = exp(select(back.greaterThan(0), back.div(2.2), back.div(11)).pow(2).negate()).mul(exp(age.mul(-1.05))).mul(h.z.min(3).mul(.42)); s.addAssign(d.div(l).mul(sin(back.mul(1.25))).mul(w)); }); }); return s; })().toVar(), gleam = dot(ring, vec2(FLAT.x, FLAT.y)).mul(wet), sheen = vec3(.50, .33, .21).mul(gleam.max(0)).add(vec3(.05, .075, .11).mul(ring.length().mul(wet)));
+    if (!T.reflection) { m.envMapIntensity = 1; m.emissiveNode = sheen.mul(.8); return m; }
     const M = this.mirror = reflector({ resolutionScale: T.reflection.scale, generateMipmaps: true, samples: T.reflection.scale === 1 ? 4 : 0 }); M.target.rotateX(-Math.PI / 2); this.group.add(M.target); M.reflector.getVirtualCamera(camera).layers.set(0);
-    // Rings on the water where something heavy came down.
-    const hits = this.waves = uniformArray(this.hits, 'vec4'), ring = Fn(() => { const s = vec2(0).toVar(); Loop(8, ({ i }) => { const h = hits.element(i), d = P.sub(h.xy), l = d.length().max(.1), age = clock.sub(h.w), front = age.mul(26).add(3), w = exp(l.sub(front).div(5).pow(2).negate()).mul(exp(age.mul(-1.5))).mul(h.z.min(2)); s.addAssign(d.div(l).mul(sin(l.sub(front).mul(1.5))).mul(w)); }); return s; })();
-    const rough = texture(N, P.div(4.7)).rg.sub(.5).mul(mix(float(.016), float(.0016), puddle)).add(ring.mul(.02)), at = M.uvNode.add(rough), up = cameraPosition.sub(positionWorld).normalize().y.max(.02), shine = float(.035).add(float(.965).mul(up.oneMinus().pow(5)));
+    const rough = texture(N, P.div(4.7)).rg.sub(.5).mul(mix(float(.016), float(.0016), puddle)).add(ring.mul(wet).mul(.045)), at = M.uvNode.add(rough), up = cameraPosition.sub(positionWorld).normalize().y.max(.02), shine = float(.035).add(float(.965).mul(up.oneMinus().pow(5)));
     const smear = (q, l) => M.sample(at.add(vec2(0, q))).level(l).rgb, wide = T.reflection.scale === 1 ? 1 : 0, streak = smear(0, 3 + wide).mul(.4).add(smear(.018, 3.6 + wide).mul(.25)).add(smear(-.02, 3.6 + wide).mul(.2)).add(smear(.045, 4 + wide).mul(.15)), glass = smear(0, .3);
-    m.envMapIntensity = .3; m.outputNode = vec4(mix(output.rgb, mix(streak, glass, puddle), clamp(shine.mul(mix(float(1.5), float(1.7), puddle)).mul(select(is(2), float(.35), select(is(1), float(.6), float(1)))), 0, .8)), 1);
+    m.envMapIntensity = .3; m.outputNode = vec4(mix(output.rgb, mix(streak, glass, puddle).mul(gleam.mul(.9).add(1).max(.35)), clamp(shine.mul(mix(float(1.5), float(1.7), puddle)).mul(select(is(2), float(.35), select(is(1), float(.6), float(1)))), 0, .8)).add(sheen.mul(.8)), 1);
     return m;
   }
 
@@ -341,7 +342,7 @@ export class Arena {
     wall.colorNode = mix(mix(vec3(.13, .13, .13), vec3(.32, .30, .275), hash(instanceIndex)), vec3(.03, .036, .045), pane); wall.emissiveNode = vec3(1, .5, .2).mul(pane).mul(smoothstep(.985, .992, hash(cell.x.add(cell.y.mul(57)).add(float(instanceIndex).mul(311)).abs()))).mul(.8);
     const M = new THREE.InstancedMesh(g, wall, D.city), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), s = new THREE.Vector3(); let i = 0;
     const lots = new Set(), tilt = .22, c = Math.cos(tilt), k = Math.sin(tilt); q.setFromAxisAngle(up, tilt);      // lots on one tilted grid, so that streets show between them
-    for (let tries = 0; i < D.city && tries < 60000; tries++) { const a = r() * Math.PI * 2, d = farRim(a) + 30 + 4300 * r() ** 1.9, u = Math.round(Math.sin(a) * d / 27), v = Math.round(Math.cos(a) * d / 31), lot = u * 4096 + v, x = u * 27 * c + v * 31 * k, z = v * 31 * c - u * 27 * k; if (lots.has(lot) || wet(x, z) || Math.hypot(x, z) < farRim(Math.atan2(x, z)) + 24) continue; lots.add(lot);
+    for (let tries = 0; i < D.city && tries < 60000; tries++) { const a = r() * Math.PI * 2, d = farRim(a) + 30 + D.far * r() ** 1.9, u = Math.round(Math.sin(a) * d / 27), v = Math.round(Math.cos(a) * d / 31), lot = u * 4096 + v, x = u * 27 * c + v * 31 * k, z = v * 31 * c - u * 27 * k; if (lots.has(lot) || wet(x, z) || Math.hypot(x, z) < farRim(Math.atan2(x, z)) + 24) continue; lots.add(lot);
       const core = Math.max(0, 1 - Math.hypot(x + 2100, z - 2500) / 800) + Math.max(0, 1 - Math.hypot(x - 1150, z - 2300) / 520) + .6 * Math.max(0, 1 - Math.hypot(x, z + 2400) / 900), tall = r() < .02 + core * .4; at.set(x, -5, z); s.set(9 + r() * 14, tall ? 26 + r() * r() * 95 : 5 + r() * r() * 17, 10 + r() * 17); M.setMatrixAt(i++, m.compose(at, q, s)); }
     M.count = i;
     M.frustumCulled = false; M.layers.set(1); this.group.add(M); this.things.push(M);
@@ -390,7 +391,7 @@ export class Arena {
     const m = soft(), U = uv(), c = U.sub(.5).length().mul(2), n1 = texture(N, U.mul(.3).add(O.zw).add(vec2(0, t.mul(-.05)))).r, show = varying(select(t.lessThan(1), t.oneMinus().pow(1.4).mul(smoothstep(0, .06, t)), float(0))); m.positionNode = select(t.lessThan(1), facing(at, size.mul(2.4), size.mul(.85)), vec3(0, -500, 0)); m.colorNode = vec3(.105, .105, .115).add(vec3(.15, .085, .045).mul(U.y)).mul(n1.add(.5)); m.opacityNode = smoothstep(1, .05, c.add(n1.sub(.5).mul(1.6))).mul(smoothstep(1, .6, c)).mul(show).mul(.40); this.add(g, m, { far: true, order: 6 });
   }
 
-  thump(x, z, power) { const h = this.hits[this.next]; this.next = (this.next + 1) % 8; h.set(x, z, power, this.now); }
+  thump(x, z, power) { const h = this.hits[this.next]; this.next = (this.next + 1) % 8; h.set(x, z, power, this.now); this.calm = this.now + 4.5; }
   // What comes off a house where he touches it: dust that rolls out from the wall and sinks, crumbs that fall as fast as things really fall, and sparks from steel.
   // Every place has its own slot, as with the rings: `spots` says where and when, `sides` which way the wall looks and how hard it was, below 0 with sparks.
   #knocks(D, N) {
@@ -414,10 +415,11 @@ export class Arena {
   }
 
   // He touched a house at `at`, whose wall or roof looks `out`. `power`: .1 for a touch, 3 for a crash. `slide`: one small cloud of a trail.
-  knock({ at, out, power, slide = false, sparks = false }) { const i = slide ? BLOWS + this.slide : this.blow; if (slide) this.slide = (this.slide + 1) % SLIDES; else this.blow = (this.blow + 1) % BLOWS; this.spots[i].set(...at, this.now); this.sides[i].set(...out, sparks ? -power : power); }
+  knock({ at, out, power, slide = false, sparks = false }) { if (!slide && power > .45 && out[1] === 0) this.broke?.(at, out, power);      // the front of a house is half glass
+    const i = slide ? BLOWS + this.slide : this.blow; if (slide) this.slide = (this.slide + 1) % SLIDES; else this.blow = (this.blow + 1) % BLOWS; this.spots[i].set(...at, this.now); this.sides[i].set(...out, sparks ? -power : power); }
 
   // Moves the time on. Steps are kept short, so that a pause does not make everything jump.
-  tick() { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last); this.last = t; clock.value = this.now; if (this.fire && this.hearth) this.fire.value.set(...this.hearth, .8 + .22 * Math.sin(this.now * 7.3) * Math.sin(this.now * 12.1)); }
+  tick() { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last); this.last = t; clock.value = this.now; this.rough.value = this.now < this.calm ? 1 : 0; if (this.fire && this.hearth) this.fire.value.set(...this.hearth, .8 + .22 * Math.sin(this.now * 7.3) * Math.sin(this.now * 12.1)); }
 }
 const step2 = v => smoothstep(.22, .28, v).mul(smoothstep(.80, .74, v));
 export { hazed };

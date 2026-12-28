@@ -1,5 +1,6 @@
 // Loads a fighter in one tier and poses it. No interface, so the game can use this file as it is.
 import * as THREE from 'three';
+import { dot, float, max, positionGeometry, smoothstep, texture, vec3 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from './lib/meshopt/meshopt_decoder.js';      // unpacks the shape: tools/shrink.mjs packs it for the download
 
@@ -11,6 +12,13 @@ const NONE = new THREE.Quaternion(), Q = NONE.clone(), T = NONE.clone(), PART = 
 function partly(to, q, bend, twist) {
   if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w); const l = Math.hypot(q.y, q.w) || 1; T.set(0, q.y / l, 0, q.w / l); q.multiply(PART.copy(T).invert());
   return to.multiply(PART.slerpQuaternions(NONE, q, bend)).multiply(PART.slerpQuaternions(NONE, T, twist));
+}
+
+// What shines on its own: a visor, markings in the skin. His painted colours say where, since his model has no picture for it: `glow` in fighter.json names the colour, how strong it shines, and where it is found, as a ball round `at` with the radius `reach`.
+// It works on the colour without its brightness, so a marking in the shade counts as well.
+function shine(o, { colour, power, at, reach }) {
+  const c = texture(o.material.map).rgb, bright = max(c.r, max(c.g, c.b)), want = new THREE.Vector3(...colour).divideScalar(Math.max(...colour)), off = c.div(bright.max(.01)).sub(vec3(want)), like = smoothstep(.16, .05, dot(off, off)).mul(smoothstep(.06, .20, bright));
+  o.material.emissiveNode = c.mul(like).mul(at ? smoothstep(reach, reach * .8, positionGeometry.sub(vec3(...at)).length()) : float(1)).mul(power);
 }
 
 const pictures = o => new Set(Object.values(o.material).filter(v => v?.isTexture));
@@ -37,6 +45,7 @@ export async function load(id, tier) {
   // In flesh it takes one share of the bend and another of the twist about the bone, so that an arm does not wring where it bends.
   group.traverse(o => { const j = joints[o.userData.follows]; if (!j) return; const rest = o.quaternion.clone(), on = o.updateMatrixWorld; const { share, twist } = o.userData, back = rest.clone().invert();
     o.updateMatrixWorld = function (force) { if (twist === undefined) this.quaternion.slerpQuaternions(rest, j.quaternion, share); else partly(this.quaternion.copy(rest), Q.multiplyQuaternions(back, j.quaternion), share, twist); on.call(this, force); }; });
+  if (info.glow) for (const o of meshes) if (o.material.map) shine(o, info.glow);
   let lines = null; const paint = meshes.map(o => o.material).find(m => m.map), textures = paint && [paint.map, paint.normalMap].map(t => t?.image.width ?? 0);      // pixels each way: colour, relief
   return { id, tier, info, group, joints, triangles, textures, draws: meshes.length, bytes: bytes.byteLength,
     // Gives back the memory on the graphics chip. A fighter with large textures has to do this before the next one is loaded many times over.

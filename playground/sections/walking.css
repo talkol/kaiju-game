@@ -6,7 +6,7 @@
 .wk-side { position: fixed; z-index: 1; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: grid; gap: 6px; justify-items: stretch; }
 .wk-side button { min-height: 48px; min-width: 124px; padding: 6px 16px; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .wk-side #out { min-height: 64px; border-color: #ff7a5c; font-weight: 600; font-size: 17px; } .wk-side #out:active { background: #ff7a5c; color: #14181b; } .wk-side #out:disabled { border-color: var(--edge); color: var(--soft); }
-.wk-side #tell[aria-pressed=true] { border-color: var(--cyan); color: var(--cyan); }
+.wk-side :is(#tell, #cinema)[aria-pressed=true] { border-color: var(--cyan); color: var(--cyan); }
 .wk-facts { position: fixed; z-index: 1; right: max(20px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); width: 230px; padding: 10px 14px; background: var(--plate); border: 1px solid var(--edge); border-radius: 3px; pointer-events: none; }
 .wk-facts dd { font-variant-numeric: tabular-nums; margin: 0; } .wk-bar { height: 4px; margin: 2px 0 6px; background: var(--edge); } .wk-bar i { display: block; height: 100%; background: var(--amber); transform-origin: left; }
 /* Out of energy: a yellow flash blinks over his head, less than twice a second. */
@@ -14,4 +14,5 @@
 @keyframes wk-blink { 0%, 58% { opacity: 1; } 66%, 92% { opacity: .08; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .wk-tired { animation: none; } }
 .wk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 371px) { .wk-side { left: 20px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 146px); grid-template-columns: repeat(3, 1fr); } .wk-side button { min-width: 0; padding: 6px 4px; } .wk-side #out { min-height: 48px; font-size: 15px; } }      /* a narrow phone: one row above the pad */
 @media (max-height: 420px) { .wk-pad { grid-template: "tl ahead tr" 56px "left back right" 56px / 60px 60px 60px; bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side { bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side #out { min-height: 56px; } }

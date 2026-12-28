@@ -199,7 +199,7 @@ export async function open(main) {
   try { await stage.start({ webgl: new URLSearchParams(location.search).has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
   try {
     const want = chosen(), tier = TIERS[want.tier] ? want.tier : 'high', people = await Fighter.list(), who = people.find(p => p.id === want.fighter && p.ready) || people.find(p => p.ready); const f = await Fighter.load(who.id, tier); if (closed) return close;
-    f.pose('standing'); shape = body(f); fighter = f; puppet = new Puppet(f.info.poses.standing, shape); stage.show(f); stage.set({ tier, backdrop: 'studio', camera: view.camera }); shapes = new Shapes(puppet); stage.scene.add(grid(), shapes.group); size(); look('three', { reset: true, slowly: false }); words(); say('');
+    f.pose('standing'); shape = body(f); fighter = f; puppet = new Puppet(f.info.poses.standing, shape); stage.show(f); stage.set({ tier, backdrop: 'studio', camera: view.camera, look: chosen().look, eye: 'work' }); shapes = new Shapes(puppet); stage.scene.add(grid(), shapes.group); size(); look('three', { reset: true, slowly: false }); words(); say('');
   } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); return close; }
   watch = new ResizeObserver(size); watch.observe(canvas); on(document, 'visibilitychange', wake); stage.renderer.setAnimationLoop(frame);
   window.marionette = { S, view, puppet, stage, shapes, look, pick, get shape() { return shape; }, wake };      // for the tests and the console
