@@ -15,3 +15,4 @@ async function show() {
   close = await s.open(main);
 }
 addEventListener('hashchange', show); show();
+if (location.hostname !== 'localhost') navigator.serviceWorker?.register('fresh.js').catch(() => {});      // no caching; tools/serve.mjs already does without
