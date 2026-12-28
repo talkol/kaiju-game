@@ -6,4 +6,5 @@ export const MODES = [
   { id: 'marionette', name: 'Marionette', about: 'Bend his joints one by one', seats: alone, load: () => import('./sections/marionette.js') },
   { id: 'marionette2', name: 'Marionette2', about: 'Pull his hands, feet and head', seats: alone, load: () => import('./sections/marionette2.js') },
   { id: 'walking', name: 'Walking', about: 'Walk, run and fall in a ruined city', seats: alone, load: () => import('./sections/walking.js') },
+  { id: 'sounds', name: 'Sounds', about: 'Set what he sounds like, in every mode', seats: alone, load: () => import('./sections/sounds.js') },
 ];
