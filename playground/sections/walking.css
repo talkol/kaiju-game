@@ -9,6 +9,10 @@
 .wk-side #tell[aria-pressed=true] { border-color: var(--cyan); color: var(--cyan); }
 .wk-facts { position: fixed; z-index: 1; right: max(20px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); width: 230px; padding: 10px 14px; background: var(--plate); border: 1px solid var(--edge); border-radius: 3px; pointer-events: none; }
 .wk-facts dd { font-variant-numeric: tabular-nums; margin: 0; } .wk-bar { height: 4px; margin: 2px 0 6px; background: var(--edge); } .wk-bar i { display: block; height: 100%; background: var(--amber); transform-origin: left; }
+/* Out of energy: a yellow flash blinks over his head, less than twice a second. */
+.wk-tired { position: absolute; left: 0; top: 0; width: 60px; height: 60px; pointer-events: none; fill: #ffe21f; stroke: #14181b; stroke-width: 1.4; stroke-linejoin: round; paint-order: stroke; filter: drop-shadow(0 0 10px rgba(255, 226, 31, .75)); animation: wk-blink .6s linear infinite; } .wk-tired[hidden] { display: none; }
+@keyframes wk-blink { 0%, 58% { opacity: 1; } 66%, 92% { opacity: .08; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wk-tired { animation: none; } }
 .wk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 899px) and (orientation: portrait) { .wk-facts { top: calc(max(10px, env(safe-area-inset-top)) + 58px); } }
 @media (max-height: 420px) { .wk-pad { grid-template: "tl ahead tr" 56px "left back right" 56px / 60px 60px 60px; bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side { bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side #out { min-height: 56px; } }

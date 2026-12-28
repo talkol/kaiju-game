@@ -11,6 +11,7 @@ export const WAYS = { ahead: [0, 1], back: [0, -1], left: [1, 0], right: [-1, 0]
 export const RULES = {
   tick: 1 / 60, double: .38,                              // the length of one step of the simulation, and the time within which a second press means running
   full: 100, gain: 4, runStep: 10, getUp: 12,              // energy: at the start, back per second, for a running step, for getting up
+  tired: 1.8,                                             // for at least this long it shows that he has no energy left to run
   out: 1, blow: 9, tone: .045,                             // how long he is unconscious, how fast the blow throws his chest over (m/s), and how much of his strength is left while he falls
   quicken: 11, slow: 6,                                   // how fast he picks up speed and drops back to a walk, m/s²
   grip: [.56, .92],                                       // how hard his feet brake when he stops from a run, against what would tip him over. Differs every time
@@ -22,7 +23,7 @@ export const RULES = {
 };
 
 export class Walker {
-  // `ground` has the rim, the solids, inside(x, z) and the start. `on` hears what happens: step, skid, fall, hit, up, out, gone, back.
+  // `ground` has the rim, the solids, inside(x, z) and the start. `on` hears what happens: step, tired, skid, fall, hit, up, out, gone, back.
   constructor(J, skeleton, body, ground, on = () => {}) {
     Object.assign(this, { S: skeleton, body, ground, on, held: {}, wheel: {}, pending: null, last: {}, clock: 0, nudged: -9, energy: RULES.full, seed: 7 }); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.walls = ground.solids.filter(s => s[4] > 7);
     this.tall = sample(body.clips.idle, 0).pelvis[1]; this.facts = {}; for (const [name, c] of Object.entries(body.clips)) { const w = c.way, f = s => sample(c, s === '_l' ? 0 : .5)['foot' + s], along = (s, p) => { const q = sample(c, p + (s === '_l' ? 0 : .5))['foot' + s]; return q[0] * w[0] + q[1] * w[1] + 2 * c.step * p; }; this.facts[name] = { speed: 2 * c.step / c.time, land: { _l: f('_l'), _r: f('_r') }, along }; }
@@ -32,13 +33,13 @@ export class Walker {
   random() { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; }
 
   // Back at the start, rested.
-  place({ x, z, face } = this.ground.start) { this.mode = 'feet'; this.stride = null; this.skid = null; this.root = [x, z]; this.face = face; this.rate = 0; this.tap = 0; this.speed = 0; this.go = [0, 0]; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; this.phase = 0; this.keep = null; this.feet = {}; for (const s of SIDES) this.feet[s] = { at: this.#to(this.root, this.#neutral(s)), face: this.face, weight: 0, lift: 0, pitch: 0, swing: false, done: 0 }; this.now = this.before = this.#pose(0); }
+  place({ x, z, face } = this.ground.start) { this.mode = 'feet'; this.tired = null; this.stride = null; this.skid = null; this.root = [x, z]; this.face = face; this.rate = 0; this.tap = 0; this.speed = 0; this.go = [0, 0]; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; this.phase = 0; this.keep = null; this.feet = {}; for (const s of SIDES) this.feet[s] = { at: this.#to(this.root, this.#neutral(s)), face: this.face, weight: 0, lift: 0, pitch: 0, swing: false, done: 0 }; this.now = this.before = this.#pose(0); }
   #neutral(s) { return sample(this.body.clips.idle, 0)['foot' + s]; }
   #to([x, z], [left, ahead], face = this.face) { const c = cos(face * RAD), s = sin(face * RAD); return [x + left * c + ahead * s, z - left * s + ahead * c]; }
   #dir(way, face) { return this.#to([0, 0], WAYS[way], face); }
 
   // ---- What the player wants
-  press(way) { if (this.held[way]) return; const run = this.clock - (this.last[way] ?? -9) < RULES.double; this.last[way] = this.clock; this.held[way] = { since: this.clock, run }; this.pending = { way, run };
+  press(way) { if (this.held[way]) return; let run = this.clock - (this.last[way] ?? -9) < RULES.double; if (run && this.mode === 'feet' && this.energy < RULES.runStep) { run = false; this.#tire(); } this.last[way] = this.clock; this.held[way] = { since: this.clock, run }; this.pending = { way, run };
     const s = this.stride; if (run && s?.kind === 'go' && s.way === way && !s.run && s.u < .6 && this.#pay()) { s.run = true; s.slack = null; s.since = s.u; this.#plan(s); } }
   release(way) { const h = this.held[way]; if (!h) return; delete this.held[way]; if (this.pending?.way === way && this.clock - h.since > RULES.double) this.pending = null; if (this.mode === 'feet' && this.stride?.kind === 'go' && this.stride.way === way && this.clock - h.since > RULES.double && !this.#want() && this.speed > this.#pace(way, false) * 1.25) this.#slide(); }
   // Turning left or right, for as long as it is held. While he goes his way bends, and where he stands he turns with small steps.
@@ -47,9 +48,13 @@ export class Walker {
   letGo() { this.held = {}; this.wheel = {}; this.tap = 0; this.pending = null; if (this.mode === 'feet' && this.stride?.run && this.speed > this.#pace(this.stride.way, false) * 1.25) this.#slide(); }
   #want() { if (this.pending) return this.pending; let best = null; for (const [way, h] of Object.entries(this.held)) if (!best || h.since > best.since) best = { way, ...h }; return best; }
   #pay() { if (this.energy < RULES.runStep) return false; this.energy -= RULES.runStep; return true; }
+  // No energy for another running step: from here on he walks, however long the player holds on. Only a new double press makes him run again.
+  #tire() { for (const h of Object.values(this.held)) h.run = false; if (this.pending) this.pending.run = false; this.tired = this.clock; this.on('tired'); }
+  // Whether to show that he is out of energy: until he has enough to run again.
+  get spent() { return this.tired !== null && (this.clock - this.tired < RULES.tired || this.energy < RULES.runStep); }
   // Knocks him out: every joint goes limp, his energy is gone, and it only comes back when he wakes up.
   // The blow comes from a different side every time.
-  knockOut() { if (this.mode === 'gone') return; const up = this.mode !== 'body' || this.state === 'rising' && this.doll.at.pelvis.pos[1] > this.tall * .6, a = this.random() * 2 * Math.PI; this.energy = 0; this.#fall('out'); this.asleep = RULES.out; this.doll.limp(); if (up) this.doll.topple([sin(a) * RULES.blow, cos(a) * RULES.blow], this.tall * 1.4); this.on('out'); }
+  knockOut() { if (this.mode === 'gone') return; const up = this.mode !== 'body' || this.state === 'rising' && this.doll.at.pelvis.pos[1] > this.tall * .6, a = this.random() * 2 * Math.PI; this.energy = 0; this.tired = null; this.#fall('out'); this.asleep = RULES.out; this.doll.limp(); if (up) this.doll.topple([sin(a) * RULES.blow, cos(a) * RULES.blow], this.tall * 1.4); this.on('out'); }
 
   // ---- One step of the simulation
   step() {
@@ -83,7 +88,7 @@ export class Walker {
   #toes(s, later = 0) { return s.face1 + s.rate1 * s.takes * (later + s.duty); }
 
   #begin(want, foot) {
-    const s = { kind: 'go', way: want.way, run: false, u: 0, foot, first: !this.stride || this.stride.kind === 'close', mixed: this.mixed, weights: { _l: this.feet._l.weight, _r: this.feet._r.weight } }; if (want.run && this.#pay()) s.run = true; this.#plan(s);
+    const s = { kind: 'go', way: want.way, run: false, u: 0, foot, first: !this.stride || this.stride.kind === 'close', mixed: this.mixed, weights: { _l: this.feet._l.weight, _r: this.feet._r.weight } }; if (want.run) { if (this.#pay()) s.run = true; else this.#tire(); } this.#plan(s);
     if (this.#blocked(s)) { if (this.stride?.kind === 'go') return this.#close(foot); this.stride = null; this.pending = null; this.speed = 0; this.go = [0, 0]; if (this.turning || abs(this.rate) > 1) return this.#close(foot); if (this.clock - this.nudged > 1.5) this.#stagger(s.dir, -3); this.nudged = this.clock; return; }
     this.stride = s; if (this.pending === want) this.pending = null;
   }
