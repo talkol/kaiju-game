@@ -1,6 +1,7 @@
 // How the pose that the player is making follows the pose his fighter really has. In a fight time goes on, if slowly, while the control dialog is open:
 //   what the player has put somewhere stays,
 //   everything else goes on as he does.
+// While he walks, an arm, the waist or the head that is moved leaves his legs to the fight, so that he can strike without stopping.
 // Hips, knees, ankles and pelvis belong together, since they carry him: as soon as the player moves one of them, all of them stay. While something is being
 // dragged or turned nothing follows, so that he holds still under the finger.
 import { CARRY, ORDER } from '../rig.js';
@@ -13,8 +14,8 @@ const round = d => ((d + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)
 const between = (a, b, r) => { if (!a.q) return { bend: a.bend + (b.bend - a.bend) * r, twist: a.twist + (b.twist - a.twist) * r }; const s = sign(a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3]) || 1, q = a.q.map((v, i) => v + (s * b.q[i] - v) * r), l = hypot(...q); return { q: q.map(v => v / l) }; };
 
 export class Tracking {
-  // `C` is what both ways of posing him work with (posing.js). `live` gives the pose he has now, as places and turns against the parent, where he stands at [0, 0].
-  constructor(C, live) { this.last = null; this.C = C; this.live = live; this.moving = new Set(); this.real = new Puppet(C.fighter.info.poses.standing, C.body); this.now = null; this.stale = true; }      // `now`: the pose he had when his was last taken over. `stale`: it has to be taken over again, even if he has not moved since
+  // `C` is what both ways of posing him work with (posing.js). `live` gives the pose he has now, as places and turns against the parent, where he stands at [0, 0], and `goes` whether he is taking a step.
+  constructor(C, live, goes = () => false) { this.last = null; this.C = C; this.live = live; this.goes = goes; this.moving = new Set(); this.real = new Puppet(C.fighter.info.poses.standing, C.body); this.now = null; this.stale = true; }      // `now`: the pose he had when his was last taken over. `stale`: it has to be taken over again, even if he has not moved since
   get limbs() { return this.C.S.mode === 'limbs'; }
   // The joints that the player has moved.
   get set() { return this.limbs ? null : this.moving; }
@@ -42,8 +43,8 @@ export class Tracking {
 
   // The player has moved him in the Joints mode; `was` is the state before. What he has turned back to where it is in the fight follows again.
   moved(was) {
-    const P = this.C.puppet; this.real.back(was); this.real.clamp(); was = this.real.mark();      // that his joints now keep to their limits is not the player's doing
-    for (const j of ORDER) if (apart(was.s[j], P.s[j]) > SAME || j === 'pelvis' && abs(round(was.face - P.face)) * 57.3 > SAME) this.moving.add(j); const off = this.#differ(this.now); for (const j of this.moving) if (!off.has(j)) this.moving.delete(j);
+    const P = this.C.puppet, legs = CARRY.has(P.by) || !this.goes(); this.real.back(was); this.real.clamp(); was = this.real.mark();      // that his joints now keep to their limits is not the player's doing
+    for (const j of ORDER) if ((legs || !CARRY.has(j)) && (apart(was.s[j], P.s[j]) > SAME || j === 'pelvis' && abs(round(was.face - P.face)) * 57.3 > SAME)) this.moving.add(j); const off = this.#differ(this.now); for (const j of this.moving) if (!off.has(j)) this.moving.delete(j);
   }
 
   // ---- Changing between the two ways of posing him, and undo

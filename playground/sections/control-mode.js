@@ -1,12 +1,11 @@
 // Control mode, as section 6 of the brief describes it: time slows down, the view goes out of focus, and the player makes the next pose of his fighter. Making it works
 // as in Marionette (posing.js). Around the next pose, which wears the fighter's own skin, the fight goes on: how he stands right now, in white, and dots for his opponent.
-// Execute carries the pose out at one of four speeds and goes back to view mode. Brake stops what is going on. The energy bar shows what the next move would cost.
-// Otherwise the two bars are always full: nothing changes them yet, and no move is paid for.
+// Execute carries the pose out at one of four speeds and goes back to view mode. Brake stops what is going on. The energy bar shows what he has and what the moves still cost, and without
+// enough of it Execute is off. The health bar is always full: nothing changes it yet.
 import * as THREE from 'three';
 import { Cloud, ghost } from '../ghost.js';
 import { choice, part as label } from '../choice.js';
 import { talking } from '../dialog.js';
-import { effort } from '../effort.js';
 import { ORDER } from '../rig.js';
 import { SPEEDS } from '../stance.js';
 import { controls, grid, posing, style } from './posing.js';
@@ -29,19 +28,23 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   // And back: the pose that the player has made, in the axes of the arena.
   const made = () => { const p = core.puppet.pose(), [x, z] = me.W.spot(part), turns = Object.fromEntries(ORDER.map(j => [j, p[j].quat])); spin.setFromAxisAngle(Y, face * RAD); turns.pelvis = spin.clone().multiply(q.fromArray(p.pelvis.quat)).toArray(); at.set(...p.pelvis.pos).applyQuaternion(spin); return { turns, pelvis: [at.x + x, at.y, at.z + z] }; };
   let speed = 'fast'; const speeds = box.querySelector('#cm-speed'), brakes = box.querySelector('#cm-brake'), mark = choice(speeds, Object.entries(SPEEDS).map(([id, s]) => ({ id, parts: [label('span', s.name)] })), id => { speed = id; mark(id); }); mark(speed);
-  // What the move would cost that Execute would start right now, striped at the end of the energy he has.
-  let cost = 0; const power = box.querySelector('#cm-energy'), price = power.querySelector('u'); function count() {
-    const wants = core.track.wants, now = wants.joints.length ? Math.min(100, effort(me.W.S, me.W.body, me.W.pose(part), made(), speed, wants.joints, wants.legs)) : 0; if (Math.abs(now - cost) < .2 && !(now === 0 && cost)) return; cost = now;
-    price.style.width = `${cost}%`; power.setAttribute('aria-valuetext', cost >= .5 ? `100, this move costs ${Math.round(cost)}` : '100');
+  // His energy, and striped at the end of it what is still to be paid: for the move that Execute would start right now, and for those that are going on. If that is more than he has, the bar blinks and Execute is off.
+  const power = box.querySelector('#cm-energy'), full = power.querySelector('b'), price = power.querySelector('u'), go = box.querySelector('#cm-execute'), order = () => ({ pose: made(), ...core.track.wants, speed }); let bill = { have: 100, cost: 0, poor: false }, shown = '';
+  function count() {
+    const wants = core.track.wants, one = wants.joints.length ? me.W.price({ pose: made(), ...wants, speed }, me.W.pose(part)) : 0, have = me.W.energy, cost = one + me.W.owed, poor = one > 0 && !me.W.affords(one); bill = { have, cost, poor }; const now = [have, Math.min(cost, have)].map(v => v.toFixed(1)).join() + poor; if (now === shown) return; shown = now;
+    full.style.width = `${have}%`; price.style.right = `${100 - have}%`; price.style.width = `${Math.min(cost, have)}%`; power.classList.toggle('poor', poor); go.disabled = poor; power.setAttribute('aria-valuenow', Math.round(have)); power.setAttribute('aria-valuetext', `${Math.round(have)}${cost >= .5 ? `, ${one ? 'this move costs' : 'still to be paid'} ${Math.round(cost)}` : ''}${poor ? ': not enough' : ''}`);
   }
   // With nothing moved there is no move, and he goes on as he is.
-  function execute() { if (!open || core.S.act) return false; core.finish(); const wants = core.track.wants, did = wants.joints.length > 0 && me.W.execute({ pose: made(), ...wants, speed }); close(); if (did) tell(`${SPEEDS[speed].name} move`); return did; }
+  function execute() {
+    if (!open || core.S.act) return false; core.finish(); const o = order(), some = o.joints.length > 0; if (some && !me.W.affords(me.W.price(o))) { count(); tell('Not enough energy'); return false; }
+    const did = some && me.W.execute(o); close(); if (did) tell(`${SPEEDS[speed].name} move`); return did;
+  }
   // Everything that is going on stops where it is, and the next pose starts from there.
   function brake() { if (!open || !me.W.moves) return; me.W.brake(); core.quiet(); core.track.begin(); core.wake(); brakes.hidden = true; hold.focus({ preventScroll: true }); tell('He brakes'); }
 
-  const core = posing(box, { canvas: hold, scene: over.scene, views: VIEWS, draw: () => stage.draw(), active: () => open, escape: () => close(), track: C => new Tracking(C, live) }); over.main.camera = core.view.camera;
+  const core = posing(box, { canvas: hold, scene: over.scene, views: VIEWS, draw: () => stage.draw(), active: () => open, escape: () => close(), track: C => new Tracking(C, live, () => me.W.mode === 'feet' && !!me.W.stride) }); over.main.camera = core.view.camera;
   const doll = me.shown.twin(), white = ghost(me.shown), cloud = foe && new Cloud(foe.shown), ground = grid([.3, .34, .36]); white.group.matrixAutoUpdate = false; over.scene.add(ground, doll.group, white.group); if (cloud) over.scene.add(cloud.group); core.take(doll); box.querySelector('#cm-close').addEventListener('click', () => close());
-  box.querySelector('#cm-execute').addEventListener('click', execute); brakes.addEventListener('click', brake); speeds.addEventListener('click', e => { if (e.detail) hold.focus({ preventScroll: true }); });
+  go.addEventListener('click', execute); brakes.addEventListener('click', brake); speeds.addEventListener('click', e => { if (e.detail) hold.focus({ preventScroll: true }); });
   const enter = e => { if (e.key !== 'Enter' || e.repeat || !open || talking() || e.target.closest?.('button:not([role=radio]), select, input')) return; e.preventDefault(); execute(); }; document.addEventListener('keydown', enter);
 
   // Where everything of the fight is, seen from him.
@@ -51,7 +54,7 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   }
   function begin() { open = true; brakes.hidden = !me.W.moves; part = 1; face = me.W.face; from = me.W.spot(); box.hidden = false; document.body.dataset.control = ''; over.on = true; core.track.begin(); core.quiet(); core.fresh(); around(); hold.focus({ preventScroll: true }); }
   function close() { if (!open) return; core.quiet(); open = false; box.hidden = true; delete document.body.dataset.control; over.rest(); closed?.(); }
-  return { core, over, white, cloud, live, made, begin, close, execute, brake, get speed() { return speed; }, get cost() { return cost; }, get open() { return open; },
+  return { core, over, white, cloud, live, made, begin, close, execute, brake, get speed() { return speed; }, get bill() { return bill; }, get open() { return open; },
     // One picture. `now`: the browser's clock. `share`: how far time is between the last two steps of the fight.
     draw(now, share) { part = share; brakes.hidden = !me.W.moves; around(); core.frame(now, true); count(); },
     // Draws it once unseen, while the fight is still loading, so that nothing has to wait for its shaders later.

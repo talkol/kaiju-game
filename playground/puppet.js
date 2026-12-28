@@ -180,7 +180,7 @@ export class Puppet {
 
   // Starts a pull at a point of the parts that hang on a joint, given in that joint's own axes.
   grab(j, local) {
-    this.blocked = null; this.start = this.#now(); this.before = this.mark(); this.keep = []; this.hang = null;
+    this.by = j; this.blocked = null; this.start = this.#now(); this.before = this.mark(); this.keep = []; this.hang = null;      // `by`: the joint by which he was moved last
     const s = j.slice(-2), foot = j.startsWith('ankle') ? j : null; this.pull = { j, local, foot, leg: /^(hip|knee)_/.test(j) ? 'ankle' + s : null };
     if (foot) { this.feet[j] = null; this.placed.add(j); } if (j.startsWith('elbow')) this.placed.add(j);
     if (j.startsWith('shoulder') && this.placed.has('elbow' + s)) this.keep.push({ j: 'elbow' + s, local: this.ends['elbow' + s], to: this.point('elbow' + s, this.ends['elbow' + s]) });      // a hand that was placed stays while the elbow moves
@@ -212,7 +212,7 @@ export class Puppet {
   // Turns one joint to an angle, as the wheel and the dial do. Bending a hip or a knee lifts that foot if the other one stands, twisting a hip
   // turns the foot on the ground, and otherwise feet that stand keep standing.
   // `from` is the pose (from `mark`) in which this turning began: turning back then also brings everything else back.
-  turn(j, id, value, from = this.mark()) {
+  turn(j, id, value, from = this.mark()) { this.by = j;
     this.back(from);
     if (id === 'face') {
       const d = wrap(value - this.face / RAD) * RAD, r = qexp([0, d, 0]); this.face += d;

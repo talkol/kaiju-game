@@ -1,13 +1,14 @@
 // What a move costs, in units of energy, by section 3 of the brief: it counts how heavy the parts are that move and how far each of them goes, and more speed costs out of proportion more. No interface, so the game can use this file as it is.
-import { ORDER } from './rig.js';
+import { CARRY, ORDER } from './rig.js';
 import { SPEEDS } from './stance.js';
 import { add, len, mix3, qmix, qrot, sub } from './turns.js';
 
 // price: what it costs to move his whole weight by one metre at the speed Fast. steep: twice as fast costs 2 to the power of this.
 export const EFFORT = { price: 1.5, steep: 1.5 };
 
-// `skeleton` and `shape` are the fighter's (skeleton.js, moves.json). `from` and `to` are poses: { turns, pelvis }. Only `joints` move, and his hips only with `legs`.
-export function effort(skeleton, shape, from, to, speed, joints = ORDER, legs = true) {
+// `skeleton` and `shape` are the fighter's (skeleton.js, moves.json). `from` and `to` are poses: { turns, pelvis }. Only `joints` move, and his hips go along with his legs.
+export function effort(skeleton, shape, from, to, speed, joints = ORDER) {
+  const legs = joints.some(j => CARRY.has(j));
   const goal = { turns: { ...from.turns }, pelvis: legs ? to.pelvis : from.pelvis }; for (const j of joints) goal.turns[j] = to.turns[j];
   const half = { turns: Object.fromEntries(ORDER.map(j => [j, qmix(from.turns[j], goal.turns[j], .5)])), pelvis: mix3(from.pelvis, goal.pelvis, .5) }, way = [from, half, goal].map(p => skeleton.world(p.turns, p.pelvis)); let all = 0, sum = 0;
   for (const j of ORDER) {      // how far the outside of every part goes, on its way over the middle of the move

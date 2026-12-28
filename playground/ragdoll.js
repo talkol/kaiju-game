@@ -120,10 +120,11 @@ export class Ragdoll {
   grip(much) { if (this.held === much) return; this.held = much; for (const j of ORDER) this.B.SetFriction(this.part[j].GetID(), much); }
   // While he gets up his own limbs go past each other, or a blade under his hip would hold him down for good.
   loose(on) { for (const [i, k] of this.pairs) if (on) this.filter.DisableCollision(i, k); else this.filter.EnableCollision(i, k); }
-  push(j, force, turn = [0, 0, 0]) { this.v.Set(...force); this.w.Set(...turn); this.B.AddForceAndTorque(this.part[j].GetID(), this.v, this.w, this.J.EActivation_Activate); }
+  // While he sleeps his parts are not in the world, and the engine breaks for good if one of them is pushed.
+  push(j, force, turn = [0, 0, 0]) { if (this.asleep) return; this.v.Set(...force); this.w.Set(...turn); this.B.AddForceAndTorque(this.part[j].GetID(), this.v, this.w, this.J.EActivation_Activate); }
   // A blow that throws him over: the higher a part is, the more speed it gets. `speed` is [x, z] at the height `tall`.
-  topple([x, z], tall) { for (const j of ORDER) { const k = max(0, this.at[j].mid[1] / tall); this.v.Set(x * k, 0, z * k); this.B.AddLinearVelocity(this.part[j].GetID(), this.v); } this.read(); }
-  kick(speed) { for (const j of ORDER) { this.v.Set(...speed); this.B.AddLinearVelocity(this.part[j].GetID(), this.v); } }
+  topple([x, z], tall) { if (this.asleep) return; for (const j of ORDER) { const k = max(0, this.at[j].mid[1] / tall); this.v.Set(x * k, 0, z * k); this.B.AddLinearVelocity(this.part[j].GetID(), this.v); } this.read(); }
+  kick(speed) { if (this.asleep) return; for (const j of ORDER) { this.v.Set(...speed); this.B.AddLinearVelocity(this.part[j].GetID(), this.v); } }
 
   // Where everything is now: place, turn and speed of every part, and his middle of mass.
   read() {
