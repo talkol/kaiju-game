@@ -41,6 +41,8 @@ export const BUILDINGS = [
 
 // Where he starts, and which way he looks (degrees from +z towards +x).
 export const START = { x: 72, z: -52, face: 0 };
+// Where two of them start: 100 metres apart on the large crossing, looking at each other, with 84 metres to the nearest house.
+export const FACING = [{ x: 108, z: 8, face: 315 }, { x: 37, z: 79, face: 135 }];
 
 // Everything solid besides the ground, as boxes [x, z, half of w, half of d, height]. Only the buildings: Tal wants no collisions with anything smaller,
 // such as cars, street lamps, traffic lights, beacons and the heaps of rubble.

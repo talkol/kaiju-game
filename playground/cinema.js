@@ -2,6 +2,8 @@
 // It only looks. The player keeps every control, and no shot may make the fight hard to read: a house never stands before the fighter for long, and he always fits into the picture, except in a close-up.
 // No interface, so the game can use this file as it is. Whoever uses it hands over the camera, says where the fighter is, and draws.
 
+import { between, aside } from './sight.js';
+
 const RAD = Math.PI / 180, within = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => ((a + 180) % 360 + 360) % 360 - 180;
 // round: degrees round him from where he looks, to either side. high: of the eye, metres. far: from him, metres. fov: degrees from top to bottom. at: what it looks at, as a share of his height.
 // long: seconds. head: it is about his head, and `high` counts from there. moves: it travels along with him; otherwise it stands still and turns after him. push: how much of the distance it closes until the cut.
@@ -17,8 +19,8 @@ const WIDE = 36, FLAT = 48;                 // metres from his middle that a pic
 const SHORTEST = 1.3, HIDDEN = .5;          // seconds: no shot is shorter, and one in which he is hidden longer than this ends
 
 export class Cinema {
-  // `solids`: the houses as in arena-plan.js. `random`: for tests, which want the same shots every time.
-  constructor(camera, solids = [], { random = Math.random } = {}) { Object.assign(this, { camera, solids, random, shot: null, kind: null, shake: 0, clock: 0, cuts: 0 }); }
+  // `solids`: the houses as in arena-plan.js. Set `foe` (sight.js) if he has an opponent: a shot then never looks through that one, and is better with both in it. `random`: for tests, which want the same shots every time.
+  constructor(camera, solids = [], { random = Math.random } = {}) { Object.assign(this, { camera, solids, random, foe: null, shot: null, kind: null, shake: 0, clock: 0, cuts: 0 }); }
   start() { this.shot = null; this.kind = null; this.shake = 0; this.hidden = 0; }
   thump(power) { if (!this.calm) this.shake = Math.min(2.6, this.shake + power * .75); }
   get calm() { return this.still ??= globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false; }
@@ -45,16 +47,16 @@ export class Cinema {
     const old = this.shot, r = (a, b) => a + (b - a) * this.random(), was = old ? wrap(old.way) : null; let best = null, most = -Infinity; const tries = low < tall * .6 ? ['wide', 'hero', 'travel'] : Object.keys(SHOTS);      // he lies on the ground: no close-up of a head that is not there
     for (const kind of tries) { if (kind === this.kind) continue; const K = SHOTS[kind]; const from = K.head ? head : here; for (let i = 0; i < 8; i++) {
       const way = face + (i % 2 ? 1 : -1) * r(...K.round), S = { ...K, kind, way, high: r(...K.high), far: r(...K.far) * (this.camera.aspect < 1 ? 1.4 : 1), long: r(...K.long), age: 0, first: [...from], him: [...from], top: low }, eye = this.#eye(S); if (this.#inside(eye)) continue;
-      const turn = was === null ? 90 : Math.abs(wrap(way - was)), good = this.#seen(eye, here, low, face) * 10 - (turn < 32 ? 4 : 0) + this.random() * 1.6; if (good > most) { most = good; best = S; }
+      const turn = was === null ? 90 : Math.abs(wrap(way - was)), good = this.#seen(eye, here, low, face) * 10 - (turn < 32 ? 4 : 0) + this.random() * 1.6 + (this.foe && !K.head && Math.abs(aside(eye, [here[0], here[2]], this.foe.at)) < (this.camera.aspect < 1 ? 14 : 24) ? 3 : 0); if (good > most) { most = good; best = S; }
     } }
     if (!best) { const K = SHOTS.wide; best = { ...K, kind: 'wide', way: face + 135, high: 120, far: 230, long: 4, age: 0, first: [...here], him: [...here], top: low }; }      // from above the roofs there is always a view
     this.shot = best; this.kind = best.kind; this.hidden = 0; this.cuts++;
   }
 
-  #inside([x, y, z]) { return this.solids.some(([bx, bz, w, d, h]) => y < h + 5 && Math.abs(x - bx) < w + 6 && Math.abs(z - bz) < d + 6); }
+  #inside([x, y, z]) { return !!this.foe && y < this.foe.top + 8 && Math.hypot(x - this.foe.at[0], z - this.foe.at[1]) < 48 || this.solids.some(([bx, bz, w, d, h]) => y < h + 5 && Math.abs(x - bx) < w + 6 && Math.abs(z - bz) < d + 6); }
   // How much of him can be seen from there, 0 to 1.
   #seen(eye, him, top, face) { const a = face * RAD; let sum = 0, all = 0; for (const [side, high, worth] of PARTS) { all += worth; if (this.#free(eye, [him[0] + Math.cos(a) * side, Math.max(2, top * high), him[2] - Math.sin(a) * side])) sum += worth; } return sum / all; }
-  #free(p, q) {
+  #free(p, q) { if (between(this.foe, p, q)) return false;
     for (const [bx, bz, w, d, h] of this.solids) { let a = 0, b = 1; for (const [k, lo, hi] of [[0, bx - w, bx + w], [1, -5, h], [2, bz - d, bz + d]]) { const v = q[k] - p[k]; if (Math.abs(v) < 1e-6) { if (p[k] < lo || p[k] > hi) { a = 2; break; } continue; } const s = (lo - p[k]) / v, t = (hi - p[k]) / v; a = Math.max(a, Math.min(s, t)); b = Math.min(b, Math.max(s, t)); } if (a < b) return false; }
     return true;
   }

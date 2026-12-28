@@ -18,10 +18,10 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #section { z-index: 1; background: #14181b; outline: none; } #section:not([data-section]), body:not(.running) #leave, .running #menu { visibility: hidden; }
 #leave { position: fixed; z-index: 2; left: max(16px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; }
 #leave svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; }
-/* The speaker beside it. It fades and hides together with the X. */
-#sound { position: fixed; z-index: 2; left: calc(max(16px, env(safe-area-inset-left)) + 54px); top: max(12px, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; transition: opacity .15s; }
-#sound svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #sound[aria-pressed=true] .off, #sound[aria-pressed=false] .on { display: none; } #sound[aria-pressed=false] { color: var(--soft); }
-body:not(.running) #sound { visibility: hidden; } body:has(.mr[data-busy]) #sound { opacity: .15; }
+/* The settings beside it. It fades and hides together with the X. */
+#game-settings { position: fixed; z-index: 2; left: calc(max(16px, env(safe-area-inset-left)) + 54px); top: max(12px, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; transition: opacity .15s; }
+#game-settings svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+body:not(.running) #game-settings { visibility: hidden; } body:has(.mr[data-busy]) #game-settings { opacity: .15; }
 
 .tiers button { display: block; border: 1px solid var(--edge); background: var(--plate); min-height: 48px; border-radius: 3px; }
 .tiers strong, .tiers small { display: block; } strong { font-weight: 600; font-size: 16px; line-height: 1.2; } small { color: var(--soft); font-size: 13px; line-height: 1.25; }
@@ -45,13 +45,14 @@ body:not(.running) #sound { visibility: hidden; } body:has(.mr[data-busy]) #soun
 dialog { margin: auto; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--edge); border-radius: 3px; background: #1b2024; color: var(--ink); overflow: auto; } dialog::backdrop { background: rgba(10, 12, 14, .66); }
 dialog > div { padding: 20px; display: grid; gap: 12px; } dialog h2 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 600; text-wrap: balance; } dialog p { margin: 0; font-size: 16px; line-height: 1.4; } dialog dl { font-size: 16px; } dialog dl div { padding: 5px 0; border-top: 1px solid var(--edge); }
 dialog .best :is(dt, dd) { color: var(--amber); font-weight: 600; } dialog .skip dd { color: var(--soft); }
+.dg-choice { display: flex; gap: 6px; } .dg-choice button { flex: 1; min-width: 0; min-height: 48px; padding: 4px; border: 1px solid var(--edge); border-radius: 3px; background: none; } dialog h3 { margin: 0 0 6px; font-size: 15px; font-weight: 400; color: var(--soft); }
 .dg-buttons { display: flex; gap: 8px; margin-top: 4px; } .dg-buttons button { flex: 1; min-height: 52px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 3px; background: none; font-size: 17px; font-weight: 600; } .dg-buttons button:last-child { background: var(--amber); border-color: var(--amber); color: #14181b; }
 @media (max-height: 420px) { dialog { width: min(620px, calc(100vw - 32px)); } dialog > div { padding: 14px 18px; gap: 7px; } dialog h2 { font-size: 19px; } dialog p, dialog dl { font-size: 15px; } dialog dl div { padding: 2px 0; } .dg-buttons button { min-height: 44px; } }
 
 @media (min-width: 900px) { #more { display: none; } }
 @media (max-width: 899px) {
   #leave { left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: 44px; height: 44px; }
-  #sound { left: calc(max(12px, env(safe-area-inset-left)) + 50px); top: max(10px, env(safe-area-inset-top)); width: 44px; height: 44px; }
+  #game-settings { left: calc(max(12px, env(safe-area-inset-left)) + 50px); top: max(10px, env(safe-area-inset-top)); width: 44px; height: 44px; }
   .desk { width: auto; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); transform: none; }
   .tools { grid-template-columns: repeat(3, 1fr); } .tools > * { padding: 4px 10px; }
   .facts { display: none; padding: 10px 12px; background: rgba(17, 21, 24, .86); } .facts.open { display: block; z-index: 3; top: auto; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); width: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 214px); max-height: calc(100dvh - 282px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; }
@@ -59,6 +60,6 @@ dialog .best :is(dt, dd) { color: var(--amber); font-weight: 600; } dialog .skip
 }
 @media (max-width: 1099px) and (max-height: 520px) {      /* a phone on its side */
   #leave { left: max(12px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); width: 44px; height: 44px; }
-  #sound { left: calc(max(12px, env(safe-area-inset-left)) + 50px); top: max(8px, env(safe-area-inset-top)); width: 44px; height: 44px; }
+  #game-settings { left: calc(max(12px, env(safe-area-inset-left)) + 50px); top: max(8px, env(safe-area-inset-top)); width: 44px; height: 44px; }
   .desk { left: auto; width: 312px; right: max(12px, env(safe-area-inset-right)); } .facts.open { max-height: calc(100dvh - 24px); bottom: 12px; top: auto; left: calc(max(12px, env(safe-area-inset-left)) + 102px); right: calc(max(12px, env(safe-area-inset-right)) + 320px); } .facts dl { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); } .facts dt { white-space: normal; } #note { display: none; }
 }

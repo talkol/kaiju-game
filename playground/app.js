@@ -3,6 +3,7 @@ import { MODES } from './modes.js';
 import { menu } from './menu.js';
 import { choose, running as mark, fell } from './chosen.js';
 import './sound.js';      // from the start, because browsers only allow sound after a tap or a click, and the Start button is one
+import './settings.js';
 import { meter } from './meter.js';
 import { dismiss } from './dialog.js';
 import { verdict, fallen } from './verdict.js';

@@ -25,20 +25,22 @@ export const RULES = {
   gone: -75, back: 3,                                     // below this height he has fallen into the chasm; and after how long he stands at the start again
 };
 
+// How high the parts of another fighter count, in steps, because the room he needs is worked out for each height of roof.
+const ROOFS = [10, 20, 32, 45, 60, 90];
 // What of him needs room beside a wall, and what must not go into one. His arms feel walls by themselves.
 const TRUNK = ORDER.filter(j => !j.startsWith('elbow')), BODY = ORDER.filter(j => !ARMS.includes(j));
 
 export class Walker {
-  // `ground` has the rim, the solids, inside(x, z) and the start. `on` hears what happens: step, tired, skid, fall, hit, up, out, gone, back.
+  // `ground` has the rim, the solids, inside(x, z) and the start, and for two fighters the `world` they share and a `group` each (ring.js). `on` hears what happens: step, tired, skid, fall, hit, up, out, gone, back.
   constructor(J, skeleton, body, ground, on = () => {}) {
-    Object.assign(this, { S: skeleton, body, ground, on, held: {}, wheel: {}, pending: null, last: {}, clock: 0, nudged: -9, energy: RULES.full, seed: 7 }); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.walls = ground.solids.filter(s => s[4] > 7);
+    Object.assign(this, { S: skeleton, body, ground, on, held: {}, wheel: {}, pending: null, last: {}, clock: 0, nudged: -9, energy: RULES.full, seed: 7 }); this.world = ground.world || new World(J, { rim: ground.rim, solids: ground.solids }); this.walls = this.houses = ground.solids.filter(s => s[4] > 7); this.others = new Map(); this.company = false;
     this.tall = sample(body.clips.idle, 0).pelvis[1]; this.facts = {}; for (const [name, c] of Object.entries(body.clips)) { const w = c.way, f = s => sample(c, s === '_l' ? 0 : .5)['foot' + s], along = (s, p) => { const q = sample(c, p + (s === '_l' ? 0 : .5))['foot' + s]; return q[0] * w[0] + q[1] * w[1] + 2 * c.step * p; }; this.facts[name] = { speed: 2 * c.step / c.time, land: { _l: f('_l'), _r: f('_r') }, along }; }
     this.rooms = {}; this.place();
     // What it takes to know the room he needs is worked out bit by bit while he stands and walks, so that no single step takes long.
-    const roofs = [...new Set(this.walls.map(w => w[4]))]; this.ahead = ['run', 'pass', 'walk'].flatMap(kind => ['right', 'left', 'back', 'ahead'].map(way => [kind, way])).concat([['idle', 'ahead']]).flatMap(([kind, way]) => [...roofs.map(r => () => this.#room(kind, way).reach(r)), () => this.#room(kind, way)]);
-    this.doll = new Ragdoll(this.world, skeleton, body, this.now);
+    const roofs = [...new Set([...this.walls.map(w => w[4]), ...(ground.world ? ROOFS : [])])]; this.ahead = ['run', 'pass', 'walk'].flatMap(kind => ['right', 'left', 'back', 'ahead'].map(way => [kind, way])).concat([['idle', 'ahead']]).flatMap(([kind, way]) => [...roofs.map(r => () => this.#room(kind, way).reach(r)), () => this.#room(kind, way)]);
+    this.doll = new Ragdoll(this.world, skeleton, body, this.now, ground.group);
   }
-  end() { this.doll.sleep(); this.world.end(); }
+  end() { this.doll.sleep(); if (!this.ground.world) this.world.end(); }
   random() { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; }
 
   // Back at the start, rested.
@@ -65,8 +67,11 @@ export class Walker {
   // The blow comes from a different side every time.
   knockOut() { if (this.mode === 'gone') return; const up = this.mode !== 'body' || this.state === 'rising' && this.doll.at.pelvis.pos[1] > this.tall * .6, a = this.random() * 2 * Math.PI; this.energy = 0; this.tired = null; this.#fall('out'); this.asleep = RULES.out; this.doll.limp(); if (up) this.doll.topple([sin(a) * RULES.blow, cos(a) * RULES.blow], this.tall * 1.4); this.on('out'); }
 
-  // ---- One step of the simulation
-  step() {
+  // ---- One step of the simulation. First what he wants (`start`), then the physics engine takes its step, once for all who share its world and only if one
+  // of them needs it (`bodily`), and then what came of it (`finish`).
+  step() { this.start(); if (this.bodily) this.world.step(RULES.tick); this.finish(); }
+  finish() { const f = this.then; this.then = null; this.bodily = false; f?.(); }
+  start() {
     this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; this.before = this.now; if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + RULES.gain * dt);
     if (this.mode === 'feet') this.#walk(dt); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); }
   }
@@ -149,14 +154,24 @@ export class Walker {
   // How deep his body is in each building near him, in a pose: only what is in one.
   #depths(pose) { const near = this.walls.filter(w => this.#off(this.root, w)[0] < 60), deep = new Map(); if (!near.length) return deep; const at = this.S.world(pose.turns, pose.pelvis), parts = BODY.map(j => placed(this.body.hull[j], at[j])); for (const w of near) { const d = -nearest(parts, w)[0]; if (d > 0) deep.set(w, d); } return deep; }
   // This step of the simulation brings his body into a building, or further into it.
-  #against(pose, least = RULES.deep) { const old = this.deep || new Map(), now = this.deep = this.#depths(pose); for (const [w, d] of now) if (d > least && d > (old.get(w) || 0) + 1.5 * RULES.tick) return true; return false; }
-  // His arms and what they hold meet the walls. Where none is near, the animation has them.
-  #feel(pose, dt) {
+  #against(pose, least = RULES.deep) { const old = this.deep || new Map(), now = this.deep = this.#depths(pose); for (const [w, d] of now) if (d > least && d > (old.get(w) || 0) + 1.5 * RULES.tick) return w; return null; }
+  // His arms and what they hold meet the walls and the other fighter. Where none is near, the animation has them. `after` runs when he has the pose.
+  #feel(pose, dt, after) {
     const D = this.doll, was = this.clip || pose, near = this.walls.filter(w => this.#off(this.root, w)[0] < 90), gap = p => { const at = this.S.world(p.turns, p.pelvis), parts = ARMS.map(j => placed(this.body.hull[j], at[j])); let least = Infinity; for (const [x, z, w, d, h] of near) least = min(least, nearest(parts, [x, z, w, d, h + RULES.feel])[0]); return least; }; this.clip = pose;
-    if (!near.length && !D.holding) return pose; const close = near.length && min(gap(pose), gap(this.now)) < RULES.feel; if (!close && !D.holding) return pose;
-    if (!D.holding) D.hold(this.now); const out = D.follow(pose, was, dt); if (!close && D.off < .002) D.sleep();
+    const free = () => { this.now = pose; after(); }; if (!near.length && !D.holding && !this.company) return free(); const close = this.company || near.length && min(gap(pose), gap(this.now)) < RULES.feel; if (!close && !D.holding) return free();
+    if (!D.holding) D.hold(this.now); D.lead(pose, was, dt); this.bodily = true; this.then = () => {
+    const out = D.follow(pose); if (!close && D.off < .002) D.sleep();
     // At a run an arm between him and a wall does not save him.
-    if (this.speed > RULES.crash) { const at = this.S.world(out.turns, out.pelvis), parts = ARMS.map(j => placed(this.body.hull[j], at[j])); this.crushed = near.some(w => nearest(parts, w)[0] < -RULES.crush); } else this.crushed = false; return out;
+    if (this.speed > RULES.crash) { const at = this.S.world(out.turns, out.pelvis), parts = ARMS.map(j => placed(this.body.hull[j], at[j])); this.crushed = near.find(w => nearest(parts, w)[0] < -RULES.crush) || null; } else this.crushed = null; this.now = out; after(); };
+  }
+  // The other fighters are walls to him that move: a box round each part, as high as that part. On his feet the arms do not count, because arms give way.
+  meet(all) {
+    this.company = false; const walls = []; for (const W of all) {
+      if (W === this || W.mode === 'gone' || hypot(W.root[0] - this.root[0], W.root[1] - this.root[1]) > 150) continue; let mine = this.others.get(W); if (!mine) this.others.set(W, mine = Object.fromEntries(ORDER.map(j => [j, Object.assign([0, 0, 0, 0, 0], { of: W, part: j })])));
+      this.company ||= hypot(W.root[0] - this.root[0], W.root[1] - this.root[1]) < 100; const at = W.S.world(W.now.turns, W.now.pelvis), lies = W.mode === 'body';
+      for (const j of lies ? ORDER : BODY) { let [x0, x1, z0, z1, y1] = [Infinity, -Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y, z] of placed(W.body.hull[j], at[j])) { x0 = min(x0, x); x1 = max(x1, x); z0 = min(z0, z); z1 = max(z1, z); y1 = max(y1, y); } if (y1 < 3) continue; Object.assign(mine[j], [(x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, ROOFS.find(r => r >= y1) ?? ROOFS.at(-1)]); walls.push(mine[j]); }
+    }
+    this.walls = walls.length ? [...this.houses, ...walls] : this.houses;
   }
   // A push that makes him sway: `much` in degrees against the way he goes.
   #stagger(dir, much) { this.lean[2] += dir[0] * much * 3; this.lean[3] += dir[1] * much * 3; }
@@ -176,12 +191,14 @@ export class Walker {
     } else { this.push = [0, 0]; this.phase = 0; this.mixed = { idle: 1 }; }
     if (this.mode !== 'feet' || rest) return; let p = this.#pose(dt);
     // His body meets a building: running he falls, walking he stops.
-    if (s?.kind === 'go' && this.stride === s && this.#against(p) && !s.wedged) {
-      if (this.speed > RULES.crash) return this.#crash();
+    const wall = s?.kind === 'go' && this.stride === s && this.#against(p); if (wall && !s.wedged) {
+      if (this.speed > RULES.crash) return this.#crash(wall);
       this.root = start; this.go = [0, 0]; this.on('hit', { x: start[0], z: start[1], power: .8 }); this.#stagger(s.dir, -4); this.keep = { pose: this.now, time: .45, left: .45 }; this.#stop(s); p = this.#pose(0);
-    } this.now = this.#feel(p, dt); if (this.crushed) this.#crash();
+    } this.#feel(p, dt, () => { if (this.crushed) this.#crash(this.crushed); });
   }
-  #crash() { this.crushed = false; this.on('hit', { x: this.root[0], z: this.root[1], power: 2.5 }); this.#fall('crash'); }
+  // He runs into a house, or into the other fighter, whom it throws down too: from there on both are bodies, and how they meet is up to the physics.
+  #crash(wall) { const other = wall.of; this.crushed = null; this.on(other ? 'clash' : 'hit', { x: this.root[0], z: this.root[1], power: 2.5, other }); this.#fall('crash'); other?.struck(); }
+  struck() { if (this.mode === 'feet' || this.mode === 'skid') this.#fall('struck'); }
   // He runs into something at walking speed: the foot comes down where it is, and he stands.
   #stop(s) { const F = this.feet[s.foot], other = s.foot === '_l' ? '_r' : '_l'; this.speed = 0; if (F.swing) { F.swing = false; F.done = 0; this.#close(s.foot); this.stride.u = .3; } else this.#close(s.foot); const o = this.feet[other]; o.swing = false; o.done = 0; }
 
@@ -215,9 +232,10 @@ export class Walker {
     const swing = ease((k.time - (k.off._l.since || 0)) / (k.caught ? .75 : .5)); this.mixed = {}; for (const [c, w] of Object.entries(k.mixed)) this.mixed[c] = w * (1 - set); this.mixed.idle = (this.mixed.idle || 0) + set; this.phase = k.phase;
     for (const q of SIDES) { const F = this.feet[q], o = k.off[q], n = this.#to([0, 0], this.#neutral(q)), along = (q === k.front ? ahead : behind) + (side ? n[0] * d[0] + n[1] * d[1] : 0) * .5, wide = [n[0] - d[0] * (n[0] * d[0] + n[1] * d[1]), n[1] - d[1] * (n[0] * d[0] + n[1] * d[1])], goal = [wide[0] * 1.15 + d[0] * along, wide[1] * 1.15 + d[1] * along]; F.at = [0, 1].map(i => this.root[i] + blend(o.from[i], goal[i], swing)); F.lift = o.lift * (1 - swing) + (q === k.front ? 1 : .4) * 4 * sin(Math.PI * swing) * (o.since ? 1 : .5); F.pitch = blend(o.pitch, side ? 0 : q === k.front ? -7 * WAYS[k.way][1] : 10 * WAYS[k.way][1], swing); F.weight = 1; F.swing = false; }
     this.rate *= exp(-dt * 4); this.face += this.rate * dt; for (const q of SIDES) this.feet[q].face += (this.face - this.feet[q].face) * min(1, dt * 5); this.push = [0, 0]; this.lean = [0, 0, 0, 0]; k.low = (k.low || 0) + (k.reach - (k.low || 0)) * min(1, dt * 5); const drop = H * (.13 + .1 * k.low) * set; let p = this.#pose(0, P => { const w = WAYS[k.way], t = k.lean * set; P.pelvis = [P.pelvis[0] + w[0] * sin(t) * H * .2, P.pelvis[1] - drop, P.pelvis[2] + w[1] * sin(t) * H * .2, ...qmul(qexp([w[1] * t * .8, 0, -w[0] * t * .8]), P.pelvis.slice(3))]; P.waist = qmul(qexp([w[1] * t * .5, 0, -w[0] * t * .5]), P.waist); });
-    if (k.speed > .5 && this.#against(p)) { this.on('hit', { x: this.root[0], z: this.root[1], power: k.speed > 8 ? 2 : .7 }); if (k.speed > 8) return this.#fall('crash'); this.root = was; k.speed = 0; } this.now = this.#feel(p, dt); if (this.crushed) return this.#crash();
+    const wall = k.speed > .5 && this.#against(p); if (wall) { if (k.speed > 8 && wall.of) return this.#crash(wall); this.on('hit', { x: this.root[0], z: this.root[1], power: k.speed > 8 ? 2 : .7, other: wall.of }); if (k.speed > 8) return this.#fall('crash'); this.root = was; k.speed = 0; } this.#feel(p, dt, () => { if (this.crushed) return this.#crash(this.crushed);
     if (k.lean > .62 || k.lean < -.6) return this.#fall('topple'); if (SIDES.some(q => this.ground.inside(...this.feet[q].at) < -3)) return this.#fall('edge');
     if (k.speed <= .05 && abs(k.lean) < .09 && abs(k.turn) < .12) { this.mode = 'feet'; this.skid = null; this.stride = { way: k.way }; this.speed = 0; this.go = [0, 0]; for (const q of SIDES) this.feet[q].lift = 0; this.#close(k.front === '_l' ? '_r' : '_l', true); this.mixed = { idle: 1 }; this.settle = drop; this.stride.mixed = { idle: 1 }; this.keep = { pose: this.now, time: .5, left: .5 }; }
+    });
   }
 
   // ---- On the ground, or on the way there
@@ -230,10 +248,12 @@ export class Walker {
   #body(dt) {
     const D = this.doll; this.fell += dt; if (this.asleep > 0 && (this.asleep -= dt) <= 0) this.#tone();
     if (this.down && this.energy > 0 && this.#want()) { const have = this.energy; this.energy = max(0, have - RULES.getUp); D.read(); this.rise = new Rise(D, this.body.rise, { pace: blend(...RULES.pace, have / RULES.full), help: RULES.help, blocked: (x, z) => this.hit([x, z], 9) }); this.state = 'rising'; this.pending = null; this.on('rise'); }
-    const result = this.rise?.step(dt), old = D.go; this.world.step(dt); D.read(); this.now = { ...D.pose() }; this.root = [D.at.pelvis.pos[0], D.at.pelvis.pos[2]]; const jolt = D.go[1] - old[1]; if (!this.rise && jolt > .8 && this.clock - (this.bumped || 0) > .25) { this.bumped = this.clock; this.on('step', { x: D.mid[0], z: D.mid[2], power: min(3, .6 + jolt * .8) }); }
+    const result = this.rise?.step(dt), old = D.go; this.bodily = true; this.then = () => {
+    D.read(); this.now = { ...D.pose() }; this.root = [D.at.pelvis.pos[0], D.at.pelvis.pos[2]]; const jolt = D.go[1] - old[1]; if (!this.rise && jolt > .8 && this.clock - (this.bumped || 0) > .25) { this.bumped = this.clock; this.on('step', { x: D.mid[0], z: D.mid[2], power: min(3, .6 + jolt * .8) }); }
     this.calm = D.restless < 3 ? this.calm + dt : 0; if (D.mid[1] < RULES.gone) { this.#ended(); D.sleep(); this.mode = 'gone'; this.wait = RULES.back; this.on('gone'); return; }
     if (result === 'failed') { this.#ended(); this.state = 'falling'; this.fell = 0; this.calm = 0; this.#tone(); this.on('failed'); }
     if (result === 'up') { this.face = this.rise.face; this.#ended(); D.sleep(); const i = sample(this.body.clips.idle, this.clock / this.body.clips.idle.time).pelvis, o = this.#to([0, 0], [i[0], i[2]]); this.root = [D.at.pelvis.pos[0] - o[0], D.at.pelvis.pos[2] - o[1]]; this.mode = 'feet'; this.state = ''; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; for (const s of SIDES) this.feet[s] = { at: this.#to(this.root, this.#neutral(s)), face: this.face, weight: 0, lift: 0, pitch: 0, swing: false, done: 0 }; this.keep = { pose: this.now, time: .6, left: .6 }; this.on('up'); }
+    };
   }
 }
 

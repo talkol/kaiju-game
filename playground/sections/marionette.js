@@ -9,6 +9,7 @@ import { TIERS } from '../tiers.js';
 import * as Fighter from '../fighter.js';
 import { chosen, choose } from '../chosen.js';
 import { choice, part } from '../choice.js';
+import { talking } from '../dialog.js';
 import { Poser } from '../poser.js';
 import { body } from '../body.js';
 import { View, VIEWS } from './marionette-view.js';
@@ -138,7 +139,7 @@ export async function open(main) {
   // ---- Buttons and keys
   on($('undo'), 'click', undo); on($('again'), 'click', again); on($('view'), 'click', () => puppet && look(TURNS[(turn + 1) % TURNS.length])); on(list, 'change', () => pick(list.value || null, S.touch));
   on(document, 'keydown', e => {
-    if (!puppet) return; if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo(); return; }
+    if (!puppet || talking()) return; if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo(); return; }
     if (e.key === 'Escape') { if (S.act?.kind === 'pose') { release(true); S.act = fingers.size ? { kind: 'spent' } : null; } else if (!S.act) pick(null); return; }
     if (!e.defaultPrevented && !e.metaKey && !e.ctrlKey && S.picked && !S.act && !e.target.closest('input, select, [role=radio], [role=slider]')) mode().key(e);
   });

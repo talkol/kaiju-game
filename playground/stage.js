@@ -68,7 +68,7 @@ const joined = list => { const g = new THREE.BufferGeometry(), out = { position:
   g.setAttribute('position', new THREE.Float32BufferAttribute(out.position, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(out.normal, 3)); g.setIndex(out.index); return g; };
 
 export class Stage {
-  constructor(canvas) { this.canvas = canvas; this.look = 'medium'; this.eye = 'game'; this.scene = new THREE.Scene(); this.fighter = null; this.wire = false; this.busy = false; this.gpu = this.wait = null; this.frames = 0; }      // gpu: ms the graphics chip works on a picture, where the browser tells. wait: ms until it is done with one, where it does not
+  constructor(canvas) { this.canvas = canvas; this.look = 'medium'; this.eye = 'game'; this.scene = new THREE.Scene(); this.fighter = null; this.fighters = []; this.wire = false; this.busy = false; this.gpu = this.wait = null; this.frames = 0; }      // gpu: ms the graphics chip works on a picture, where the browser tells. wait: ms until it is done with one, where it does not
 
   // `webgl` leaves WebGPU out, to test what older browsers get.
   async start({ webgl = false } = {}) {
@@ -109,12 +109,12 @@ export class Stage {
   thump(x, z, power = 1) { this.arena?.thump(x, z, power); if (power >= HARD) this.#loses(x, z, power); }
   // After a hard fall something comes loose where he hit the ground: sparks and steam from a machine, glowing fluid from a creature (`loses` in fighter.json).
   #loses(x, z, power) {
-    const f = this.#all.find(f => f.group.visible && f.info.loses); if (!f) return; const at = new THREE.Vector3(), best = { far: Infinity }; for (const j of Object.values(f.joints)) { j.getWorldPosition(at); const far = Math.hypot(at.x - x, at.z - z) + at.y; if (far < best.far) Object.assign(best, { far, at: at.toArray() }); }
-    const [mx, , mz] = this.#where()[0], out = [best.at[0] - mx, 14, best.at[2] - mz]; for (const kind of f.info.loses) this.burst(kind, { at: [best.at[0], Math.max(2, best.at[1]), best.at[2]], out, power: power * .5, colour: kind === 'fluid' ? f.info.blood : undefined });
+    const away = f => { const m = f.joints.pelvis.matrixWorld.elements; return Math.hypot(m[12] - x, m[14] - z); }, f = this.#all.filter(f => f.group.visible).sort((a, b) => away(a) - away(b))[0]; if (!f?.info.loses) return; const at = new THREE.Vector3(), best = { far: Infinity }; for (const j of Object.values(f.joints)) { j.getWorldPosition(at); const far = Math.hypot(at.x - x, at.z - z) + at.y; if (far < best.far) Object.assign(best, { far, at: at.toArray() }); }
+    const { 12: mx, 14: mz } = f.joints.pelvis.matrixWorld.elements, out = [best.at[0] - mx, 14, best.at[2] - mz]; for (const kind of f.info.loses) this.burst(kind, { at: [best.at[0], Math.max(2, best.at[1]), best.at[2]], out, power: power * .5, colour: kind === 'fluid' ? f.info.blood : undefined });
   }
   // A machine lets off steam now and then, wherever it stands (`vents` in fighter.json).
   #breathe() { const now = this.bursts.now; for (const f of this.#all) { const V = f.info.vents; if (!V || !f.group.visible) continue; f.breath ??= now + 2.5; if (now < f.breath) continue; f.breath = now + 4 + 3 * Math.random(); for (const v of V) { const j = f.joints[v.joint], at = new THREE.Vector3(...v.at).applyMatrix4(j.matrixWorld), out = new THREE.Vector3(...v.out).transformDirection(j.matrixWorld); this.burst('steam', { at: at.toArray(), out: out.toArray(), power: .25 }); } } }
-  get #all() { return (this.all || [this.fighter]).filter(Boolean); }
+  get #all() { return this.fighters; }
   // Something flies off: sparks, steam, spray, fluid or glass (bursts.js). `at` and `out` are [x, y, z]. Sparks and glowing fluid also throw light on what is near.
   burst(kind, how) { this.bursts?.burst(kind, how); this.#flash(kind, how); }
   #flash(kind, { at, out = [0, 1, 0], power = 1, colour }) { const { light } = KINDS[kind]; if (light) this.flashes.add({ at, out, power, light, colour }); }
@@ -172,8 +172,9 @@ export class Stage {
   // A staged picture, as in cinematic mode, and back. No shader changes, so it can happen at any moment.
   staged(on) { this.eye = on ? 'cinema' : 'game'; if (this.film) this.film.eye = this.eye; }
 
-  show(fighter) { if (this.fighter) this.scene.remove(this.fighter.group); this.fighter = fighter; this.bursts?.clear(); this.flashes?.clear(); if (fighter) { this.scene.add(fighter.group); this.wires(this.wire); } }
-  wires(on) { this.wire = on; this.fighter?.wires(on); }
+  // One fighter or several. `fighter` is the first of them, the player's own.
+  show(...fighters) { for (const f of this.fighters) this.scene.remove(f.group); this.fighters = fighters.filter(Boolean); this.fighter = this.fighters[0] ?? null; this.bursts?.clear(); this.flashes?.clear(); for (const f of this.fighters) this.scene.add(f.group); this.wires(this.wire); }
+  wires(on) { this.wire = on; for (const f of this.fighters) f.wires(on); }
 
   // This screen: width and height in points, and pixels per point.
   get screen() { return [this.canvas.clientWidth, this.canvas.clientHeight, devicePixelRatio || 1]; }

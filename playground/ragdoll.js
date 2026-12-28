@@ -36,13 +36,14 @@ function blockOf(rim, down) {
 }
 
 export class Ragdoll {
-  constructor(world, skeleton, shape, resting) {
+  // Two fighters in one world need a `group` each, or the parts of one would not feel those of the other.
+  constructor(world, skeleton, shape, resting, group = 0) {
     const J = this.J = world.J, S = this.S = skeleton; Object.assign(this, { world, shape, part: {}, joint: {}, B: world.bodies }); this.v = new J.Vec3(); this.w = new J.Vec3(); this.p = new J.RVec3(); this.q = new J.Quat(0, 0, 0, 1);
     const at = this.at = S.world(resting.turns, resting.pelvis), filter = this.filter = new J.GroupFilterTable(ORDER.length); this.pairs = []; for (let i = 0; i < ORDER.length; i++) for (let k = 0; k < i; k++) if (this.#apart(ORDER[i], ORDER[k], at)) this.pairs.push([i, k]); else filter.DisableCollision(i, k);
     ORDER.forEach((j, i) => {
       const H = new J.ConvexHullShapeSettings(); H.mMaxConvexRadius = .1; for (const [x, y, z] of shape.hull[j]) { this.v.Set(x, y, z); H.mPoints.push_back(this.v); } const r = H.Create(); if (r.HasError()) throw new Error(`${j}: ${r.GetError().c_str()}`);
       const C = new J.BodyCreationSettings(r.Get(), this.#place(at[j].pos), this.#turn(at[j].quat), J.EMotionType_Dynamic, MOVING); C.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia; C.mMassPropertiesOverride.mMass = shape.mass[j]; C.mInertiaMultiplier = j.startsWith('elbow') || j.startsWith('ankle') || j === 'neck' ? 1.6 : 1.15;
-      const G = new J.CollisionGroup(filter, 0, i); C.mCollisionGroup = G; C.mFriction = 1; C.mRestitution = .02; C.mLinearDamping = .01; C.mAngularDamping = .25; C.mMaxLinearVelocity = 200; C.mMaxAngularVelocity = 12; C.mAllowSleeping = false; C.mMotionQuality = j === 'elbow_r' || j === 'elbow_l' ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
+      const G = new J.CollisionGroup(filter, group, i); C.mCollisionGroup = G; C.mFriction = 1; C.mRestitution = .02; C.mLinearDamping = .01; C.mAngularDamping = .25; C.mMaxLinearVelocity = 200; C.mMaxAngularVelocity = 12; C.mAllowSleeping = false; C.mMotionQuality = j === 'elbow_r' || j === 'elbow_l' ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
       this.part[j] = this.B.CreateBody(C); J.destroy(C); J.destroy(G);
     });
     this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); for (const j of ORDER) if (JOINTS[j].parent) this.joint[j] = this.#join(j); this.asleep = true;
@@ -81,15 +82,18 @@ export class Ragdoll {
   // The animations bring the Kaiju's arms a little into his head, so while he is held they do not feel it.
   #head(on) { const n = ORDER.indexOf('neck'); for (const [i, k] of this.pairs) if (i === n && ARMS.includes(ORDER[k]) || k === n && ARMS.includes(ORDER[i])) { if (on) this.filter.EnableCollision(i, k); else this.filter.DisableCollision(i, k); } }
   // One step of the simulation while he is held. `to` is the pose of the animation now, `from` the one a step ago. An arm that was pushed aside comes back at
-  // `back` rounds a second, at most `fast` radians a second. Returns the pose with the arms where they really are.
-  follow(to, from, dt, { back = 5, fast = 1.6 } = {}) {
+  // `back` rounds a second, at most `fast` radians a second. `lead` comes before the step of the world, and `follow` after it returns the pose with the arms
+  // where they really are.
+  lead(to, from, dt, { back = 5, fast = 1.6 } = {}) {
     const S = this.S, now = S.world(to.turns, to.pelvis), was = S.world(from.turns, from.pelvis), rate = (a, b) => scale(qlog(qmul(a, qinv(b))), 1 / dt), home = (a, b) => { const e = scale(qlog(qmul(a, qinv(b))), back), l = len(e); return l > fast ? scale(e, fast / l) : e; };
     for (const j of ORDER) if (!ARMS.includes(j)) this.B.MoveKinematic(this.part[j].GetID(), this.#place(now[j].pos), this.#turn(qnorm(now[j].quat)), dt);
     for (const s of ['_l', '_r']) {
       const top = 'shoulder' + s, low = 'elbow' + s, a = this.at[top].quat, b = this.at[low].quat, go = scale(sub(now[top].pos, was[top].pos), 1 / dt), w = add(rate(now[top].quat, was[top].quat), home(was[top].quat, a)); this.#swing(top, a, go, w);
       const old = qmul(a, from.turns[low]), next = qmul(qmul(qexp(scale(w, dt)), a), to.turns[low]); this.#swing(low, b, add(go, cross(w, qrot(a, S.rest[low].pos))), add(rate(next, old), home(old, b)));
     }
-    this.world.step(dt); this.read(); const turns = { ...to.turns }; for (const s of ['_l', '_r']) { turns['shoulder' + s] = qnorm(qmul(qinv(now.waist.quat), this.at['shoulder' + s].quat)); turns['elbow' + s] = qnorm(qmul(qinv(this.at['shoulder' + s].quat), this.at['elbow' + s].quat)); }
+  }
+  follow(to) {
+    this.read(); const waist = this.S.world(to.turns, to.pelvis).waist.quat, turns = { ...to.turns }; for (const s of ['_l', '_r']) { turns['shoulder' + s] = qnorm(qmul(qinv(waist), this.at['shoulder' + s].quat)); turns['elbow' + s] = qnorm(qmul(qinv(this.at['shoulder' + s].quat), this.at['elbow' + s].quat)); }
     this.off = max(...ARMS.map(j => len(qlog(qmul(turns[j], qinv(to.turns[j])))))); return { ...to, turns };
   }
   // Gives a part a speed at its joint and a turn.

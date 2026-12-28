@@ -7,11 +7,11 @@ const PAGE = `
 <div class="mn-seats" id="seats"></div>
 <button type="button" id="start">Start simulation</button>`;
 
-export function menu(el, modes, people, { changed, start }) {
-  el.innerHTML = PAGE; const seats = el.querySelector('#seats'), ready = people.filter(p => p.ready); let mode = null;
+export function menu(el, modes, all, { changed, start }) {
+  el.innerHTML = PAGE; const seats = el.querySelector('#seats'); let mode = null;
   const face = p => { if (!p.ready) return part('small', 'Not modelled yet'); const i = new Image(); i.src = new URL(`fighters/${p.look ?? p.id}/portrait.jpg`, import.meta.url); i.alt = ''; i.draggable = false; return i; };
-  function seat({ id, name }) {
-    const box = document.createElement('section'), row = document.createElement('div'), title = part('h2', name); title.id = 'mn-' + id; row.className = 'mn-people'; row.dataset.seat = id; row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-labelledby', title.id); box.append(title, row);
+  function seat({ id, name, kind }) {      // `kind`: only Jaegers or only Kaiju can sit here
+    const people = all.filter(p => !kind || p.kind === kind), ready = people.filter(p => p.ready), box = document.createElement('section'), row = document.createElement('div'), title = part('h2', name); title.id = 'mn-' + id; row.className = 'mn-people'; row.dataset.seat = id; row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-labelledby', title.id); box.append(title, row);
     if (!ready.some(p => p.id === chosen()[id])) choose({ [id]: ready[0].id });
     const mark = choice(row, people.map(p => ({ id: p.id, off: !p.ready, parts: [face(p), part('strong', p.name)] })), v => { choose({ [id]: v }); mark(v); }); mark(chosen()[id]); return box;
   }
