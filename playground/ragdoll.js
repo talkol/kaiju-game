@@ -7,6 +7,7 @@ import start from './lib/jolt/jolt-physics.wasm.js';
 import { JOINTS, ORDER } from './rig.js';
 import { RAD, add, cross, dot, len, max, min, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sub } from './turns.js';
 
+export const ARMS = ['shoulder_l', 'elbow_l', 'shoulder_r', 'elbow_r'];
 const STILL = 0, MOVING = 1;      // the two layers: what never moves, and his parts
 let engine; export const load = () => engine ||= start({ locateFile: f => (typeof process === 'object' && process.versions?.node ? decodeURIComponent(new URL('./lib/jolt/' + f, import.meta.url).pathname) : new URL('./lib/jolt/' + f, import.meta.url).href) });
 
@@ -65,12 +66,34 @@ export class Ragdoll {
 
   // Puts every part where a pose has it. `before` is the pose a moment `ago`, from which every part gets its speed.
   wake(pose, before = null, ago = 1 / 60) {
-    const J = this.J, now = this.S.world(pose.turns, pose.pelvis), was = before && this.S.world(before.turns, before.pelvis);
+    this.#let(); const J = this.J, now = this.S.world(pose.turns, pose.pelvis), was = before && this.S.world(before.turns, before.pelvis);
     for (const j of ORDER) { const b = this.part[j], id = b.GetID(), A = now[j]; if (this.asleep) this.B.AddBody(id, J.EActivation_Activate); let v = [0, 0, 0], w = v; if (was) { v = scale(sub(A.pos, was[j].pos), 1 / ago); w = scale(qlog(qmul(A.quat, qinv(was[j].quat))), 1 / ago); }
       const c = b.GetShape().GetCenterOfMass(), arm = qrot(A.quat, [c.GetX(), c.GetY(), c.GetZ()]), u = add(v, cross(w, arm)); this.v.Set(...u); this.w.Set(...w); this.B.SetPositionRotationAndVelocity(id, this.#place(A.pos), this.#turn(qnorm(A.quat)), this.v, this.w); }
     if (this.asleep) for (const { joint } of Object.values(this.joint)) this.world.system.AddConstraint(joint); this.asleep = false; for (const { joint } of Object.values(this.joint)) joint.ResetWarmStart(); this.read();
   }
-  sleep() { if (this.asleep) return; for (const { joint } of Object.values(this.joint)) this.world.system.RemoveConstraint(joint); for (const j of ORDER) this.B.RemoveBody(this.part[j].GetID()); this.asleep = true; }
+  sleep() { this.#let(); if (this.asleep) return; for (const { joint } of Object.values(this.joint)) this.world.system.RemoveConstraint(joint); for (const j of ORDER) this.B.RemoveBody(this.part[j].GetID()); this.asleep = true; }
+
+  // On his feet the animation moves him and only his arms are real bodies: they follow it, and what is in their way pushes them aside.
+  hold(pose, before) {
+    const J = this.J; this.wake(pose, before); this.limp(0); for (const j of ORDER) { const id = this.part[j].GetID(), arm = ARMS.includes(j); this.B.SetMotionType(id, arm ? J.EMotionType_Dynamic : J.EMotionType_Kinematic, J.EActivation_Activate); if (arm) { this.B.SetGravityFactor(id, 0); this.B.SetFriction(id, 0); this.B.SetMotionQuality(id, J.EMotionQuality_Discrete); } } this.#head(false); this.held = null; this.holding = true;
+  }
+  #let() { if (!this.holding) return; this.holding = false; for (const j of ORDER) { const id = this.part[j].GetID(); this.B.SetMotionType(id, this.J.EMotionType_Dynamic, this.J.EActivation_Activate); this.B.SetGravityFactor(id, 1); this.B.SetFriction(id, 1); if (j.startsWith('elbow')) this.B.SetMotionQuality(id, this.J.EMotionQuality_LinearCast); } this.#head(true); }
+  // The animations bring the Kaiju's arms a little into his head, so while he is held they do not feel it.
+  #head(on) { const n = ORDER.indexOf('neck'); for (const [i, k] of this.pairs) if (i === n && ARMS.includes(ORDER[k]) || k === n && ARMS.includes(ORDER[i])) { if (on) this.filter.EnableCollision(i, k); else this.filter.DisableCollision(i, k); } }
+  // One step of the simulation while he is held. `to` is the pose of the animation now, `from` the one a step ago. An arm that was pushed aside comes back at
+  // `back` rounds a second, at most `fast` radians a second. Returns the pose with the arms where they really are.
+  follow(to, from, dt, { back = 5, fast = 1.6 } = {}) {
+    const S = this.S, now = S.world(to.turns, to.pelvis), was = S.world(from.turns, from.pelvis), rate = (a, b) => scale(qlog(qmul(a, qinv(b))), 1 / dt), home = (a, b) => { const e = scale(qlog(qmul(a, qinv(b))), back), l = len(e); return l > fast ? scale(e, fast / l) : e; };
+    for (const j of ORDER) if (!ARMS.includes(j)) this.B.MoveKinematic(this.part[j].GetID(), this.#place(now[j].pos), this.#turn(qnorm(now[j].quat)), dt);
+    for (const s of ['_l', '_r']) {
+      const top = 'shoulder' + s, low = 'elbow' + s, a = this.at[top].quat, b = this.at[low].quat, go = scale(sub(now[top].pos, was[top].pos), 1 / dt), w = add(rate(now[top].quat, was[top].quat), home(was[top].quat, a)); this.#swing(top, a, go, w);
+      const old = qmul(a, from.turns[low]), next = qmul(qmul(qexp(scale(w, dt)), a), to.turns[low]); this.#swing(low, b, add(go, cross(w, qrot(a, S.rest[low].pos))), add(rate(next, old), home(old, b)));
+    }
+    this.world.step(dt); this.read(); const turns = { ...to.turns }; for (const s of ['_l', '_r']) { turns['shoulder' + s] = qnorm(qmul(qinv(now.waist.quat), this.at['shoulder' + s].quat)); turns['elbow' + s] = qnorm(qmul(qinv(this.at['shoulder' + s].quat), this.at['elbow' + s].quat)); }
+    this.off = max(...ARMS.map(j => len(qlog(qmul(turns[j], qinv(to.turns[j])))))); return { ...to, turns };
+  }
+  // Gives a part a speed at its joint and a turn.
+  #swing(j, quat, go, w) { const c = this.part[j].GetShape().GetCenterOfMass(), v = add(go, cross(w, qrot(quat, [c.GetX(), c.GetY(), c.GetZ()]))); this.v.Set(...v); this.w.Set(...w); this.B.SetLinearAndAngularVelocity(this.part[j].GetID(), this.v, this.w); }
 
   // Every joint pulls towards a pose. `strength` (0 to 1, one for all or one each) scales the torque it may use, `pace` how fast it closes in, in rounds a second.
   drive(turns, { strength = 1, pace = 1.2, damping = 1 } = {}) {

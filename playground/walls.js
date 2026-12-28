@@ -1,0 +1,39 @@
+// How the parts of a fighter meet buildings while he is on his feet. A building is an upright box, and a part is the same convex shape as in ragdoll.js.
+// No interface and no 3D library, so the game and Node can use this file as it is.
+//
+// Everything here is seen from above, for one height at a time: only what is lower than the roof can meet a wall.
+import { RAD, abs, add, cos, floor, max, min, qrot, sin } from './turns.js';
+
+const ROUND = 72, SINES = Float32Array.from({ length: ROUND }, (_, i) => sin(i * 360 / ROUND * RAD)), COSINES = Float32Array.from({ length: ROUND }, (_, i) => cos(i * 360 / ROUND * RAD)), RINGS = Array.from({ length: ROUND }, (_, i) => [sin(i * 360 / ROUND * RAD), cos(i * 360 / ROUND * RAD)]), WAYS = RINGS.filter((_, i) => i % 3 === 0);      // directions as [x, z], from +z towards +x
+
+// The points of a part that lie below a roof, and where its edges go through the height of the roof.
+export function below(points, roof) {
+  const low = points.filter(p => p[1] <= roof); if (!low.length || low.length === points.length) return low; const out = [...low];
+  for (const a of low) for (const b of points) if (b[1] > roof) { const t = (roof - a[1]) / (b[1] - a[1]); out.push([a[0] + (b[0] - a[0]) * t, roof, a[2] + (b[2] - a[2]) * t]); } return out;
+}
+// The points of a part in the world.
+export const placed = (hull, { pos, quat }) => hull.map(v => add(pos, qrot(quat, v)));
+
+// How far some points are from a building, less than nothing inside it, and the shortest way out: [metres, x, z].
+export function apart(points, [bx, bz, w, d]) {
+  let best = -Infinity, way = WAYS[0]; for (const n of WAYS) { let least = Infinity; for (const p of points) { const v = p[0] * n[0] + p[2] * n[1]; if (v < least) least = v; } const gap = least - (bx * n[0] + bz * n[1] + abs(n[0]) * w + abs(n[1]) * d); if (gap > best) { best = gap; way = n; } } return [best, way[0], way[1]];
+}
+// The nearest of several parts, each a list of points in the world.
+export function nearest(parts, wall) { let best = [Infinity, 0, 0]; for (const p of parts) { const low = below(p, wall[4]); if (!low.length) continue; const g = apart(low, wall); if (g[0] < best[0]) best = g; } return best; }
+
+// The room that he takes up over a whole movement, for every height of roof: how far each part reaches in every direction, seen from the point under him.
+export class Room {
+  // `poses` are lists of parts, each a list of points, as he stands at 0, 0 and looks along +z.
+  constructor(poses) { this.poses = poses; this.roofs = new Map(); }
+  reach(roof) {
+    let R = this.roofs.get(roof); if (R) return R; R = []; const n = this.poses[0].length;
+    for (let i = 0; i < n; i++) {
+      const far = new Float32Array(ROUND).fill(-Infinity), put = (x, z) => { for (let k = 0; k < ROUND; k++) { const v = x * SINES[k] + z * COSINES[k]; if (v > far[k]) far[k] = v; } };
+      for (const parts of this.poses) { const P = parts[i]; for (const a of P) if (a[1] <= roof) { put(a[0], a[2]); for (const b of P) if (b[1] > roof) { const t = (roof - a[1]) / (b[1] - a[1]); put(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t); } } } if (far[0] > -Infinity) R.push(far);
+    } this.roofs.set(roof, R); return R;
+  }
+  // How far he is from a building when he stands at x, z and looks `face` degrees from +z towards +x, and the shortest way out.
+  from([x, z], face, [bx, bz, w, d, roof]) {
+    let best = [Infinity, 0, 0]; for (const far of this.reach(roof)) { let most = -Infinity, way = WAYS[0]; for (let k = 0; k < WAYS.length; k++) { const n = WAYS[k], a = (((k * 3 + ROUND / 2) - face * ROUND / 360) % ROUND + ROUND) % ROUND, i = floor(a), f = a - i, reach = far[i] + (far[(i + 1) % ROUND] - far[i]) * f, gap = (x - bx) * n[0] + (z - bz) * n[1] - reach - abs(n[0]) * w - abs(n[1]) * d; if (gap > most) { most = gap; way = n; } } if (most < best[0]) best = [most, way[0], way[1]]; } return best;
+  }
+}
