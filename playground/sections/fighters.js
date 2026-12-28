@@ -18,7 +18,7 @@ const VIEWS = { picture: 'Picture', front: 'Front', left: 'His left', back: 'Bac
 const ORBIT = { front: [0, 38], left: [90, 38], back: [180, 38], right: [-90, 38], fight: [205, 60, 300, 43, 37], head: [24, 74, 62, 73] };
 const PLACES = { dawn: 'City', arena: 'Ruined city', studio: 'Plain' }, SPOT = { x: 40, z: 16, face: 70 }, NEARER = .72;      // where he stands in the ruined city, and how much nearer the camera comes there: no house gets between him and any of the views
 // What the player can set off to look at it: a burst from one of his joints, or something heavy that hits the ground of the ruined city.
-const PLAY = { ...Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name])), thump: 'Shockwave' }, FROM = { sparks: ['elbow_l', 1.2], steam: ['shoulder_r', 1], spray: ['knee_l', .9], fluid: ['shoulder_l', 1.4], glass: [null, 1.6] };
+const PLAY = { ...Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name])), thump: 'Shockwave' }, FROM = { sparks: ['elbow_l', 1.2], steam: ['shoulder_r', 1], spray: ['knee_l', .9], fluid: ['shoulder_l', 1.4], drip: ['elbow_l', 1.2], fire: ['shoulder_l', 1.2], smoke: ['shoulder_r', 1], scrap: ['shoulder_l', 1.2], glass: [null, 1.6] };
 const options = o => Object.entries(o).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 const whole = n => Math.round(n).toLocaleString('en-US');
 
@@ -109,7 +109,7 @@ export async function open(main) {
   function play(kind) {
     if (!shown) return; const to = camera.position.clone().sub(hold.target).setY(0).normalize(), side = new THREE.Vector3(to.z, 0, -to.x); shown.group.updateMatrixWorld(true); const { x, z } = place(); wake();
     if (kind === 'thump') return stage.thump(x + to.x * 34 + side.x * 22, z + to.z * 34 + side.z * 22, 3); const [joint, power] = FROM[kind], at = new THREE.Vector3(), out = to.clone().multiplyScalar(.8).add(side.clone().multiplyScalar(kind === 'spray' ? .9 : .5)); out.y = kind === 'glass' ? -.1 : .45;
-    if (joint) { shown.joints[joint].getWorldPosition(at); at.addScaledVector(to, 5); if (kind === 'steam') at.y += 6; } else at.set(x, 70, z).addScaledVector(side, 26); stage.burst(kind, { at: at.toArray(), out: out.toArray(), power, colour: kind === 'fluid' ? shown.info.blood : undefined });
+    if (joint) { shown.joints[joint].getWorldPosition(at); at.addScaledVector(to, 5); if (kind === 'steam') at.y += 6; } else at.set(x, 70, z).addScaledVector(side, 26); stage.burst(kind, { at: at.toArray(), out: out.toArray(), power, colour: kind === 'fluid' || kind === 'drip' ? shown.info.blood : undefined });
   }
 
   const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', TIERS[t].triangles / 1000 + 'k')] })), v => put({ tier: v, maximal: false })); mark(S.tier);      // a tier chosen by hand ends the Maximal graphics mode

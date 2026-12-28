@@ -9,7 +9,7 @@ import { chosen, choose } from '../chosen.js';
 import { choice, part } from '../choice.js';
 import { talking } from '../dialog.js';
 import { Poser } from '../poser.js';
-import { body } from '../body.js';
+import { body, jointOf, without } from '../body.js';
 import { View, VIEWS } from './marionette-view.js';
 import { Shapes } from './marionette-shapes.js';
 import { joints } from './marionette-joints.js';
@@ -50,7 +50,7 @@ export function grid(ink = [.02, .025, .03]) {
 //   track     (C) => how he follows a pose that goes on by itself (tracking.js), if there is one
 export function posing(main, host) {
   const { canvas, views = VIEWS } = host, angles = Object.keys(views), $ = q => main.querySelector('#mr-' + q), root = main.querySelector('.mr'), pad = $('pad'), list = $('list'), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o });
-  const view = new View(), caster = new THREE.Raycaster(), hit = new THREE.Vector3(); let closed = false, fighter = null, puppet = null, poser = null, shapes = null, watch = null, track = null;
+  const view = new View(), caster = new THREE.Raycaster(), hit = new THREE.Vector3(); let cuts = [], whole = null, closed = false, fighter = null, puppet = null, poser = null, shapes = null, watch = null, track = null;
 
   // `act` is what the fingers or the mouse are doing: null, press, pose, dial, turn, move, two (fingers), or spent (waiting until all are lifted).
   // `base` is the pose in which the five parts of the Limbs mode last had him. `astray`: since then the Joints mode has had him in another one.
@@ -59,10 +59,13 @@ export function posing(main, host) {
 
   // What both modes work with. Each one is made from this, and gives back the same set of functions.
   const C = { main, $, root, S, view, on, wake, dirty: true, get closed() { return closed; }, get fighter() { return fighter; }, get track() { return track; }, get puppet() { return puppet; }, get poser() { return poser; },
-    ray: (x, y) => view.ray(x, y, caster), struck: () => caster.intersectObject(fighter.group, true).find(i => i.object.isMesh),
+    ray: (x, y) => view.ray(x, y, caster), struck: () => caster.intersectObject(fighter.group, true).find(i => i.object.isMesh && !missing(i)),
+    // What he has lost cannot be taken hold of. `there` is true for a joint that is still his.
+    there: j => !cuts.some(c => c.gone.includes(j)),
     // A point under the finger moves in a plane parallel to the picture, through the place where it was taken.
     plane: (x, y, p) => { const { back } = view.axes(), r = view.ray(x, y, caster), far = hit.set(...p).sub(r.origin).dot(back) / r.direction.dot(back); return r.origin.clone().addScaledVector(r.direction, far); },
     gaze: p => hit.set(...p).sub(view.camera.position).normalize().toArray(), begin, done, pick, words, roomy };
+  const missing = ({ object, point: p }) => { const j = jointOf(object); if (!cuts.length || !j || !puppet) return false; return !C.there(j) || cuts.some(c => c.joint === j && (puppet.local(j, p.toArray())[1] - c.y) * c.up > 0); };
   const modes = { joints: joints(C), limbs: limbs(C) }, mode = () => modes[S.mode];
 
   // ---- Undo. Every gesture is one step, in both modes, and the steps stay when the mode changes.
@@ -164,8 +167,12 @@ export function posing(main, host) {
   return { S, C, view, look, pick, change, undo, again, wake, frame, get poser() { return poser; }, get puppet() { return puppet; }, get shapes() { return shapes; }, get track() { return track; }, get shape() { return C.body; },
     // The fighter who is posed, standing. From here on it works.
     take(f) {
-      f.pose('standing'); fighter = f; C.body = body(f); poser = new Poser(f.info.poses.standing, C.body); puppet = poser.puppet; S.base = puppet.mark(); S.astray = S.mode === 'joints'; shapes = new Shapes(puppet); host.scene.add(shapes.group); track = host.track?.(C) ?? null;
+      f.pose('standing'); fighter = f; C.body = whole = body(f); poser = new Poser(f.info.poses.standing, C.body); puppet = poser.puppet; S.base = puppet.mark(); S.astray = S.mode === 'joints'; shapes = new Shapes(puppet); host.scene.add(shapes.group); track = host.track?.(C) ?? null;
       words(); size(); look(angles[0], false); watch = new ResizeObserver(size); watch.observe(canvas); on(document, 'visibilitychange', wake);
+    },
+    // From now on he is without these limbs (body.js, `without`), or whole again with an empty list. What was being done ends, and he can be taken hold of only where he still is.
+    lose(list) {
+      if (!list.length && !cuts.length) return; this.quiet(); cuts = list; C.body = cuts.length ? without(whole, cuts, fighter.info.poses.standing) : whole; poser = new Poser(fighter.info.poses.standing, C.body); puppet = poser.puppet; S.base = puppet.mark(); S.astray = S.mode === 'joints'; S.heart = null; const seen = shapes.group.visible; shapes.group.removeFromParent(); shapes = new Shapes(puppet); shapes.group.visible = seen; host.scene.add(shapes.group); track = host.track?.(C) ?? null; dress(); words();
     },
     // What still moves in him by itself, after a drag was let go, gets to its end at once.
     finish() { for (let i = 0; i < 300 && mode().step(1 / 60); i++); },

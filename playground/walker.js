@@ -21,7 +21,7 @@ export const RULES = {
   off: 8, aside: 18,                                       // how far he moves off in a stride where he has less room than that, and at most in his last stride or where he turns, in metres
   feel: 7,                                                // from this distance his arms feel a wall, in metres
   graze: [.35, .62],                                      // he walks, or runs, along a wall and not into it, if at least this share of his way is left
-  help: .6, pace: [1.3, 1.9],                              // getting up: the most help from outside, as a share of his weight, and how fast, without and with full energy
+  help: .6, lame: .12, pace: [1.3, 1.9],                   // getting up: the most help from outside, as a share of his weight, on two legs and when they do not carry him, and how fast, without and with full energy
   heavy: 1.6,                                             // so much longer an arm takes while he walks, because there it does not lag behind its goal
   hold: 1.5, back2: 1.2,                                  // how long he keeps an arm where a move has put it while he walks on, and how long it takes to come back
   gone: -75, back: 3,                                     // below this height he has fallen into the chasm; and after how long he stands at the start again
@@ -35,7 +35,8 @@ const TRUNK = ORDER.filter(j => !j.startsWith('elbow')), BODY = ORDER.filter(j =
 export class Walker {
   // `ground` has the rim, the solids, inside(x, z) and the start, and for two fighters the `world` they share and a `group` each (ring.js). `on` hears what happens: step, tired, skid, fall, hit, up, out, gone, back.
   constructor(J, skeleton, body, ground, on = () => {}) {
-    Object.assign(this, { S: skeleton, body, ground, on, held: {}, wheel: {}, moving: [], queue: null, bills: [], gain: RULES.gain, pending: null, last: {}, clock: 0, nudged: -9, energy: RULES.full, seed: 7 }); this.world = ground.world || new World(J, { rim: ground.rim, solids: ground.solids }); this.walls = this.houses = ground.solids.filter(s => s[4] > 7); this.others = new Map(); this.company = false;
+    Object.assign(this, { S: skeleton, body, ground, on, held: {}, wheel: {}, moving: [], queue: null, bills: [], gain: RULES.gain, pending: null, last: {}, clock: 0, nudged: -9, energy: RULES.full, seed: 7, gait: 1, lame: false });      // `gait`: how fast he walks, less with damaged legs, and `lame`: they do not carry him any more (ring.js)
+    this.world = ground.world || new World(J, { rim: ground.rim, solids: ground.solids }); this.walls = this.houses = ground.solids.filter(s => s[4] > 7); this.others = new Map(); this.company = false;
     this.tall = sample(body.clips.idle, 0).pelvis[1]; this.facts = {}; for (const [name, c] of Object.entries(body.clips)) { const w = c.way, f = s => sample(c, s === '_l' ? 0 : .5)['foot' + s], along = (s, p) => { const q = sample(c, p + (s === '_l' ? 0 : .5))['foot' + s]; return q[0] * w[0] + q[1] * w[1] + 2 * c.step * p; }; this.facts[name] = { speed: 2 * c.step / c.time, land: { _l: f('_l'), _r: f('_r') }, along }; }
     this.rooms = {}; this.place();
     // What it takes to know the room he needs is worked out bit by bit while he stands and walks, so that no single step takes long.
@@ -76,7 +77,7 @@ export class Walker {
   finish() { const f = this.then; this.then = null; this.bodily = false; f?.(); }
   start() {
     this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; this.before = this.now; this.was = this.root; if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + this.gain * dt); this.#charge(dt);
-    if (this.mode === 'feet') this.#walk(dt); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'act') this.#acting(dt); else if (this.mode === 'shift') this.#shifting(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); }
+    if (this.mode === 'feet') this.#walk(dt * this.gait); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'act') this.#acting(dt); else if (this.mode === 'shift') this.#shifting(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); }
   }
   // The pose between the last two steps, for the drawing.
   pose(part = 1) { const a = this.before, b = this.now; if (part >= 1 || this.mode === 'gone') return b; const turns = {}; for (const j of ORDER) turns[j] = qmix(a.turns[j], b.turns[j], part); return { turns, pelvis: [0, 1, 2].map(k => blend(a.pelvis[k], b.pelvis[k], part)) }; }
@@ -347,7 +348,7 @@ export class Walker {
   get down() { return this.mode === 'body' && this.state === 'falling' && !(this.asleep > 0) && this.doll.mid[1] > 0 && this.doll.go[1] > -4 && (this.calm > .3 || this.fell > 3.5 && hypot(...this.doll.go) < 3 || this.fell > 6 || this.fell > 1.5 && this.doll.at.pelvis.pos[1] < this.tall * .62 && hypot(...this.doll.go) < 5); }
   #body(dt) {
     const D = this.doll; this.fell += dt; if (this.asleep > 0 && (this.asleep -= dt) <= 0) this.#tone();
-    if (this.down && this.energy > 0 && this.#want()) { const have = this.energy; this.energy = max(0, have - RULES.getUp); D.read(); this.rise = new Rise(D, this.body.rise, { pace: blend(...RULES.pace, have / RULES.full), help: RULES.help, blocked: (x, z) => this.hit([x, z], 9) }); this.state = 'rising'; this.pending = null; this.on('rise'); }
+    if (this.down && this.energy > 0 && this.#want()) { const have = this.energy; this.energy = max(0, have - RULES.getUp); D.read(); this.rise = new Rise(D, this.body.rise, { pace: blend(...RULES.pace, have / RULES.full), help: this.lame ? RULES.lame : RULES.help, blocked: (x, z) => this.hit([x, z], 9) }); this.state = 'rising'; this.pending = null; this.on('rise'); }
     const result = this.rise?.step(dt), old = D.go; this.bodily = true; this.then = () => {
     D.read(); this.now = { ...D.pose() }; this.root = [D.at.pelvis.pos[0], D.at.pelvis.pos[2]]; const jolt = D.go[1] - old[1]; if (!this.rise && jolt > .8 && this.clock - (this.bumped || 0) > .25) { this.bumped = this.clock; this.on('step', { x: D.mid[0], z: D.mid[2], power: min(3, .6 + jolt * .8) }); }
     this.calm = D.restless < 3 ? this.calm + dt : 0; if (D.mid[1] < RULES.gone) { this.#ended(); D.sleep(); this.mode = 'gone'; this.wait = RULES.back; this.on('gone'); return; }

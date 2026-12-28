@@ -1,10 +1,10 @@
-// What flies off a fighter or a house when something hits it: sparks, glass, jets of steam, sprays from a hydraulic line and glowing alien fluid (section 10 of the brief, "Impact effects").
+// What flies off a fighter or a house when something hits it: sparks, glass, scrap, fire, smoke, jets of steam, sprays from a hydraulic line and glowing alien blood (section 10 of the brief, "Impact effects").
 // Only for the eye: nothing here collides, and nothing here is part of a fight. Clouds of dust, crumbs and the ripples in puddles belong to the ground of the city and are in arena.js.
-// Up to eight bursts at the same time live in two meshes, one for drops and shards and one for steam. The graphics chip moves them, so they cost nothing while nothing happens.
+// Up to fourteen bursts at the same time live in two meshes, one for drops and shards and one for steam, smoke and fire. The graphics chip moves them, so they cost nothing while nothing happens.
 import * as THREE from 'three';
 import { abs, attribute, cameraPosition, cross, dot, float, hash, min, mix, mrt, normalize, positionGeometry, select, sin, smoothstep, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 
-const SLOTS = 8, G = 9.81;
+const SLOTS = 14, G = 9.81;
 export const NEAR = 2;      // the layer of what only the picture of depth sees
 // cone: how wide they scatter, as a share of the way they go. speed: slowest and fastest, m/s. over: seconds the source goes on. life: seconds one of them can be seen. wide: metres. long: how much speed stretches it. share: how many, as a part of what the tier allows.
 // light: what it throws on its surroundings (flashes.js): its colour, how strong, how many metres it reaches, seconds in which it fades to a third, and how many metres before the source it hangs.
@@ -13,7 +13,11 @@ export const KINDS = {
   sparks: { name: 'Sparks',          cone: 1.3, speed: [16, 52], over: .10, life: 1.5, wide: .30, long: .050, share: 1,   colour: [11, 4.6, 1.1], glow: 1, light: { colour: [1, .43, .11], power: 1500, reach: 75, lasts: .34, off: 5 } },
   steam:  { name: 'Steam burst',     cone: .34, speed: [10, 78], over: 1.3, life: 3.4, wide: 3.4, steam: true, share: .35, colour: [.62, .62, .64] },
   spray:  { name: 'Hydraulic spray', cone: .17, speed: [15, 29], over: 1.5, life: 6.5, wide: .34, long: .075, share: 1,   colour: [.21, .135, .042], glow: 0, lands: true },
-  fluid:  { name: 'Glowing fluid',   cone: .75, speed: [6, 23],  over: .60, life: 7,   wide: .42, long: .085, share: 1,   colour: [.10, 2.3, 1.9], glow: .75, lands: true, light: { colour: [.04, 1, .83], power: 420, reach: 45, lasts: 1.4, off: 4 } },
+  fluid:  { name: 'Glowing fluid',   cone: .75, speed: [6, 23],  over: .60, life: 7,   wide: .42, long: .085, share: 1,   colour: [.05, .42, 3.0], glow: .75, lands: true, light: { colour: [.05, .30, 1], power: 420, reach: 45, lasts: 1.4, off: 4 } },
+  drip:   { name: 'Dripping blood',  cone: .30, speed: [.5, 5],  over: 1.9, life: 7,   wide: .36, long: .080, share: 1,   colour: [.05, .42, 3.0], glow: .75, lands: true },
+  fire:   { name: 'Explosion',       cone: 1.5, speed: [8, 34],  over: .14, life: 2.1, wide: 3.9, steam: true, share: .35, colour: [.060, .056, .052], glow: 1, light: { colour: [1, .50, .16], power: 1900, reach: 100, lasts: .40, off: 7 } },
+  smoke:  { name: 'Smoke',           cone: .55, speed: [3, 13],  over: 2.4, life: 5.6, wide: 2.9, steam: true, share: .35, colour: [.050, .048, .047] },
+  scrap:  { name: 'Scrap metal',     cone: 1.1, speed: [6, 26],  over: .12, life: 6,   wide: .80, long: 0,   share: 1,   colour: [.17, .16, .15], glow: 0, shard: true },
   glass:  { name: 'Glass',           cone: .95, speed: [3, 15],  over: .22, life: 5.5, wide: .95, long: 0,   share: 1,   colour: [.34, .42, .48], glow: 0, shard: true },
 };
 const list = (n, w = 0) => Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, w));
@@ -68,8 +72,9 @@ export class Bursts {
   #steam(many) {
     const { g, O, A, C, B, W, luck, age, first, on, away } = this.#flight(many), m = Bursts.#material(), t = age.div(B.y).clamp(0, 1), slow = age.mul(-1.9).exp().oneMinus().div(1.9), p = A.xyz.add(first.mul(slow)).add(vec3(0, age.mul(age).mul(.35).add(age.mul(1.4)), 0)), size = B.x.mul(luck.mul(.6).add(.6)).mul(t.sqrt().mul(4.2).add(.35)), to = normalize(cameraPosition.sub(p)), right = normalize(cross(vec3(0, 1, 0), to)), over = cross(to, right);
     const spin = O.y.mul(6.28).add(age.mul(luck.sub(.5))), c = sin(spin.add(1.57)), s = sin(spin), X = positionGeometry.x.mul(c).sub(positionGeometry.y.mul(s)), Y = positionGeometry.x.mul(s).add(positionGeometry.y.mul(c)), at = p.add(right.mul(X.mul(size))).add(over.mul(Y.mul(size))); m.positionNode = select(on.and(B.w.greaterThan(1.5)), at, away);
-    const U = uv().sub(.5), high = varying(at.y), show = varying(smoothstep(0, .05, t).mul(t.oneMinus().pow(1.6)).mul(W.w.min(1).mul(.35).add(.65))), k = varying(vec3(O.w.mul(40), luck.mul(70), age.mul(.9))), hue = varying(C.rgb), q = vec2(X.div(1), Y.div(1)), way = varying(dot(to.negate(), this.sun).max(0).pow(6)), top = varying(Y), near = varying(this.flashes.on(at));
-    const curl = sin(U.x.mul(8).add(k.x).add(sin(U.y.mul(7).add(k.y)).mul(1.4)).add(k.z)).mul(sin(U.y.mul(9).add(k.y).sub(k.z).add(sin(U.x.mul(6).add(k.x)).mul(1.3)))), body = smoothstep(1, .15, U.length().mul(2).add(curl.mul(.34))).mul(smoothstep(1, .7, U.length().mul(2))).mul(show).mul(smoothstep(0, 3, high)).mul(.20);
-    m.outputNode = vec4(hue.mul(this.light.mul(top.add(.5).mul(.55).add(.25).add(way.mul(1.4))).add(vec3(.16, .19, .24)).add(near.mul(.16))).mul(curl.mul(.16).add(1)).mul(body), body); const M = new THREE.Mesh(g, m); M.renderOrder = 6.4; return M;
+    const U = uv().sub(.5), high = varying(at.y), show = varying(smoothstep(0, .05, t).mul(t.oneMinus().pow(1.6)).mul(W.w.min(1).mul(.35).add(.65))), k = varying(vec3(O.w.mul(40), luck.mul(70), age.mul(.9))), hue = varying(C.rgb), q = vec2(X.div(1), Y.div(1)), way = varying(dot(to.negate(), this.sun).max(0).pow(6)), top = varying(Y), near = varying(this.flashes.on(at)), hot = varying(C.w.mul(smoothstep(.62, .02, t)));      // fire: at first it shines, then it is smoke
+   
+    const curl = sin(U.x.mul(8).add(k.x).add(sin(U.y.mul(7).add(k.y)).mul(1.4)).add(k.z)).mul(sin(U.y.mul(9).add(k.y).sub(k.z).add(sin(U.x.mul(6).add(k.x)).mul(1.3)))), body = smoothstep(1, .15, U.length().mul(2).add(curl.mul(.34))).mul(smoothstep(1, .7, U.length().mul(2))).mul(show).mul(smoothstep(0, 3, high)).mul(hot.mul(.35).add(.20));
+    m.outputNode = vec4(hue.mul(this.light.mul(top.add(.5).mul(.55).add(.25).add(way.mul(1.4))).add(vec3(.16, .19, .24)).add(near.mul(.16))).mul(curl.mul(.16).add(1)).add(mix(vec3(1.5, .22, .02), vec3(9, 4.2, 1.1), hot.mul(curl.mul(.35).add(.75)).clamp(0, 1)).mul(hot)).mul(body), body); const M = new THREE.Mesh(g, m); M.renderOrder = 6.4; return M;
   }
 }

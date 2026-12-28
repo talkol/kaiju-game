@@ -1,5 +1,6 @@
 // Reads from a loaded fighter what the marionette has to know about his shape. No interface, so the game can use this file as it is.
 import * as THREE from 'three';
+import { JOINTS } from './rig.js';
 import { solidsOf } from './solids.js';
 
 export const jointOf = o => { while (o && !o.userData.joint) o = o.parent; return o?.userData.joint; };      // the joint a mesh hangs on
@@ -22,4 +23,14 @@ export function body(fighter) {
     if (j.startsWith('elbow')) { const low = box.min.y * .97, sum = [0, 0, 0]; let n = 0; for (let i = 0; i < p.length; i += 3) if (p[i + 1] < low) { sum[0] += p[i]; sum[1] += p[i + 1]; sum[2] += p[i + 2]; n++; } ends[j] = sum.map(s => s / n); }
   }
   return { hull, boxes, ends, solids: solidsOf(triangles) };
+}
+
+// The same body after limbs came off. `cuts`: [{ joint, y, up, gone }], as damage.js and ring.js make them: the bone of `joint` ends at the height `y`, and the joints in `gone` are his no longer.
+// An arm without its forearm ends where the upper arm is cut, so that what is left of it can still be aimed.
+export function without(whole, cuts, rest) {
+  const B = { hull: { ...whole.hull }, boxes: { ...whole.boxes }, ends: { ...whole.ends }, solids: { ...whole.solids } }; for (const { joint: j, y, up, gone } of cuts) {
+    const stays = p => (p[1] - y) * up <= 0, level = p => (stays(p) ? p : [p[0], y, p[2]]); B.hull[j] = B.hull[j]?.map(level); if (B.boxes[j]) { B.boxes[j] = B.boxes[j].clone(); if (up > 0) B.boxes[j].max.y = Math.min(B.boxes[j].max.y, y); else B.boxes[j].min.y = Math.max(B.boxes[j].min.y, y); }
+    B.solids[j] = (B.solids[j] || []).filter(c => stays(c.a) || stays(c.b)).map(c => ({ ...c, a: level(c.a), b: level(c.b) })); for (const k of gone) { delete B.hull[k]; delete B.boxes[k]; B.solids[k] = []; } if (j.startsWith('elbow')) B.ends[j] = [B.ends[j][0] * y / B.ends[j][1], y, B.ends[j][2] * y / B.ends[j][1]]; for (const k of gone) if (k.startsWith('elbow') && JOINTS[k].parent === j) B.ends[k] = [0, y - rest[k].pos[1], 0];
+  }
+  return B;
 }

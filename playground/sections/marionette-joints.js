@@ -21,12 +21,12 @@ export function joints(C) {
       const p = ray.intersectBox(b, hit); if (p && p.distanceTo(ray.origin) < far - 2) return true;
     } return false;
   }
-  const locate = () => { for (const h of HANDS) { const pos = joint(h); S.spots[h] = { pos, at: view.onScreen(pos), hidden: hides(h, pos) }; } };
+  const locate = () => { S.spots = {}; for (const h of HANDS) { if (!C.there(HANDLES[h].joint)) continue; const pos = joint(h); S.spots[h] = { pos, at: view.onScreen(pos), hidden: hides(h, pos) }; } };
 
   // What is under the finger or the mouse: the nearest joint, seen ones before hidden ones and the selected one before others; or else the part of him that was hit.
   function under(x, y, touch) {
     C.ray(x, y); const h = C.struck(), at = h && jointOf(h.object), reach = touch ? 30 : 14; let best = null, least = Infinity;
-    for (const k of HANDS) { const s = S.spots[k], d = Math.hypot(s.at[0] - x, s.at[1] - y), mine = k === S.picked; if (d > reach * (mine ? 1.25 : 1) || s.hidden && !mine && at) continue; const score = d + (s.hidden ? reach * .5 : 0) - (mine ? reach * .4 : 0); if (score < least) { least = score; best = k; } }
+    for (const k in S.spots) { const s = S.spots[k], d = Math.hypot(s.at[0] - x, s.at[1] - y), mine = k === S.picked; if (d > reach * (mine ? 1.25 : 1) || s.hidden && !mine && at) continue; const score = d + (s.hidden ? reach * .5 : 0) - (mine ? reach * .4 : 0); if (score < least) { least = score; best = k; } }
     if (best) return point(best); if (!at) return null; const local = C.puppet.local(at, h.point.toArray()); return { k: at.startsWith('elbow') && local[1] < -4 ? 'forearm' + at.slice(-2) : at, j: at, local };
   }
   const point = k => { const [j, at] = HANDLES[k].pull; return { k, j, local: at === 'end' ? C.puppet.ends[j] : C.puppet.local(j, C.puppet.at[at].pos) }; };
@@ -53,7 +53,7 @@ export function joints(C) {
     if (S.act?.kind === 'dial') return; const [x, y] = S.spots[S.picked].at, R = view.room, mid = view.onScreen(C.puppet.at.waist.pos); let best = null, least = Infinity;      // where it covers the fewest joints, away from his middle, and never the joint itself
     for (let i = 0; i < 12; i++) {
       const a = i * Math.PI / 6, px = Math.min(R.x + R.w - 58, Math.max(R.x + 58, x + Math.cos(a) * 90)), py = Math.min(R.y + R.h - 58, Math.max(R.y + 58, y + Math.sin(a) * 90)); if (Math.hypot(px - x, py - y) < 67) continue;
-      const score = HANDS.filter(h => h !== S.picked && Math.hypot(S.spots[h].at[0] - px, S.spots[h].at[1] - py) < 64).length - Math.hypot(px - mid[0], py - mid[1]) / 90 - (S.dialAt === i ? .7 : 0); if (score < least) { least = score; best = [px, py, i]; }
+      const score = Object.keys(S.spots).filter(h => h !== S.picked && Math.hypot(S.spots[h].at[0] - px, S.spots[h].at[1] - py) < 64).length - Math.hypot(px - mid[0], py - mid[1]) / 90 - (S.dialAt === i ? .7 : 0); if (score < least) { least = score; best = [px, py, i]; }
     }
     if (best) { S.dialAt = best[2]; dial.style.transform = `translate(${(best[0] - 58).toFixed(0)}px, ${(best[1] - 58).toFixed(0)}px)`; }
   }
@@ -79,7 +79,7 @@ export function joints(C) {
   on(dial, 'keydown', e => { const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (k) { e.preventDefault(); turnBy(k * (e.shiftKey ? 10 : 1)); } });
 
   return {
-    names: HANDS.map(h => [h, HANDLES[h].name]), first: 'Select a joint first', locate, under,
+    get names() { return HANDS.filter(h => C.there(HANDLES[h].joint)).map(h => [h, HANDLES[h].name]); }, first: 'Select a joint first', locate, under,
     // The same place in the other mode.
     other: h => (!h ? null : h === 'neck' ? 'head' : JOINTS[HANDLES[h].joint].side ? h.replace(/^(shoulder|forearm)/, 'arm').replace(/^(hip|ankle)/, 'leg') : 'body'),
     picked: tapped => { S.dial = !!S.picked && tapped; },

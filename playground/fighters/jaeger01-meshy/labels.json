@@ -31,8 +31,8 @@
       { "name": "Sword collar", "rank": 3, "box": [null, [null, -5], null] }
     ], "rest": { "name": "Elbow", "rank": 1 } },
     "sword": { "name": "Sword", "joint": "elbow_r", "begins": [null, [null, -14], null], "zone": "limb", "armor": [
-      { "name": "Blade at the handle", "rank": 2, "box": [null, [-25, null], null] }
-    ], "rest": { "name": "Blade", "rank": 4 } },
+      { "name": "Blade at the handle", "rank": 4, "box": [null, [-25, null], null] }
+    ], "rest": { "name": "Blade", "rank": 5 } },
     "hip_l": { "name": "Left thigh", "zone": "limb", "armor": [
       { "name": "Kneecap", "rank": 4, "box": [null, [null, -14.5], [2.5, null]] },
       { "name": "Thigh plate", "rank": 3, "box": [null, [-15, -6], null] }

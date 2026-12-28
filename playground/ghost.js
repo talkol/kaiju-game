@@ -24,7 +24,7 @@ export class Cloud {
     this.fighter = fighter; this.spots = []; const cells = new Set(); fighter.group.updateMatrixWorld(true);
     fighter.group.traverse(o => {      // one point of his skin in every small cube of space, where he stands at rest
       if (!o.isSkinnedMesh) return; const { position: P, normal: O, skinIndex: I, skinWeight: W } = o.geometry.attributes; for (let i = 0; i < P.count; i++) { o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld); const cell = [v.x, v.y, v.z].map(c => Math.round(c / EVERY)).join(); if (cells.has(cell)) continue; cells.add(cell); n.fromBufferAttribute(O, i);
-        this.spots.push({ o, at: v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix).clone(), out: n.clone().transformDirection(o.bindMatrix), by: [0, 1, 2, 3].map(k => [I.getComponent(i, k), W.getComponent(i, k)]).filter(([, w]) => w > .02) }); }
+        this.spots.push({ o, at: v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix).clone(), out: n.clone().transformDirection(o.bindMatrix), by: [0, 1, 2, 3].map(k => [I.getComponent(i, k), W.getComponent(i, k)]).filter(([, w]) => w > .02), gone: false }); }
     });
     if (this.spots.length > MOST) { const step = this.spots.length / MOST; this.spots = Array.from({ length: MOST }, (_, i) => this.spots[Math.floor(i * step)]); }
     this.data = new THREE.InstancedBufferAttribute(new Float32Array(this.spots.length * 4), 4); this.data.setUsage(THREE.DynamicDrawUsage); this.fade = uniform(0); const spot = instancedDynamicBufferAttribute(this.data, 'vec4');
@@ -35,9 +35,11 @@ export class Cloud {
   update(frame, eye, far) {
     this.fade.value = Math.max(0, Math.min(1, (GONE - far) / (GONE - NEAR))); this.group.visible = this.fade.value > 0; if (!this.group.visible) return; const bones = new Map(), a = this.data.array; this.fighter.group.updateMatrixWorld(true);
     const bone = (o, i) => { let own = bones.get(o); if (!own) bones.set(o, own = []); return own[i] ||= new THREE.Matrix4().multiplyMatrices(frame, M.multiplyMatrices(o.skeleton.bones[i].matrixWorld, o.skeleton.boneInverses[i])).elements; };
-    this.spots.forEach(({ o, at, out, by }, i) => { let x = 0, y = 0, z = 0, p = 0, q = 0, r = 0, all = 0; for (const [b, w] of by) { const e = bone(o, b); all += w; x += w * (e[0] * at.x + e[4] * at.y + e[8] * at.z + e[12]); y += w * (e[1] * at.x + e[5] * at.y + e[9] * at.z + e[13]); z += w * (e[2] * at.x + e[6] * at.y + e[10] * at.z + e[14]); p += w * (e[0] * out.x + e[4] * out.y + e[8] * out.z); q += w * (e[1] * out.x + e[5] * out.y + e[9] * out.z); r += w * (e[2] * out.x + e[6] * out.y + e[10] * out.z); }
+    this.spots.forEach(({ o, at, out, by, gone }, i) => { if (gone) { a[i * 4 + 3] = 0; return; } let x = 0, y = 0, z = 0, p = 0, q = 0, r = 0, all = 0; for (const [b, w] of by) { const e = bone(o, b); all += w; x += w * (e[0] * at.x + e[4] * at.y + e[8] * at.z + e[12]); y += w * (e[1] * at.x + e[5] * at.y + e[9] * at.z + e[13]); z += w * (e[2] * at.x + e[6] * at.y + e[10] * at.z + e[14]); p += w * (e[0] * out.x + e[4] * out.y + e[8] * out.z); q += w * (e[1] * out.x + e[5] * out.y + e[9] * out.z); r += w * (e[2] * out.x + e[6] * out.y + e[10] * out.z); }
       x /= all; y /= all; z /= all; const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z, face = (dx * p + dy * q + dz * r) / ((Math.hypot(dx, dy, dz) * Math.hypot(p, q, r)) || 1); a[i * 4] = x; a[i * 4 + 1] = y; a[i * 4 + 2] = z; a[i * 4 + 3] = face > 0 ? .35 + .5 * Math.min(1, face * 2) : .1; });      // the dots on his far side are fainter
     this.data.needsUpdate = true;
   }
+  // The dots on a limb that he has lost are not drawn. `lost(mesh, bone, place)` says so for one of them (wounds.js).
+  lose(lost) { for (const s of this.spots) s.gone = lost(s.o, s.by.reduce((a, b) => (b[1] > a[1] ? b : a))[0], s.at); }
   dispose() { this.material.dispose(); }
 }

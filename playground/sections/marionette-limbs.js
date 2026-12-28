@@ -13,11 +13,13 @@ export function limbs(C) {
 
   // ---- Where things are on the screen
   const heart = () => { const P = C.puppet, c = P.solids.filter(c => c.j === 'waist'); return c.length ? c.reduce((m, c) => m.map((v, i) => v + c.a[i] + c.b[i]), [0, 0, 0]).map(v => v / 2 / c.length) : [0, P.rest.neck.pos[1] * .6, 0]; }, grip = k => (k === 'body' ? C.puppet.point('waist', S.heart ||= heart()) : C.poser.tip(k));
-  const locate = () => { for (const k of NAMES) { const pos = grip(k), at = view.onScreen(pos); C.ray(...at); const h = k === 'body' || k === 'head' ? null : C.struck(); S.tips[k] = { pos, at, hidden: !!h && partOf(jointOf(h.object)) !== (PARTS[k].of || k) && h.distance < dot.set(...pos).distanceTo(view.camera.position) - 2 }; } };
+  // An arm can be aimed as long as he has its upper half. Elbow, knee, foot and head have to be there themselves.
+  const has = k => C.there({ elbow: k, knee: k, leg: k.replace('leg', 'ankle') }[PARTS[k].kind] ?? 'pelvis');
+  const locate = () => { S.tips = {}; for (const k of NAMES) { if (!has(k)) continue; const pos = grip(k), at = view.onScreen(pos); C.ray(...at); const h = k === 'body' || k === 'head' ? null : C.struck(); S.tips[k] = { pos, at, hidden: !!h && partOf(jointOf(h.object)) !== (PARTS[k].of || k) && h.distance < dot.set(...pos).distanceTo(view.camera.position) - 2 }; } };
 
   // What is under the finger or the mouse: the part of him that was hit, or else one that is close. A dot always counts for its own part.
   function under(x, y, touch) {
-    let best = null, least = touch ? 26 : 13; for (const k of NAMES) { const d = Math.hypot(S.tips[k].at[0] - x, S.tips[k].at[1] - y) + (S.tips[k].hidden ? 8 : 0) + (PARTS[k].of ? (touch ? 5 : 2) : 0); if (d < least) { least = d; best = k; } } if (best) return { k: best, p: S.tips[best].pos };
+    let best = null, least = touch ? 26 : 13; for (const k in S.tips) { const d = Math.hypot(S.tips[k].at[0] - x, S.tips[k].at[1] - y) + (S.tips[k].hidden ? 8 : 0) + (PARTS[k].of ? (touch ? 5 : 2) : 0); if (d < least) { least = d; best = k; } } if (best) return { k: best, p: S.tips[best].pos };
     const tries = [[0, 0], ...[...Array(touch ? 16 : 8)].map((_, i) => { const a = i * Math.PI / 4, r = i < 8 ? (touch ? 11 : 7) : 22; return [Math.cos(a) * r, Math.sin(a) * r]; })];
     for (const [dx, dy] of tries) { C.ray(x + dx, y + dy); const h = C.struck(), j = h && jointOf(h.object); if (j) return { k: partOf(j), p: h.point.toArray() }; } return null;
   }
@@ -55,7 +57,7 @@ export function limbs(C) {
   }
 
   return {
-    names: NAMES.map(k => [k, PARTS[k].name]), first: 'Select a dot first', locate, under, hold,
+    get names() { return NAMES.filter(has).map(k => [k, PARTS[k].name]); }, first: 'Select a dot first', locate, under, hold,
     // The same place in the other mode.
     other: k => (!k ? null : k === 'head' ? 'neck' : k === 'body' ? 'waist' : k.replace('arm', 'forearm').replace('leg', 'ankle')),
     picked() {}, words() { const body = slid() === 'body', ends = body ? ['Crouched', 'Upright'] : ['Folded', 'Stretched']; $('least').textContent = ends[0]; $('most').textContent = ends[1]; out.setAttribute('aria-label', `${PARTS[slid()].name}: ${ends.join(' to ').toLowerCase()}`); level(); },

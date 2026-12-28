@@ -1,33 +1,84 @@
 // Two or more fighters in one place. They share the physics, so their bodies feel each other, and to each of them the others are in the way like houses that move.
+// With labels (labels.js) they can also be hurt: this file says who hit what, where and how hard, damage.js what that does to him, ragdoll.js how it weakens him, and severed.js what becomes of what is cut off.
 // No interface and no 3D library, so the game and Node can use this file as it is.
-import { World } from './ragdoll.js';
+import { Health, collide, into, turned } from './damage.js';
+import { Ragdoll, World } from './ragdoll.js';
+import { Loose } from './severed.js';
 import { RULES, Walker } from './walker.js';
-import { abs, dot, hypot, scale, sub } from './turns.js';
+import { abs, add, cross, dot, hypot, max, min, qrot, scale, sub, unit } from './turns.js';
 
 // Blows. `least`: slower than this, in m/s, a touch is no blow. `weight`: how much of him is behind a blow, in weights of the part that strikes. `again`: seconds until
-// the same part can strike again. `head`: from this energy, in megajoules, a blunt blow to the head knocks out. `near`: who strikes within this many metres makes the other look out.
-export const BLOWS = { least: 5, weight: 2.5, again: .6, head: 600, near: 115 };
+// the same part can strike again. `head`: from this energy, in megajoules, a blunt blow to the head knocks out. `near`: who strikes within this many metres makes the other look out. `arm`: his arm pushes on
+// behind the part that strikes, so so many times the weight counts that is really behind the place where it lands, but never more than the whole part. At the tip of a long sword that is much less than at a fist.
+export const BLOWS = { least: 5, weight: 2.5, again: .6, head: 600, near: 115, arm: 2.5 };
+// Everything else that hurts. `fall`: from this speed, in m/s, meeting the ground or a house does, `rise`: while he gets up, `self`: against a part of his own, and `own`: only this share of such a blow counts, because he holds back, `bump`: against the other one, when neither strikes.
+// `after`: so many seconds after a blow his own limbs do not hurt him, because the blow that threw them has already counted.
+// `trip`: what has been cut off throws over who runs into it, from this weight in tonnes.
+export const HARM = { fall: 6, rise: 12, self: 15, own: .35, bump: 6, trip: 120, after: 1 };
 
 export class Ring {
-  constructor(J, ground) { this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.all = []; }
-  // Another fighter, at his own start. `on` hears what happens to him, as in walker.js.
-  add(skeleton, body, start, on) { const W = new Walker(this.J, skeleton, body, { ...this.ground, start, world: this.world, group: this.all.length }, on); W.home = start; this.all.push(W); return W; }
+  constructor(J, ground) { this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.all = []; this.loose = []; this.again = Infinity; }      // `again`: so many seconds after his end a new fighter stands in his place
+  // Another fighter, at his own start. `on` hears what happens to him, as in walker.js, and with `labels` also `hurt`, `cut` and `dead`. Without them nothing hurts him.
+  add(skeleton, body, start, on, labels = null) {
+    const own = { ...body, hull: { ...body.hull }, mass: { ...body.mass }, solids: { ...body.solids } }, W = new Walker(this.J, skeleton, own, { ...this.ground, start, world: this.world, group: this.all.length }, on); W.home = start; W.whole = body; W.labels = labels; this.all.push(W); if (labels) { W.health = W.doll.health = new Health(labels, skeleton); this.world.all = true; } return W;
+  }
   // Who comes back from the chasm stands where he began, or, if someone is there, where another one began.
   #free(W) { const from = S => Math.min(...this.all.filter(o => o !== W && o.mode !== 'gone').map(o => Math.hypot(o.root[0] - S.x, o.root[1] - S.z))); if (this.all.length > 1 && from(W.home) < 75) W.ground.start = this.all.map(o => o.home).reduce((a, b) => from(b) > from(a) ? b : a); else W.ground.start = W.home; }
   // One step of the simulation for all of them: what each one wants, one step of the physics, and what came of it.
-  step() { for (const W of this.all) { if (W.mode === 'gone') this.#free(W); W.meet(this.all); this.#watch(W); } for (const W of this.all) W.start(); this.clock += RULES.tick; this.world.met.length = 0; if (this.all.some(W => W.bodily)) this.world.step(RULES.tick); this.#blows(); for (const W of this.all) W.finish(); }
+  step() {
+    for (const W of this.all) { if (W.mode === 'gone') this.#free(W); W.meet(this.all); if (W.health && !W.company) W.company = W.health.hanging.length > 0 || this.loose.some(L => hypot(L.at[0] - W.root[0], L.at[2] - W.root[1]) < 60); this.#watch(W); } for (const W of this.all) W.start(); this.clock += RULES.tick; this.world.met.length = 0;
+    if (this.all.some(W => W.bodily) || this.loose.some(L => L.awake)) this.world.step(RULES.tick); this.#blows(); for (const W of this.all) W.finish(); for (const W of this.all) if (W.health) this.#suffer(W); for (const L of this.loose) L.step(RULES.tick); if (this.loose.some(L => L.over)) this.loose = this.loose.filter(L => !L.over);
+  }
   // Who has somebody striking near him keeps his own balance from then on, and can lose it.
   #watch(W) { if (this.all.some(o => o !== W && o.strikes && hypot(o.root[0] - W.root[0], o.root[1] - W.root[1]) < BLOWS.near)) W.brace(); else W.relax(); }
+  // One collision counts once, however many points and steps of the physics it has: the same part has to be left alone for a moment before it can be hit, or strike, again.
+  #soon(key) { if (this.clock - (this.struck.get(key) ?? -9) < BLOWS.again) return true; this.struck.set(key, this.clock); return false; }
   // What the parts that met did to each other. The physics has already pushed both; what is added here is the weight that he puts behind it.
   #blows() {
-    for (const { A, B, at, n, speed, va, vb } of this.world.met) {
-      const one = this.all.find(W => W.doll === A.doll), two = this.all.find(W => W.doll === B.doll), first = one.strikes && (!two.strikes || abs(dot(va, n)) >= abs(dot(vb, n))), [by, of, part, on, v] = first ? [one, two, A.part, B.part, sub(va, vb)] : [two, one, B.part, A.part, sub(vb, va)], fast = abs(speed);
-      if (!by.strikes || fast < BLOWS.least || of.mode === 'gone') continue; const key = by.doll.shape.mass[part] + part + this.all.indexOf(by); if (this.clock - (this.struck.get(key) ?? -9) < BLOWS.again) continue; this.struck.set(key, this.clock);
-      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = by.body.mass[part], push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), energy = mass * fast * fast / 2000, sharp = by.body.blade === part; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
-      const out = on === 'neck' && !sharp && energy > BLOWS.head && !(of.asleep > 0); by.on('blow', { x: at[0], y: at[1], z: at[2], way, energy, fast, part, on, out, other: of }); if (out) of.knockOut([way[0], way[2]]);
+    for (const m of this.world.met.splice(0)) {
+      const { A, B, at, n, speed, va, vb, ma, mb } = m, one = A?.doll && this.all.find(W => W.doll === A.doll), two = B?.doll && this.all.find(W => W.doll === B.doll); if (!one || !two || one === two) { this.#knock(m, one, two); continue; } const first = one.strikes && (!two.strikes || abs(dot(va, n)) >= abs(dot(vb, n))), [by, of, part, on, v] = first ? [one, two, A.part, B.part, sub(va, vb)] : [two, one, B.part, A.part, sub(vb, va)], fast = abs(speed);
+      if (!by.strikes || fast < BLOWS.least || of.mode === 'gone') { if (fast > HARM.bump && !by.strikes && !this.#soon(this.all.indexOf(one) + A.part + 'on' + B.part)) this.#harm(one, A.part, two, B.part, m, this.#over(this.#both(m), fast, HARM.bump)); continue; } if (this.#soon(by.doll.shape.mass[part] + part + this.all.indexOf(by))) continue;
+      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = min(by.body.mass[part], ((first ? ma : mb) ?? Infinity) * BLOWS.arm), push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), energy = mass * fast * fast / 2000, hurt = by.health && of.health ? this.#judge(by, part, of, on, m, energy, !first) : [], sharp = hurt[1] ? hurt[1].type !== 'blunt' : by.body.blade === part; of.hitAt = this.clock; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
+      const out = on === 'neck' && !sharp && energy > BLOWS.head && !(of.asleep > 0) && !hurt[1]?.dead; by.on('blow', { x: at[0], y: at[1], z: at[2], way, energy, fast, part, on, out, other: of, type: hurt[1]?.type ?? (sharp ? 'slash' : 'blunt') }); if (out) of.knockOut([way[0], way[2]]); this.#tell(by, hurt[0], m, of, first ? 1 : -1, null, true); this.#tell(of, hurt[1], m, by, first ? -1 : 1, hurt[2]);
     }
   }
-  end() { for (const W of this.all) W.end(); this.world.end(); }
+  // Two parts that meet: what both of them have behind that place.
+  // The energy above what a body bears without harm, so that it begins from nothing and does not jump.
+  #over(mass, fast, from) { return mass * (fast * fast - from * from) / 2000; }
+  #both({ ma, mb }) { return ma === Infinity ? mb : mb === Infinity ? ma : ma * mb / (ma + mb); }
+  // The rules for one collision. `flip`: the first of the two here was the second in the physics.
+  #judge(a, i, b, k, { at, n, va, vb }, energy, flip = false, blunt = false) {
+    const [out, go] = flip ? [scale(n, -1), sub(vb, va)] : [n, sub(va, vb)], side = (W, j, out, v) => { if (typeof W === 'string') return W; const A = W.doll.at[j]; return { health: W.health, joint: j, p: into(A, at), n: turned(A, out), v: turned(A, v) }; }, all = collide(energy, side(a, i, out, go), side(b, k, scale(out, -1), scale(go, -1)), blunt); if (all[2]) { const sharp = all[1]?.type === 'slash' ? a.doll.at[i] : b.doll.at[k]; all[2] = qrot(sharp.quat, all[2]); } return all;
+  }
+  // Falls, houses, his own limbs, and what lies about. Steps do not count, and neither does what he does slowly.
+  #knock(m, one, two) {
+    const W = one || two, mine = one ? m.A : m.B, other = one ? m.B : m.A, fast = abs(m.speed); if (!W?.health || W.mode === 'gone') return;
+    if (other?.loose) { if (W.mode === 'feet' && W.speed > RULES.crash && other.loose.mass > HARM.trip && /^(hip|knee|ankle)/.test(mine.part)) { W.on('trip', { x: m.at[0], z: m.at[2] }); W.struck(); } return; }
+    if (one && two) { if (fast > HARM.self && this.clock - (W.hitAt ?? -9) > HARM.after && !this.#soon(this.all.indexOf(W) + mine.part + 'on' + other.part)) this.#harm(W, m.A.part, W, m.B.part, m, this.#over(this.#both(m), fast, HARM.self) * HARM.own, true); return; }
+    const down = W.mode === 'body', house = abs(m.n[1]) < .7, from = down && W.state === 'rising' ? HARM.rise : HARM.fall; if (fast < from || !down && !house && mine.part.startsWith('ankle') || !down && !W.strikes) return; if (this.#soon(this.all.indexOf(W) + mine.part + (house ? 'house' : 'ground'))) return;
+    this.#harm(one || (house ? 'house' : 'ground'), mine.part, two || (house ? 'house' : 'ground'), mine.part, m, this.#over(one ? m.ma : m.mb, fast, from), true);
+  }
+  #harm(a, i, b, k, m, energy, blunt = false) { if ([a, b].some(W => typeof W !== 'string' && !W.health)) return; const [x, y, edge] = this.#judge(a, i, b, k, m, energy, false, blunt); if (x) this.#tell(a, x, m, b, 1, edge); if (y) this.#tell(b, y, m, a, -1, edge); }
+  // What a hit did to him is told to who draws him, and his body changes. `side`: 1 if the way out of him is that of the collision. `edge`: the way the blade runs that cut him. `gives`: he is the one who struck.
+  #tell(W, hurt, { at, n }, by, side, edge = null, gives = false) {
+    if (!hurt || !(hurt.harm > 0)) return; const out = scale(n, side); W.on('hurt', { ...hurt, x: at[0], y: at[1], z: at[2], out, by, edge: hurt.type === 'slash' ? edge : null, gives }); if (hurt.snapped) this.cut(W, hurt.snapped, scale(out, -1), hurt.energy); if (hurt.dead && !W.ended) this.kill(W, hurt.dead, by);
+  }
+  // The bone is through: what hangs on it falls off, thrown a little by the blow. A cut goes across the bone where it was hit, but not so near to its ends that nothing would be left.
+  cut(W, snap, way = [0, 0, 0], energy = 300) {
+    const { joint: j, gone, part } = snap, H = W.body.hull[j], ys = H.map(p => p[1]), up = snap.up = Math.max(...ys) > -Math.min(...ys) && (j === 'neck' || j === 'waist') || j === 'neck' ? 1 : -1, next = gone[0] ? W.S.rest[gone[0]].pos[1] : up > 0 ? max(...ys) : min(...ys), top = part.begins ? part.begins[1][1] : 0; snap.y = up > 0 ? min(next * .7, max(next * .12, snap.y)) : max(top + (next - top) * .85, min(top + (next - top) * (part.begins ? .06 : .18), snap.y));
+    const cut = W.doll.sever(j, snap.y, gone, W.now), fast = min(9, 2 + Math.sqrt(energy) / 6), L = new Loose(this.world, cut, W, snap, add(scale(unit(way), fast), [0, 1.5, 0]), scale(unit(cross([0, 1, 0], way)), .5)); this.loose.push(L); if (W.hold) { W.hold.mass = W.doll.mass; if (W.hold.mids) { const c = W.doll.part[j].GetShape().GetCenterOfMass(); W.hold.mids[j] = [c.GetX(), c.GetY(), c.GetZ()]; } } W.on('cut', { snap, loose: L }); return L;
+  }
+  // The end of him: he goes down and does not move again. `cause`: core, head or chasm.
+  kill(W, cause, by = null) { W.ended = cause; W.endedAt = this.clock; W.health.dead ??= cause; W.on('dead', { cause, by }); if (W.mode !== 'gone') { W.knockOut(); W.asleep = Infinity; } }
+  // After every step: he is as strong and as fast as his joints are, and goes down when his legs do not carry him any more.
+  #suffer(W) {
+    const H = W.health; if (W.mode === 'gone') { if (!W.ended) this.kill(W, 'chasm'); return; } if (W.ended && (W.ended === 'chasm' || this.clock - W.endedAt > this.again)) { this.renew(W); return; } if (H.whole) return; W.doll.narrow(); W.gait = H.gait; W.lame = H.lame; if (H.lame && !W.ended && W.mode !== 'body') W.struck();
+  }
+  // A new fighter in his place, whole again. What was cut off the old one goes with him.
+  renew(W) {
+    for (const L of this.loose) if (L.of === W) L.end(); this.loose = this.loose.filter(L => !L.over); W.doll.end(); Object.assign(W.body, { hull: { ...W.whole.hull }, mass: { ...W.whole.mass }, solids: { ...W.whole.solids } }); this.#free(W); W.asleep = 0; W.ended = null; W.lame = false; W.gait = 1; W.energy = RULES.full; W.place(); W.doll = new Ragdoll(this.world, W.S, W.body, W.now, this.all.indexOf(W)); if (W.labels) W.health = W.doll.health = new Health(W.labels, W.S); W.on('renewed');
+  }
+  end() { for (const L of this.loose) L.end(); for (const W of this.all) W.end(); this.world.end(); }
 }
 
 // An opponent who only stands there, and gets up when he is down.

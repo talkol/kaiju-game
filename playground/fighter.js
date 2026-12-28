@@ -64,6 +64,9 @@ export const about = async id => kept(new URL(`${await folder(id)}/fighter.json`
 // How he moves: the clips, weights and shapes that tools/make-moves.mjs made for him.
 export const moves = async id => kept(new URL(`${await folder(id)}/moves.json`, HOME), 'json');
 
+// Where he is hard and soft, sharp and blunt, and what can come off: the labels (labels.js), for a fight with damage.
+export const labels = async id => kept(new URL(`${await folder(id)}/labels.json`, HOME), 'json');
+
 export async function load(id, tier) {
   const info = await about(id), url = new URL(`${await folder(id)}/${info.files[tier]}`, HOME), bytes = await kept(url, 'arrayBuffer');
   const { scene: group } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.slice(0), new URL('.', url).href), joints = {}, meshes = [], shapes = []; let triangles = 0;

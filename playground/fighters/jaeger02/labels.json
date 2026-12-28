@@ -33,9 +33,9 @@
       { "name": "Sword housing", "rank": 3, "box": [null, [null, -1.5], null] }
     ], "rest": { "name": "Elbow", "rank": 1 } },
     "sword": { "name": "Sword", "joint": "elbow_r", "begins": [null, [null, -14.6], null], "zone": "limb", "armor": [
-      { "name": "Shaft and bracket at the handle", "rank": 2, "box": [null, [-24.5, null], null] },
-      { "name": "Blade at the handle", "rank": 2, "box": [null, [-32, null], null] }
-    ], "rest": { "name": "Blade", "rank": 4 } },
+      { "name": "Shaft and bracket at the handle", "rank": 4, "box": [null, [-24.5, null], null] },
+      { "name": "Blade at the handle", "rank": 4, "box": [null, [-32, null], null] }
+    ], "rest": { "name": "Blade", "rank": 5 } },
     "hip_l": { "name": "Left thigh", "zone": "limb", "armor": [
       { "name": "Knee discs", "rank": 3, "box": [null, [null, -16.5], [3.5, null]] },
       { "name": "Thigh plates", "rank": 3, "box": [null, [-13, -4.5], null] },
