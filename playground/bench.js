@@ -11,7 +11,8 @@ const TESTS = {
   triangles: { work: MESH, count: MESH * 3, vertex: `void main() { int k = gl_VertexID / 3, c = gl_VertexID % 3; vec4 p = vec4(float(k % 500) / 250. - 1., float(k / 500) / 200. - 1., 0, 1) + vec4(c == 1, c == 2, 0, 0) * .003; mat4 m = mat4(1); m[0] += a * .001; m[1] += b * .001; for (int i = 0; i < 4; i++) p = m * p; gl_Position = vec4(p.xy, 0, p.w); }`, pixel: 'void main() { o = b; }' },
 };
 
-// Returns { flops, texels, triangles }, each per second. `stopped()` true ends it early, with null.
+// Returns { flops, texels, triangles }, each per second, and `buffer`: the bytes of the largest graphics buffer the browser allows, or null without WebGPU. Safari on an iPhone works that out from the phone's memory, so it may tell how much there is. Not checked yet, so no rule uses it.
+// `stopped()` true ends it early, with null.
 export async function bench({ stopped = () => false, long = 280, batch = 30 } = {}) {
   const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance', antialias: false, depth: false }); if (!gl) throw new Error('This browser has no WebGL 2.'); const out = {};
   try {
@@ -27,6 +28,6 @@ export async function bench({ stopped = () => false, long = 280, batch = 30 } = 
       for (const t = performance.now(); performance.now() - t < long;) { const ms = run(n); if (ms >= batch / 2) top = Math.max(top, n * T.work / ms * 1000); n = Math.max(1, Math.min(n * 8, Math.round(n * batch / Math.max(ms, 1)))); await new Promise(r => setTimeout(r)); if (stopped()) return null; if (gl.isContextLost()) throw new Error('The graphics chip gave up.'); }
       out[name] = top || null; gl.deleteProgram(P);
     }
-    return out;
+    out.buffer = (await navigator.gpu?.requestAdapter().catch(() => null))?.limits.maxBufferSize ?? null; return stopped() ? null : out;
   } finally { gl.getExtension('WEBGL_lose_context')?.loseContext(); }      // gives the memory back at once
 }

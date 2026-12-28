@@ -46,7 +46,7 @@ dialog { margin: auto; width: min(420px, calc(100vw - 32px)); max-height: calc(1
 dialog > div { padding: 20px; display: grid; gap: 12px; } dialog h2 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 600; text-wrap: balance; } dialog p { margin: 0; font-size: 16px; line-height: 1.4; } dialog dl { font-size: 16px; } dialog dl div { padding: 5px 0; border-top: 1px solid var(--edge); }
 dialog .best :is(dt, dd) { color: var(--amber); font-weight: 600; } dialog .skip dd { color: var(--soft); }
 .dg-buttons { display: flex; gap: 8px; margin-top: 4px; } .dg-buttons button { flex: 1; min-height: 52px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 3px; background: none; font-size: 17px; font-weight: 600; } .dg-buttons button:last-child { background: var(--amber); border-color: var(--amber); color: #14181b; }
-@media (max-height: 420px) { dialog > div { padding: 14px 18px; gap: 7px; } dialog h2 { font-size: 19px; } dialog p, dialog dl { font-size: 15px; } dialog dl div { padding: 2px 0; } .dg-buttons button { min-height: 44px; } }
+@media (max-height: 420px) { dialog { width: min(620px, calc(100vw - 32px)); } dialog > div { padding: 14px 18px; gap: 7px; } dialog h2 { font-size: 19px; } dialog p, dialog dl { font-size: 15px; } dialog dl div { padding: 2px 0; } .dg-buttons button { min-height: 44px; } }
 
 @media (min-width: 900px) { #more { display: none; } }
 @media (max-width: 899px) {

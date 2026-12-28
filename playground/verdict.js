@@ -32,7 +32,7 @@ export async function verdict(run) {
 // After the benchmark. `chip` is what it found, `screen` the size of the picture. It replaces what earlier fights found about speed, but not about memory. Returns the tier to use.
 export async function advice(chip, screen, now) {
   const { burst } = chosen().quality || {}, quality = { chip, ...burst && { burst } }, fps = expect(chip, screen), highest = top(device, quality), to = best(fps, highest), above = ORDER.find(t => higher(t, highest)) && ORDER[ORDER.indexOf(highest) - 1]; choose({ quality });
-  const rows = [...ORDER].reverse().map(t => [name(t), higher(t, highest) ? 'Too much memory' : `About ${whole(fps[t])} frames a second`, t === to ? 'best' : higher(t, highest) ? 'skip' : '']);
+  const rows = [...ORDER].reverse().map(t => [name(t), higher(t, highest) ? 'Too much memory' : `About ${whole(fps[t])} frames a second`, t === to ? 'best' : higher(t, highest) ? 'skip' : '']); rows.push(['Largest graphics buffer', chip.buffer ? `${whole(chip.buffer / 2 ** 20).toLocaleString('en-US')} MB` : 'Not available', 'skip']);
   const text = [...above ? [burst?.[above] ? `The browser closed the page in ${name(above)} before.` : `${name(above)} takes about ${space(above)} of memory. ${device.handheld ? 'A phone or tablet closes a page that takes that much.' : 'That is too much for this device.'}`] : [], ...fps[to] < TARGET ? [`Even ${name(to)} would stay below the aim of ${TARGET}.`] : [], `The graphics chip manages ${(chip.flops / 1e12).toFixed(1)} TFLOPS here. From that, this is what a fight of two should reach:`];
   const yes = await ask({ id: 'advice', title: `Recommended: ${name(to)}`, text, rows, yes: to === now ? 'OK' : `Use ${name(to)}`, no: to !== now && `Keep ${name(now)}` }); return yes ? to : now;
 }
