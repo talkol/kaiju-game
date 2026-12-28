@@ -7,12 +7,19 @@ export const LAYERS = {
     move: { name: 'Movement', kinds: { servo: 'Servo', truck: 'Heavy truck', press: 'Smooth press', gears: 'Gears' } }, valves: { name: 'Valves', kinds: { knock: 'Knock and rush', soft: 'Long and soft', air: 'Shots of air' } },
     steel: { name: 'Groaning steel', kinds: { strain: 'Only under load', always: 'In every movement' } }, pump: { name: 'Pump' }, hum: { name: 'Reactor' }, steps,
   },
-  kaiju: { voice: { name: 'Grunts and roars' }, breath: { name: 'Breath' }, hide: { name: 'Hide and muscles' }, steps },
+  kaiju: {
+    grunt: { name: 'Grunts', kinds: { croc: 'Crocodile', boar: 'Boar', bellow: 'Deep bellow', lion: 'Lion' } }, growl: { name: 'Growls', kinds: { rattle: 'Throat rattle', croc: 'Crocodile rumble', purr: 'Purr', lion: 'Lion' } },
+    roar: { name: 'Roars', kinds: { scream: 'Breaking scream', two: 'Two throats', bellow: 'Long bellow', lion: 'Lion' } }, breath: { name: 'Breath', kinds: { snort: 'Snort', air: 'Pure air', wet: 'Wet and heavy', rough: 'Rough' } },
+    hide: { name: 'Hide and muscles', kinds: { wet: 'Wet muscle', leather: 'Creaking leather', scales: 'Scales', creak: 'Thick hide' } }, steps: { ...steps, kinds: { deep: 'Deep', flesh: 'Flesh', rock: 'Breaking ground', first: 'Lighter' } },
+  },
 };
 // Whole characters to start from: only what differs from the standard.
 export const PRESETS = {
   jaeger: { servo: ['Servo', {}], truck: ['Truck', { move: { kind: 'truck' }, valves: { loud: 1.5 } }], press: ['Press', { move: { kind: 'press' }, valves: { kind: 'soft' } }], steel: ['Old steel', { move: { kind: 'truck', loud: .55 }, valves: { loud: 1.5 }, steel: { kind: 'always' } }], air: ['Pistons', { move: { kind: 'truck', loud: .35 }, valves: { kind: 'air' } }], gears: ['Gears', { move: { kind: 'gears' }, valves: { loud: .4 }, pump: { loud: 0 } }] },
-  kaiju: { beast: ['Beast', {}], larger: ['Larger', { pitch: -4 }], smaller: ['Smaller', { pitch: 4 }] },
+  kaiju: {
+    beast: ['Beast', {}], larger: ['Larger', { pitch: -4 }], smaller: ['Smaller', { pitch: 4 }], croc: ['Crocodile', { growl: { kind: 'croc' }, roar: { kind: 'bellow' }, breath: { kind: 'air' }, hide: { kind: 'scales' } }],
+    boar: ['Boar', { grunt: { kind: 'boar' }, growl: { kind: 'purr' }, roar: { kind: 'two' }, breath: { kind: 'wet' }, hide: { kind: 'leather' }, steps: { kind: 'flesh' } }], lion: ['Lion', { grunt: { kind: 'lion' }, growl: { kind: 'lion' }, roar: { kind: 'lion' }, breath: { kind: 'rough' }, hide: { kind: 'creak' }, steps: { kind: 'first' } }],
+  },
 };
 const LOUD = [0, 2], PITCH = [-12, 12], number = (v, [a, b], usual) => Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : usual;
 
