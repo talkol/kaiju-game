@@ -2,8 +2,9 @@
 // A section is a module with `id`, `title` and `open(element)`, which returns a function that closes it again.
 import * as fighters from './sections/fighters.js';
 import * as marionette from './sections/marionette.js';
+import * as marionette2 from './sections/marionette2.js';
 
-const SECTIONS = [fighters, marionette], nav = document.getElementById('sections'), main = document.getElementById('section');
+const SECTIONS = [fighters, marionette, marionette2], nav = document.getElementById('sections'), main = document.getElementById('section');
 let close = null;
 
 async function show() {
