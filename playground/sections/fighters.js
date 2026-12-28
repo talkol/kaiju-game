@@ -41,7 +41,7 @@ export async function open(main) {
 
   // Draws while something can change, and rests 20 seconds after the last touch to spare the battery.
   let until = 0, last = 0, pace = 0; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
-  const frame = now => { if (closed) return; const rest = now > until || !shown || document.hidden; if (rest) { last = 0; return; } hold.update(); hold.target.y = Math.min(90, Math.max(2, hold.target.y)); if (last && stage.frames > 20) pace = pace ? pace * .94 + (now - last) * .06 : now - last; last = now; stage.draw(); };
+  const frame = now => { if (closed) return; const rest = now > until || !shown || testing || document.hidden; if (rest) { last = 0; return; } hold.update(); hold.target.y = Math.min(90, Math.max(2, hold.target.y)); if (last && stage.frames > 20) pace = pace ? pace * .94 + (now - last) * .06 : now - last; last = now; stage.draw(); };
   const fit = () => { stage.tier && stage.resize(); const w = canvas.clientWidth, h = canvas.clientHeight; if (w && h) { camera.aspect = w / h; camera.updateProjectionMatrix(); } };
 
   // The part of the picture that no panel covers. He is centred in it and always fits.
@@ -73,7 +73,8 @@ export async function open(main) {
 
   // The page stands still while a tier is drawn for the first time, so the message has to be on screen before that starts.
   const ready = new Set(), painted = () => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); });      // a covered window gets no frames, so do not wait for long
-  async function put(change = {}) {
+  let loading = null, testing = false; const put = change => loading = prepare(change);
+  async function prepare(change = {}) {
     Object.assign(S, change); choose({ fighter: S.fighter, tier: S.tier }); mark(S.tier); const mine = ++turn;
     try {
       const who = S.fighter, key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
@@ -84,12 +85,11 @@ export async function open(main) {
     } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); }
   }
 
-  // The benchmark borrows the stage for a few seconds and shows two fighters in the city. Then he comes back, in the tier the player takes from it.
-  let testing = false;
+  // The benchmark needs the graphics chip to itself, so he stands still for that second.
   async function test() {
-    if (testing || !shown) return; testing = true; ++turn; main.dataset.testing = ''; const back = shown, people = (await Fighter.list()).filter(p => p.ready), rival = people.find(p => p.id !== S.fighter) || people[0]; let to = S.tier, why = null, away = false; const gone = () => { away ||= document.hidden; }; gone(); document.addEventListener('visibilitychange', gone); stage.renderer.setAnimationLoop(null); stage.wires(false);
-    try { const r = await bench(stage, [S.fighter, rival.id], { stopped: () => closed || away, told: async (t, i, n) => { say(`Testing ${TIERS[t].name}, ${i + 1} of ${n}`); await painted(); } }); if (closed) return; say(''); if (r) to = await advice(r, S.tier); else why = 'The page was in the background.'; } catch (e) { console.error(e); why = e.message; } finally { document.removeEventListener('visibilitychange', gone); }
-    if (closed) return; stage.show(back); stage.wires(S.wire); delete main.dataset.testing; testing = false; ready.clear(); await put({ tier: to }); if (closed) return; look(S.view === 'own' ? 'picture' : S.view); stage.renderer.setAnimationLoop(frame); if (why) say(`The benchmark did not finish. ${why}`, true);
+    if (testing || !shown) return; await loading; if (testing || closed) return; testing = true; let to = S.tier;
+    try { say('Testing the graphics chip'); await painted(); const chip = await bench({ stopped: () => closed || document.hidden }); if (closed) return; say(chip ? '' : 'The benchmark stopped, because the page was in the background.', !chip); if (chip) to = await advice(chip, stage.screen, S.tier); } catch (e) { console.error(e); say(`The benchmark did not finish. ${e.message}`, true); }
+    testing = false; if (closed) return; wake(); if (to !== S.tier) put({ tier: to });
   }
 
   const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', TIERS[t].triangles / 1000 + 'k')] })), v => put({ tier: v })); mark(S.tier);
@@ -98,7 +98,7 @@ export async function open(main) {
   on($('wire'), 'click', () => { S.wire = !S.wire; $('wire').setAttribute('aria-pressed', S.wire); stage.wires(S.wire); wake(); }); on($('test'), 'click', test); on($('more'), 'click', () => { const o = $('facts').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
   const own = () => { S.view = 'own'; $('view').value = 'own'; }; hold.addEventListener('start', () => { own(); wake(); }); for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown']) on(main, ev, () => wake(), { passive: true });
   on(document, 'keydown', e => { if (testing || e.target.matches('select, input') || e.metaKey || e.ctrlKey || e.altKey) return; const t = ORDER['1234'.indexOf(e.key)]; if (t && t !== S.tier) put({ tier: t }); }); on(document, 'visibilitychange', () => wake());
-  const watch = new ResizeObserver(() => { if (testing) return; if (S.view !== 'own') look(S.view); else { aim(); fit(); } wake(); }); watch.observe(canvas);
+  const watch = new ResizeObserver(() => { if (S.view !== 'own') look(S.view); else { aim(); fit(); } wake(); }); watch.observe(canvas);
 
   try { await stage.start({ webgl: asked.has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return () => { closed = true; off.abort(); watch.disconnect(); }; }
   await put(); stage.renderer.setAnimationLoop(frame); const clock = setInterval(() => performance.now() < until && !testing && facts(), 500);

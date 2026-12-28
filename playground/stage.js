@@ -5,7 +5,7 @@ import { Fn, abs, builtinAOContext, cameraPosition, clamp, dot, exp, float, floo
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
-import { TIERS } from './tiers.js';
+import { TIERS, picture } from './tiers.js';
 import { meter } from './meter.js';
 import { Arena, DAWN, LIGHT, MIDDLE as LEVEL, REACH as WIDE, hazed } from './arena.js';
 import { hear } from './sound.js';
@@ -152,27 +152,9 @@ const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); mai
   show(fighter) { if (this.fighter) this.scene.remove(this.fighter.group); this.fighter = fighter; if (fighter) { this.scene.add(fighter.group); this.wires(this.wire); } }
   wires(on) { this.wire = on; this.fighter?.wires(on); }
 
-  resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; const n = Math.min(this.tier.sharp, devicePixelRatio || 1, Math.sqrt(this.tier.pixels * 1e6 / (w * h))); this.renderer.setPixelRatio(n); this.renderer.setSize(w, h, false); this.pixels = [Math.round(w * n), Math.round(h * n)]; }
-
-  // The size of the picture on this screen before any tier limits it, to compare measurements.
-  get area() { return this.canvas.clientWidth * this.canvas.clientHeight * (devicePixelRatio || 1) ** 2; }
-
-  // How long a picture takes when the screen does not hold it back, in ms: draws as fast as it can for about a second. Null if `stopped` says so on the way.
-  // Four pictures at a time, as in a running game, where the next one is prepared while the graphics chip still works. Every one needs its own updateFrame, or three.js draws the scene only once.
-  async race(stopped = () => false, { warm = 350, long = 700, together = 4 } = {}) {
-    const R = this.renderer, times = [], round = async n => { const t = performance.now(); for (let i = 0; i < n; i++) { R.updateFrame(); this.arena?.tick(); this.pipeline.render(); } await this.#done(); return (performance.now() - t) / n; }; meter.still = true;
-    try {
-      await round(1); await new Promise(r => setTimeout(r)); if (stopped()) return null;      // builds the shaders
-      for (const t = performance.now(); performance.now() - t < warm;) { await round(2); if (stopped()) return null; }      // a phone's graphics chip needs a moment to reach full speed
-      for (const t = performance.now(); performance.now() - t < long || times.length < 3;) { times.push(await round(together)); if (stopped()) return null; }
-    } finally { meter.still = false; }
-    return times.sort((a, b) => a - b)[times.length >> 1];
-  }
-  // Waits until the graphics chip has done everything it was given.
-  async #done() {
-    const { device, gl } = this.renderer.backend; if (device) return device.queue.onSubmittedWorkDone();
-    const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); while (gl.getSyncParameter(s, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); gl.deleteSync(s);
-  }
+  // This screen: width and height in points, and pixels per point.
+  get screen() { return [this.canvas.clientWidth, this.canvas.clientHeight, devicePixelRatio || 1]; }
+  resize() { const [w, h] = this.screen; if (!w || !h) return; const [x, y, n] = picture(this.tier, ...this.screen); this.renderer.setPixelRatio(n); this.renderer.setSize(w, h, false); this.pixels = [x, y]; }
 
   // Draws one picture and waits until it can be seen. The first one in a tier also builds its shaders, which takes up to a second or so.
   async finish() { this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }

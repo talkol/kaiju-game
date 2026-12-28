@@ -20,6 +20,9 @@ export const TIERS = {
   low:    { name: 'Low',    device: 'iPhone 14',        triangles: 60e3,  shadowTriangles: 20e3,  pixels: .8,  sharp: 1.5, samples: 0, shadow: { size: 1024, edge: 'hard',    samples: 1 },  occlusion: null,                       reflection: null,           arena: { fine: 0, city: 1800, cars: 32, puffs: 12, sheets: 1, dust: 12, columns: 11 } },
 };
 
+// The size of the picture in a tier, in pixels, on a screen of `w` by `h` points with `dpr` pixels each way in a point. Third: pixels per point.
+export const picture = (T, w, h, dpr = 1) => { const n = Math.min(T.sharp, dpr, Math.sqrt(T.pixels * 1e6 / (w * h))); return [Math.round(w * n), Math.round(h * n), n]; };
+
 // Every setting of a tier in words, for the Details in Fighter. `of` names what it describes, so that tools/test-quality.mjs can tell when a new setting has no line here.
 const whole = n => Math.round(n).toLocaleString('en-US'), size = s => ({ 1: 'Full size', .5: 'Half size', .25: 'Quarter size' })[s] ?? `${s * 100}% size`;
 export const SETTINGS = [
