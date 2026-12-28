@@ -1,12 +1,11 @@
-// Fighters: look at every fighter in every graphics tier.
+// Fighter: look at the chosen fighter in every graphics tier.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Stage } from '../stage.js';
 import { TIERS, ORDER } from '../tiers.js';
 import * as Fighter from '../fighter.js';
 import { chosen, choose } from '../chosen.js';
-
-export const id = 'fighters', title = 'Fighters';
+import { choice, part } from '../choice.js';
 
 // Where the camera stands: degrees round him from his front towards his left, its height, distance, the height it looks at, its field of view, and how far ahead of his middle it looks. A fighter's file can have its own `views`.
 const VIEWS = { picture: 'Picture', front: 'Front', left: 'His left', back: 'Back', right: 'His right', head: 'Head', fight: 'In a fight' };
@@ -15,7 +14,6 @@ const whole = n => Math.round(n).toLocaleString('en-US'), thousand = n => n / 10
 
 const PAGE = `
 <div class="stage"><canvas id="picture" tabindex="0" aria-label="The fighter. Drag to turn, pinch or scroll to zoom. Keys 1 to 4 switch the tier."></canvas><p id="wait" role="status">Loading</p></div>
-<section class="who" aria-label="Fighter"><div id="who" role="radiogroup" aria-label="Fighter"></div></section>
 <section class="facts" id="facts" aria-label="Details of this tier"><h2 id="facts-title"></h2><dl id="numbers"></dl><p id="note"></p></section>
 <section class="desk">
   <div id="tiers" class="tiers" role="radiogroup" aria-label="Graphics tier"></div>
@@ -31,9 +29,8 @@ const PAGE = `
 export async function open(main) {
   main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o });
   const asked = new URLSearchParams(location.search);
-  const S = { view: 'picture', pose: 'stance', backdrop: 'dawn', wire: false, ...chosen() }; for (const k of ['fighter', 'tier', 'view', 'pose', 'backdrop']) if (asked.get(k)) S[k] = asked.get(k);
+  const S = { view: 'picture', pose: 'stance', backdrop: 'dawn', wire: false, ...chosen() }; for (const k of ['view', 'pose', 'backdrop']) if (asked.get(k)) S[k] = asked.get(k);
   if (!TIERS[S.tier]) S.tier = 'high'; if (!VIEWS[S.view]) S.view = 'picture'; if (S.pose !== 'standing') S.pose = 'stance'; if (S.backdrop !== 'studio') S.backdrop = 'dawn';
-  const keep = () => choose({ fighter: S.fighter, tier: S.tier });
   const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); };
 
   const canvas = $('picture'), stage = new Stage(canvas), camera = new THREE.PerspectiveCamera(30, 1, 2, 2600), hold = new OrbitControls(camera, canvas); let shown = null, turn = 0, closed = false;
@@ -45,10 +42,10 @@ export async function open(main) {
   const fit = () => { stage.tier && stage.resize(); const w = canvas.clientWidth, h = canvas.clientHeight; if (w && h) { camera.aspect = w / h; camera.updateProjectionMatrix(); } };
 
   // The part of the picture that no panel covers. He is centred in it and always fits.
-const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.querySelector(q).getBoundingClientRect(), who = box('.who'), desk = box('.desk'), facts = box('.facts'), F = { w: c.width, h: c.height, left: 0, right: 0, top: 12, bottom: 12 };
-    if (who.width > c.width * .6) { F.top = who.bottom - c.top; F.bottom = c.bottom - desk.top; }                             // a phone held upright: panels above and below
-    else if (desk.right > c.right - 40) { F.left = who.right - c.left; F.right = c.right - desk.left; }                      // a phone on its side: panels left and right
-    else { F.left = who.right - c.left; F.right = facts.width ? c.right - facts.left : 0; F.bottom = c.bottom - desk.top; }   // a larger screen
+  const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.querySelector(q).getBoundingClientRect(), corner = document.getElementById('leave').getBoundingClientRect(), desk = box('.desk'), facts = box('.facts'), F = { w: c.width, h: c.height, left: 0, right: 0, top: 12, bottom: 12 };
+    if (desk.width > c.width * .8) { F.top = corner.bottom - c.top; F.bottom = c.bottom - desk.top; }                         // a phone held upright: the X above, the panel below
+    else if (desk.right > c.right - 40) { F.left = corner.right - c.left; F.right = c.right - desk.left; }                   // a phone on its side: the X on the left, the panel on the right
+    else { F.right = facts.width ? c.right - facts.left : 0; F.bottom = c.bottom - desk.top; }   // a larger screen
     return F; };
   const aim = () => { const F = free(); camera.setViewOffset(F.w, F.h, (F.right - F.left) / 2, (F.bottom - F.top) / 2, F.w, F.h); };
   // His outline as the camera sees it: how far left, right, down and up he reaches, one metre in front of the eye.
@@ -72,14 +69,10 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
     $('note').textContent = `${f.info.stage}.${same ? ' All four tiers still use the same model, so they differ only in light, shadow, reflections and sharpness.' : ''}`;
   }
 
-  const radios = (box, items, name) => { box.replaceChildren(...items.map(i => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.id = i.id; b.innerHTML = '<strong></strong><small></small>'; b.firstChild.textContent = i.name; b.lastChild.textContent = i.small; b.disabled = !!i.off; b.onclick = () => name(i.id); return b; })); };
-  const mark = (box, v) => { for (const b of box.children) { const is = b.dataset.id === v; b.setAttribute('aria-checked', is); b.tabIndex = is ? 0 : -1; } };
-  const arrows = box => on(box, 'keydown', e => { const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!k) return; e.preventDefault(); const a = [...box.children].filter(b => !b.disabled), b = a[(a.indexOf(document.activeElement) + k + a.length) % a.length]; b.focus(); b.click(); });
-
   // The page stands still while a tier is drawn for the first time, so the message has to be on screen before that starts.
   const ready = new Set(), painted = () => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); });      // a covered window gets no frames, so do not wait for long
   async function put(change = {}) {
-    Object.assign(S, change); keep(); mark($('tiers'), S.tier); mark($('who'), S.fighter); const mine = ++turn;
+    Object.assign(S, change); choose({ fighter: S.fighter, tier: S.tier }); mark(S.tier); const mine = ++turn;
     try {
       const who = S.fighter, key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
       const f = shown?.id === who && shown.info.files[shown.tier] === shown.info.files[S.tier] ? shown : await Fighter.load(who, S.tier); if (mine === turn && !closed && fresh) await painted();
@@ -89,9 +82,7 @@ const free = () => { const c = canvas.getBoundingClientRect(), box = q => main.q
     } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); }
   }
 
-  const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id;
-  radios($('who'), people.map(p => ({ id: p.id, name: p.name, small: !p.ready ? 'Not modelled yet' : p.painted ? 'Painted' : 'Grey shape', off: !p.ready })), v => v !== S.fighter && put({ fighter: v }));
-  radios($('tiers'), ORDER.map(t => ({ id: t, name: TIERS[t].name, small: thousand(TIERS[t].triangles) })), v => v !== S.tier && put({ tier: v })); arrows($('tiers')); arrows($('who')); mark($('tiers'), S.tier); mark($('who'), S.fighter);
+  const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', thousand(TIERS[t].triangles))] })), v => put({ tier: v })); mark(S.tier);
   $('view').value = S.view; $('pose').value = S.pose; $('backdrop').value = S.backdrop;
   on($('view'), 'change', e => look(e.target.value)); on($('pose'), 'change', e => { S.pose = e.target.value; shown?.pose(S.pose); if (S.view === 'picture' && S.pose !== shown?.info.picture?.pose) own(); wake(); }); on($('backdrop'), 'change', e => put({ backdrop: e.target.value }));
   on($('wire'), 'click', () => { S.wire = !S.wire; $('wire').setAttribute('aria-pressed', S.wire); stage.wires(S.wire); wake(); }); on($('more'), 'click', () => { const o = $('facts').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });

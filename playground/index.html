@@ -6,11 +6,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181b">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="menu.css">
 <script type="importmap">{ "imports": { "three": "./lib/three/build/three.webgpu.js", "three/webgpu": "./lib/three/build/three.webgpu.js", "three/tsl": "./lib/three/build/three.tsl.js", "three/addons/": "./lib/three/addons/" } }</script>
 </head>
 <body>
-<header><p>Jaeger vs Kaiju playground</p><nav id="sections" aria-label="Sections"></nav></header>
-<main id="section"></main>
+<div id="menu"></div>
+<main id="section" tabindex="-1"></main>
+<button type="button" id="leave" aria-label="Exit to the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></button>
 <script type="module" src="app.js"></script>
 </body>
 </html>

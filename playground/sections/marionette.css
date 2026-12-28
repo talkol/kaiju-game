@@ -27,7 +27,7 @@
 .mr-dial.stop .used { stroke: #ff6a4a; } .mr-dial.stop .grip { fill: #ff6a4a; } .mr-dial text { fill: var(--ink); text-anchor: middle; font-size: 19px; font-weight: 600; } .mr-dial .what { font-size: 13px; font-weight: 400; fill: var(--soft); }
 
 /* While something is dragged, what has nothing to do with it steps back. */
-.mr > *, .mr-dial, body > header { transition: opacity .15s; } .mr[data-busy] > :not(.mr-joint):not(.held), body:has(.mr[data-busy]) > header { opacity: .12; } .mr.behind > .mr-joint { opacity: .25 !important; } .mr[data-busy=camera] > .mr-joint { opacity: .12; }
+.mr > *, .mr-dial, #leave { transition: opacity .15s; } .mr[data-busy] > :not(.mr-joint):not(.held), body:has(.mr[data-busy]) #leave { opacity: .12; } .mr.behind > .mr-joint { opacity: .25 !important; } .mr[data-busy=camera] > .mr-joint { opacity: .12; }
 
 @media (max-width: 899px) and (orientation: portrait) {
   .mr { gap: 6px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); grid-template: "head head" 50px "room room" 1fr "joint pad" 146px "views views" auto / 1fr 116px; }

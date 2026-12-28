@@ -7,8 +7,6 @@ import { TIERS } from '../tiers.js';
 import { chosen } from '../chosen.js';
 import { WalkView } from './walking-view.js';
 
-export const id = 'walking', title = 'Walking';
-
 const WAYS = { ahead: ['Step forward', 'M12 19V5M5.5 11.5 12 5l6.5 6.5'], left: ['Step left', 'M19 12H5M11.5 5.5 5 12l6.5 6.5'], back: ['Step back', 'M12 5v14M5.5 12.5 12 19l6.5-6.5'], right: ['Step right', 'M5 12h14M12.5 5.5 19 12l-6.5 6.5'] };
 const WHEEL = { left: ['Turn left', 'M9.5 4.5 5 9l4.5 4.5M5 9h8a6 6 0 0 1 6 6v4.5'], right: ['Turn right', 'M14.5 4.5 19 9l-4.5 4.5M19 9h-8a6 6 0 0 0-6 6v4.5'] }, TURNS = { KeyQ: 'left', KeyE: 'right' };
 const within = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -22,7 +20,7 @@ const PAGE = `
 <section class="wk-facts" id="facts" aria-label="Details" hidden><dl id="numbers"></dl></section><p class="wk-say" id="say" role="status"></p>`;
 
 export async function open(main) {
-  main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; for (const k of ['fighter', 'tier']) if (asked.get(k)) S[k] = asked.get(k); if (!TIERS[S.tier]) S.tier = 'high';
+  main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; if (!TIERS[S.tier]) S.tier = 'high';
   const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); }, tell = text => { if ($('say').textContent !== text) $('say').textContent = text; };
   const canvas = $('picture'), stage = new Stage(canvas), view = new WalkView(plan.SOLIDS); let closed = false, shown = null, W = null, until = 0, last = 0, spare = 0, pace = 0, seen = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
   const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
@@ -58,7 +56,7 @@ export async function open(main) {
   // The flash over his head, for as long as he has no energy to run. It stays on the screen when his head does not.
   const flash = () => {
     const on = W.spent && W.mode !== 'gone', el = $('tired'); el.toggleAttribute('hidden', !on); if (!on) return; const w = canvas.clientWidth, h = canvas.clientHeight, p = new THREE.Vector3(), place = v => { p.applyMatrix4(shown.joints[v].matrixWorld).project(view.camera); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; };
-    let top = Infinity, sum = 0; for (const j of ['neck', 'waist']) for (const q of W.body.hull[j]) { p.fromArray(q); const [x, y] = place(j); top = Math.min(top, y); if (j === 'neck') sum += x; } const x = sum / W.body.hull.neck.length, half = el.clientWidth / 2, high = el.clientHeight, head = document.querySelector('header').getBoundingClientRect().bottom;
+    let top = Infinity, sum = 0; for (const j of ['neck', 'waist']) for (const q of W.body.hull[j]) { p.fromArray(q); const [x, y] = place(j); top = Math.min(top, y); if (j === 'neck') sum += x; } const x = sum / W.body.hull.neck.length, half = el.clientWidth / 2, high = el.clientHeight, head = document.getElementById('leave').getBoundingClientRect().bottom;
     el.style.transform = `translate(${within(x, half + 8, w - half - 8) - half}px, ${within(top - high - 10, head + 8, h * .6)}px)`;
   };
   const wear = p => { for (const [j, q] of Object.entries(p.turns)) shown.joints[j].quaternion.fromArray(q); shown.joints.pelvis.position.fromArray(p.pelvis); };

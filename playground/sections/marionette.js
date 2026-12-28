@@ -13,8 +13,6 @@ import { View, VIEWS } from './marionette-view.js';
 import { Marks, nameOf, valueOf } from './marionette-marks.js';
 import { Shapes } from './marionette-shapes.js';
 
-export const id = 'marionette', title = 'Marionette';
-
 const FINE = .25;                      // how much slower the separate drag area moves him
 const WHEEL = .05;                     // degrees for one step of the mouse wheel's own unit: a notch is about 6 degrees
 const HANDS = Object.keys(HANDLES), NEXT = Object.fromEntries(Object.keys(JOINTS).map(j => [j, new Set([j, JOINTS[j].parent])]));

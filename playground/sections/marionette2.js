@@ -14,7 +14,6 @@ import { View, VIEWS } from './marionette-view.js';
 import { Shapes } from './marionette-shapes.js';
 import { Marks } from './marionette2-marks.js';
 
-export const id = 'marionette2', title = 'Marionette2';
 
 const WHEEL = .0022, NAMES = Object.keys(PARTS), clip = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const ENDS = { arm: ['Folded', 'Stretched'], leg: ['Folded', 'Stretched'], elbow: ['Folded', 'Stretched'], knee: ['Folded', 'Stretched'], body: ['Crouched', 'Upright'], head: ['', ''] };

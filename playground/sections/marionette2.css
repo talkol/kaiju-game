@@ -23,7 +23,7 @@
 .m2.none .m2-stretch { visibility: hidden; }
 
 /* While a part is dragged, what has nothing to do with it steps back. The slider stays, for the other thumb. */
-.m2 > *, body > header { transition: opacity .15s; } .m2[data-busy=pose] > .m2-tools, .m2[data-busy=pose] > .m2-part, .m2[data-busy=camera] > *, body:has(.m2[data-busy]) > header { opacity: .15; }
+.m2 > *, #leave { transition: opacity .15s; } .m2[data-busy=pose] > .m2-tools, .m2[data-busy=pose] > .m2-part, .m2[data-busy=camera] > *, body:has(.m2[data-busy]) #leave { opacity: .15; }
 
 @media (max-width: 899px) and (orientation: portrait) {
   .m2 { gap: 6px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); grid-template: "head head" 50px "room room" 1fr "part stretch" 158px "tools tools" auto / minmax(0, 1fr) 76px; }

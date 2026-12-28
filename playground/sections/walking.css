@@ -14,5 +14,4 @@
 @keyframes wk-blink { 0%, 58% { opacity: 1; } 66%, 92% { opacity: .08; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .wk-tired { animation: none; } }
 .wk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 899px) and (orientation: portrait) { .wk-facts { top: calc(max(10px, env(safe-area-inset-top)) + 58px); } }
 @media (max-height: 420px) { .wk-pad { grid-template: "tl ahead tr" 56px "left back right" 56px / 60px 60px 60px; bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side { bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side #out { min-height: 56px; } }
