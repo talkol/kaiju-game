@@ -48,8 +48,12 @@ const SMOOTH = .5, FASTEST = 2.4, CALMLY = .9;      // how much of a step he tak
 const SINK = 105;       // how far a knee bends at most while its foot stands
 const SETTLE = 36;      // pictures after which he comes to rest once nothing new is asked, whatever still pushes
 const LIMB = Object.fromEntries(SIDES.flatMap(s => [['arm_' + s, ['shoulder_' + s, 'elbow_' + s]], ['leg_' + s, ['hip_' + s, 'knee_' + s, 'ankle_' + s]]])), TRUNK = ['pelvis', 'waist', 'neck'], NONE = { s: {}, feet: {}, pos: [0, 0, 0], face: 0, lean: [0, 0] };
+const SWING = { fore: 46, back: 60, hips: .28, bow: 8, coil: 9, go: 9, sit: 2, rise: 1.5, down: 2.5 };      // how much of him goes along with a hand: degrees that his chest turns when it goes ahead and when it is drawn back, the share of that by which his hips turn more than otherwise, degrees that he bows then, and metres that his pelvis goes after it
 const SPIN = 190;       // degrees a second that his feet turn round at most
 const TWIST = 52;       // his chest turns this far before his feet turn along
+
+// Hips can turn further over feet that stand than an ankle can twist. From there on the knees stay over the feet: so many degrees round.
+const over = hips => hips - clip(hips, -12, 12);
 
 export class Poser {
   constructor(standing, shape = {}) {
@@ -116,7 +120,7 @@ export class Poser {
   // Pulls the joint that was grabbed to a point of the world. `depth` is the direction in which the player looks.
   pull(to, depth = null) { if (this.pulled) Object.assign(this.pulled, { to, depth }); }
   // Hands and lifted feet that the player put somewhere hold on while a joint near them moves. One that only came along does not.
-  #hands() { const P = this.puppet; P.placed = new Set(SIDES.flatMap(s => [...(this.want['arm_' + s].set && !this.want['elbow_' + s].along ? ['elbow_' + s] : []), ...(P.feet['ankle_' + s] || this.want['knee_' + s].along ? [] : ['ankle_' + s])])); }
+  #hands() { const P = this.puppet; P.turned = new Set(); P.placed = new Set(SIDES.flatMap(s => [...(this.want['arm_' + s].set && !this.want['elbow_' + s].along ? ['elbow_' + s] : []), ...(P.feet['ankle_' + s] || this.want['knee_' + s].along ? [] : ['ankle_' + s])])); }
   #take() { const P = this.puppet, { k, at } = this.pulled, L = this.limb[PARTS[k].of]; this.#hands(); if (L) P.grab(L.root, P.local(L.root, P.at[L.mid].pos)); else P.grab('neck', at); }
   #drag(rounds) { const A = this.pulled; if (A.to) A.left = this.puppet.drag(A.to, { depth: A.depth, rounds }); }
   #drop() { const P = this.puppet, { k, to, was } = this.pulled; this.#drag(8); P.drop(); for (let i = 0; i < 200 && P.land(); i++); this.pulled = null; if (to) this.#adopt(k); else this.want[k].set = was; }
@@ -147,12 +151,13 @@ export class Poser {
   // Afterwards: he stays exactly as he is now, and the five parts go on from there. `was` is the pose that they last gave. What is different now was put there by the player.
   // `mine`: for a pose that is not the player's, such as the one he walks in: a set of the parts (PARTS) that the player did put somewhere. All others stay free, and follow.
   carry(was, mine = null) {
-    const P = this.puppet, W = this.want, yaw = q => { const v = qrot(q, Z); return atan2(v[0], v[2]) / RAD; }, feet = SIDES.map(s => 'ankle_' + s), other = (...js) => js.some(j => { const a = was.s[j], b = P.s[j]; return a.q ? 2 * acos(min(1, abs(a.q.reduce((n, v, i) => n + v * b.q[i], 0)))) / RAD > 1.5 : abs(a.bend - b.bend) + abs(a.twist - b.twist) > 1.5; });
+    const P = this.puppet, W = this.want, yaw = q => { const v = qrot(q, Z); return atan2(v[0], v[2]) / RAD; }, feet = SIDES.map(s => 'ankle_' + s), other = (least, ...js) => js.some(j => { const a = was.s[j], b = P.s[j]; return (a.q ? 2 * acos(min(1, abs(a.q.reduce((n, v, i) => n + v * b.q[i], 0)))) / RAD : abs(a.bend - b.bend) + abs(a.twist - b.twist)) > least; });
     this.pulled = this.turning = this.held = null; this.open.clear();
     if (!feet.some(f => P.feet[f])) { const f = feet.reduce((a, b) => (P.at[b].pos[1] - P.sole[b] < P.at[a].pos[1] - P.sole[a] ? b : a)), { pos, quat } = P.at[f]; P.feet[f] = { pos: [pos[0], P.sole[f], pos[2]], quat: about(Y, yaw(quat) * RAD) }; }      // here one foot always stands
     const round = feet.filter(f => P.feet[f] && was.feet[f]).map(f => wrap(yaw(P.feet[f].quat) - yaw(was.feet[f].quat))); this.heading += round.length ? round.reduce((a, b) => (abs(b) < abs(a) ? b : a)) : wrap((P.face - was.face) / RAD);      // he faces where his feet do, and one foot alone may be turned out
-    const put = (k, ...js) => (mine ? mine.has(k) : other(...js)); if (mine) for (const k in W) W[k].set = false;
-    if (put('body', 'pelvis', 'waist')) W.body.set = true; if (put('head', 'neck')) W.head.set = true; for (const s of SIDES) { const a = W['arm_' + s]; if (put('arm_' + s, 'shoulder_' + s, 'elbow_' + s)) a.set = true; if (!a.set) a.way = turnY(this.home['arm_' + s].way, this.heading); }
+    const put = (k, ...js) => (mine ? mine.has(k) : other(k.startsWith('arm') && !P.placed.has('elbow' + k.slice(3)) && !js.some(j => P.turned.has(j)) ? 8 : 1.5, ...js));      // a sword that hangs just above the ground is pushed a few degrees aside when the hips swing. Nobody put it there
+    if (mine) for (const k in W) W[k].set = false;
+    if (put('body', 'pelvis', 'waist') || !mine && feet.every(f => P.feet[f] && was.feet[f] && len(sub(P.feet[f].pos, was.feet[f].pos)) < 1) && len(sub(P.pos, was.pos)) > 4) W.body.set = true; if (put('head', 'neck')) W.head.set = true; for (const s of SIDES) { const a = W['arm_' + s]; if (put('arm_' + s, 'shoulder_' + s, 'elbow_' + s)) a.set = true; if (!a.set) a.way = turnY(this.home['arm_' + s].way, this.heading); }
     for (const s of SIDES) for (const [l, k] of [['arm_' + s, 'elbow_' + s], ['leg_' + s, 'knee_' + s]]) { const L = this.limb[l]; if (put(l, L.root, L.mid) && abs(this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend).round) > 8) W[k].set = true; } this.#gather(null, !!mine?.has('leg_l') && mine.has('leg_r')); if (mine) for (const s of SIDES) if (!mine.has('leg_' + s)) W['leg_' + s].set = false;      // an elbow or a knee that is not where it would go by itself was put there too
     if (W.body.set) Object.assign(W.body, this.chest()); if (W.head.set) Object.assign(W.head, this.gaze());
     if (abs(P.pos[1] - was.pos[1]) > 1) { W.body.out = 1; this.balance = [0, 0]; this.raised = 0; this.#follow(1, true); this.#follow(1, true); const low = 1 - (this.#guide(NONE).start.pos[1] - P.pos[1]) / (CROUCH * this.limb.leg_l.reach(0)); W.body.out = low > .96 ? 1 : max(0, low); }      // how far he crouches, so that the slider begins there
@@ -197,7 +202,7 @@ export class Poser {
   // The turn of a limb that points along `d`, seen from what it hangs on, with its elbow or knee `round` degrees from where it would be by itself.
   #swing(L, d, bend, round) { const a = unit(L.tip(bend)), pole = across(qrot(between(L.at, d), L.pole), d); return onto(a, across(L.lag, a), d, round ? qrot(about(d, round * RAD), pole) : pole); }
   // The other way round: where a limb with that turn and bend points, how far it is stretched, and how far its elbow or knee is turned.
-  #measure(k, q, bend) { const L = this.limb[k], d = unit(qrot(q, L.tip(bend))), v = across(qrot(this.#swing(L, d, bend, 0), L.lag), d), t = across(qrot(q, L.lag), d); return { way: qrot(this.#hangs(k), d), out: 1 - min(bend, L.most) / L.most, round: atan2(dot(cross(v, t), d), dot(v, t)) / RAD, bend }; }
+  #measure(k, q, bend) { const L = this.limb[k], d = unit(qrot(q, L.tip(bend))), v = across(qrot(this.#swing(L, d, bend, 0), L.lag), d), t = across(qrot(q, L.lag), d); const own = L.kind === 'leg' && this.puppet.feet['ankle_' + L.s] ? over(wrap(this.puppet.face / RAD - this.facing())) : 0; return { way: qrot(this.#hangs(k), d), out: 1 - min(bend, L.most) / L.most, round: wrap(atan2(dot(cross(v, t), d), dot(v, t)) / RAD - own), bend }; }
   // Keeps an arm or a leg as it is now.
   #keep(k) { const L = this.limb[k], P = this.puppet, w = this.want[k], m = this.#measure(k, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend); Object.assign(w, { set: true, way: L.kind === 'arm' ? m.way : turnY(m.way, -this.facing()), out: m.out }); this.want[(L.kind === 'arm' ? 'elbow_' : 'knee_') + L.s].round = m.round; }
 
@@ -284,21 +289,24 @@ export class Poser {
 
   // What the limbs ask of the rest of the body: turn, bow, lean, and where the weight goes. In degrees and metres, seen from the way he faces.
   #lean(front) {
-    const A = { yaw: 0, pitch: 0, side: 0, shift: [0, 0, 0], guard: { l: 0, r: 0 }, spread: 0 }, N = this.now, tall = this.puppet.rest.pelvis.pos[1] / 48;
+    const A = { yaw: 0, hips: 0, pitch: 0, side: 0, shift: [0, 0, 0], guard: { l: 0, r: 0 }, spread: 0 }, N = this.now, tall = this.puppet.rest.pelvis.pos[1] / 48;
     for (const s of SIDES) {
       const n = N['arm_' + s], sign = SIGN[s], d = turnY(n.way, -front), rest = this.home['arm_' + s].way, on = n.on, far = .4 + .6 * n.out, ahead = d[2] - rest[2], out = sign * d[0], up = d[1], other = s === 'l' ? 'r' : 'l';
-      A.yaw -= on * sign * far * (40 * ahead + 26 * max(0, -out)); A.pitch += on * far * ((ahead > 0 ? 15 : 8) * ahead + 34 * max(0, -up - .25) * max(0, ahead) - 9 * max(0, up)); A.side += on * far * sign * 9 * max(0, out - .4);
-      A.shift = add(A.shift, scale([sign * 2.5 * max(0, out - .4), -3.6 * min(1, abs(ahead)), 6.5 * ahead], on * far * tall)); A.guard[other] = max(A.guard[other], on * soft((abs(ahead) + max(0, up)) * 1.1 - .1));
+      // A blow comes from the whole body (Tal, 29 December 2026). `fore` and `back`: how far ahead of him or behind him the hand is, 0 to 1. A Kaiju's claws already hang half way ahead, so he turns less. A hand that is drawn back takes that shoulder
+      // and hip with it, and he sits down a little over them. One that goes ahead turns both the other way, and his pelvis follows it.
+      const fore = max(0, ahead) * far, back = max(0, -ahead) / (1 + rest[2]) * (.7 + .3 * n.out), yaw = -on * sign * (SWING.fore * fore - SWING.back * back + 26 * far * max(0, -out)); A.yaw += yaw; A.hips += yaw * SWING.hips;
+      A.pitch += on * (SWING.bow * fore + SWING.coil * back + far * (34 * max(0, -up - .25) * max(0, ahead) - 9 * max(0, up) * (1 - back))); A.side += on * far * sign * 9 * max(0, out - .4) * (1 - back);
+      A.shift = add(A.shift, scale([sign * 2.5 * far * max(0, out - .4) + SWING.go * .3 * d[0] * (fore + back), -SWING.rise * fore - SWING.down * back, SWING.go * fore - SWING.sit * back], on * tall)); A.guard[other] = max(A.guard[other], on * soft((abs(ahead) + max(0, up)) * 1.1 - .1));
       const l = N['leg_' + s], w = l.way, high = l.up * soft((1 + w[1]) * 1.15 + (1 - l.out) * .5); A.pitch -= high * 24 * w[2]; A.side -= sign * (l.up * this.sway + high * 20 * max(0, sign * w[0])); A.yaw -= high * sign * 14 * w[2]; A.spread = max(A.spread, high);
     }
-    A.yaw = clip(A.yaw, -60, 60); A.pitch = clip(A.pitch, -24, 48); A.side = clip(A.side, -24, 24); return A;
+    A.yaw = clip(A.yaw, -74, 74); A.hips = clip(A.hips, -20, 20); A.pitch = clip(A.pitch, -24, 48); A.side = clip(A.side, -24, 24); return A;
   }
 
   // The whole pose that the five parts ask for, with what is remembered of the joints that were pulled: first at his feet and hips, then at what hangs on them.
   #guide(F = this.eased || NONE) {
-    const own = (j, q) => (F.s[j] ? qmul(q, F.s[j].q) : q), P = this.puppet, R = P.rest, N = this.now, W = this.want, s = {}, face = N.face, on = N.body.on, free = this.#lean(face), base = W.body.base; let yaw = wrap(0) + free.yaw, pitch = free.pitch, side = free.side;
-    if (on > .001 && base) { const more = this.#lean(N.body.yaw), k = .3; yaw = mix(yaw, wrap(N.body.yaw - face) + k * (more.yaw - base.yaw), on); pitch = mix(pitch, N.body.pitch + k * (more.pitch - base.pitch), on); side = mix(side, more.side, on); }
-    const hips = clip(yaw * .42, -30, 30); let Qp = qmul(qmul(about(Y, (face + hips) * RAD), about(X, pitch * .35 * RAD)), about(Z, -side * .4 * RAD)), Qc = qmul(qmul(about(Y, (face + yaw) * RAD), about(X, pitch * RAD)), about(Z, -side * RAD));
+    const own = (j, q) => (F.s[j] ? qmul(q, F.s[j].q) : q), P = this.puppet, R = P.rest, N = this.now, W = this.want, s = {}, face = N.face, on = N.body.on, free = this.#lean(face), base = W.body.base; let yaw = wrap(0) + free.yaw, along = free.hips, pitch = free.pitch, side = free.side;
+    if (on > .001 && base) { const more = this.#lean(N.body.yaw), k = .3; yaw = mix(yaw, wrap(N.body.yaw - face) + k * (more.yaw - base.yaw), on); along = mix(along, k * (more.hips - (base.hips ?? 0)), on); pitch = mix(pitch, N.body.pitch + k * (more.pitch - base.pitch), on); side = mix(side, more.side, on); }
+    const hips = clip(yaw * .42 + along, -44, 44); let Qp = qmul(qmul(about(Y, (face + hips) * RAD), about(X, pitch * .35 * RAD)), about(Z, -side * .4 * RAD)), Qc = qmul(qmul(about(Y, (face + yaw) * RAD), about(X, pitch * RAD)), about(Z, -side * RAD));
     s.pelvis = { q: own('pelvis', qmul(about(Y, -(face + hips) * RAD), Qp)) }; s.waist = { q: own('waist', qmul(qinv(qmul(Qp, R.waist.quat)), Qc)) }; const front = face + hips + F.face; if (F !== NONE) { Qp = qmul(about(Y, front * RAD), s.pelvis.q); Qc = qmul(qmul(Qp, R.waist.quat), s.waist.q); }
 
     // Where his feet are, and his pelvis above them: between them, or over the one he stands on, and low enough for both legs to reach the ground.
@@ -323,7 +331,7 @@ export class Poser {
       const k = 'leg_' + f, L = this.limb[k], n = N[k], hip = add(pos, qrot(Qp, R[L.root].pos)), low = feet[f], air = add(hip, scale(turnY(n.way, face), L.reach((1 - n.out) * L.most)));
       const stood = feet[f === 'l' ? 'r' : 'l'], side = turnY(sub(air, stood), -face), room = 2.1 * this.wide * (1 - soft((air[1] - low[1] - .12 * L.reach(0)) / (.35 * L.reach(0)))) - SIGN[f] * side[0]; if (room > 0) { const v = turnY([SIGN[f] * room, 0, 0], face); air[0] += v[0]; air[2] += v[2]; }      // a low foot goes past the other leg, not through it: only a high one can cross
       air[1] = max(air[1], low[1] + 1.2 + .6 * this.toes * (1 - n.out)); const high = soft((air[1] - low[1] - 1) / 12);      // when he crouches, a raised leg folds and its foot stays level, so that it does not go into the ground
-      const to = blend([low[0], low[1] + n.lift, low[2]], air, soft(n.up)), v = sub(to, hip), far = len(v); let lo = 0, hi = L.most; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (L.reach(m) > far) lo = m; else hi = m; } const { up, by } = put(L, Qp, unit(v), lo, n.round), shin = qmul(qmul(up, P.straight[L.mid]), about(X, s[L.mid].bend * RAD));
+      const to = blend([low[0], low[1] + n.lift, low[2]], air, soft(n.up)), v = sub(to, hip), far = len(v); let lo = 0, hi = L.most; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (L.reach(m) > far) lo = m; else hi = m; } const { up, by } = put(L, Qp, unit(v), lo, n.round + over(front - face) * (1 - soft(n.up))), shin = qmul(qmul(up, P.straight[L.mid]), about(X, s[L.mid].bend * RAD));
       const flat = about(Y, (face + this.home[k].yaw + n.toe + (F.feet['ankle_' + f]?.turn || 0)) * RAD), still = n.up < .02 && n.lift < .05; s['ankle_' + f] = { q: own('ankle_' + f, part(qmul(qinv(qmul(shin, R['ankle_' + f].quat)), flat), 1 - high * soft(n.up))) }; planted['ankle_' + f] = still ? { pos: low, quat: flat } : null; if (!still) points.push({ j: 'ankle_' + f, local: [0, 0, 0], to: add(to, by), weight: 2 });
     }
     const raw = Object.fromEntries(ORDER.map(j => [j, { ...s[j] }])), now = P.s; P.s = s; P.clamp(); const can = P.s; P.s = now;      // ask only for what his joints can do

@@ -12,10 +12,11 @@ import { abs, add, cross, dot, hypot, len, max, min, qrot, scale, sub, unit } fr
 // behind the part that strikes, so so many times the weight counts that is really behind the place where it lands, but never more than the whole part. At the tip of a long sword that is much less than at a fist.
 // `harder`: within `again` only a contact that is so many times harder than the one that counted still counts, with what it has more. So a fist that brushes past a claw first still hits the belly with all it has.
 // `harm`: who is struck takes so many times the harm that the rules in damage.js give. It is not in `share`, so what a strike costs the one who strikes, knocks out, pushes away or breaks of a house stays as it is.
-export const BLOWS = { least: 5, weight: 1.25, share: .72, harm: 1.5, again: .6, harder: 1.5, head: 1150, near: 115, arm: 2.5 };
+// `wear`: he who strikes takes only this share of it. Since blows come from the whole body they are harder, and a fist has to last a whole fight.
+export const BLOWS = { least: 5, weight: 1.25, share: .72, harm: 1.5, wear: .6, again: .6, harder: 1.5, head: 1150, near: 115, arm: 2.5 };
 // Everything else that hurts. `fall`: from this speed, in m/s, meeting the ground or a house does, `rise`: while he gets up, `self`: against a part of his own, and `own`: only this share of such a blow counts, because he holds back, `bump`: against the other one, when neither strikes.
 // `after`: so many seconds after a blow his own limbs do not hurt him, because the blow that threw them has already counted.
-// `mine`: in megajoules, the most that a move of his own costs him where he touches himself, as long as he is on his feet. Making a pose must not hurt him; a fall may.
+// `mine`: in megajoules, the most that a move of his own costs him where he touches himself or the ground, as long as he is on his feet. Making a pose must not hurt him, even with a long sword that scrapes the ground; a fall may.
 // `gait`: his body and legs, which the animation moves, never hit faster than so many times his speed and so many m/s more. When the animation puts a foot right, that is no kick.
 // `trip`: what has been cut off throws over who runs into it, from this weight in tonnes.
 export const HARM = { fall: 6, rise: 12, self: 15, own: .35, mine: 60, gait: [2, 15], bump: 6, trip: 120, after: 1 };
@@ -78,7 +79,7 @@ export class Ring {
     for (const m of this.world.met.splice(0)) {
       const { A, B, at, n, speed, va, vb, ma, mb } = m, one = A?.doll && this.all.find(W => W.doll === A.doll), two = B?.doll && this.all.find(W => W.doll === B.doll); if (!one || !two || one === two) { this.#knock(m, one, two); continue; } const first = one.strikes && (!two.strikes || abs(dot(va, n)) >= abs(dot(vb, n))), [by, of, part, on, v] = first ? [one, two, A.part, B.part, sub(va, vb)] : [two, one, B.part, A.part, sub(vb, va)], fast = this.#fast(m, one, two);
       if (!by.strikes || fast < BLOWS.least || of.mode === 'gone') { if (fast > HARM.bump && !by.strikes && !this.#soon(this.all.indexOf(one) + A.part + 'on' + B.part)) this.#harm(one, A.part, two, B.part, m, this.#over(this.#both(m), fast, HARM.bump)); continue; }
-      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = min(by.body.mass[part], ((first ? ma : mb) ?? Infinity) * BLOWS.arm), push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), whole = BLOWS.share * mass * fast * fast / 2000, energy = this.#more(this.all.indexOf(by) + part, whole); if (!energy) continue; const hurt = by.health && of.health ? this.#judge(by, part, of, on, m, energy, !first, false, BLOWS.harm) : [], sharp = hurt[1] ? hurt[1].type !== 'blunt' : by.body.blade === part; of.hitAt = this.clock; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
+      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = min(by.body.mass[part], ((first ? ma : mb) ?? Infinity) * BLOWS.arm), push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), whole = BLOWS.share * mass * fast * fast / 2000, energy = this.#more(this.all.indexOf(by) + part, whole); if (!energy) continue; const hurt = by.health && of.health ? this.#judge(by, part, of, on, m, energy, !first, false, BLOWS.harm, BLOWS.wear) : [], sharp = hurt[1] ? hurt[1].type !== 'blunt' : by.body.blade === part; of.hitAt = this.clock; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
       const out = on === 'neck' && !sharp && whole > BLOWS.head && !(of.asleep > 0) && !hurt[1]?.dead; by.on('blow', { x: at[0], y: at[1], z: at[2], way, energy, fast, part, on, out, other: of, type: hurt[1]?.type ?? (sharp ? 'slash' : 'blunt') }); if (out) of.knockOut([way[0], way[2]]); this.#tell(by, hurt[0], m, of, first ? 1 : -1, null, true); this.#tell(of, hurt[1], m, by, first ? -1 : 1, hurt[2]);
     }
   }
@@ -87,8 +88,8 @@ export class Ring {
   #over(mass, fast, from) { return mass * (fast * fast - from * from) / 2000; }
   #both({ ma, mb }) { return ma === Infinity ? mb : mb === Infinity ? ma : ma * mb / (ma + mb); }
   // The rules for one collision. `flip`: the first of the two here was the second in the physics. `much`: so many times the harm for the second one.
-  #judge(a, i, b, k, { at, n, va, vb }, energy, flip = false, blunt = false, much = 1) {
-    const [out, go] = flip ? [scale(n, -1), sub(vb, va)] : [n, sub(va, vb)], side = (W, j, out, v) => { if (typeof W === 'string') return W; const A = W.doll.at[j]; return { health: W.health, joint: j, p: into(A, at), n: turned(A, out), v: turned(A, v) }; }, all = collide(energy, side(a, i, out, go), side(b, k, scale(out, -1), scale(go, -1)), blunt, much); if (all[2]) { const sharp = all[1]?.type === 'slash' ? a.doll.at[i] : b.doll.at[k]; all[2] = qrot(sharp.quat, all[2]); } return all;
+  #judge(a, i, b, k, { at, n, va, vb }, energy, flip = false, blunt = false, much = 1, least = 1) {
+    const [out, go] = flip ? [scale(n, -1), sub(vb, va)] : [n, sub(va, vb)], side = (W, j, out, v) => { if (typeof W === 'string') return W; const A = W.doll.at[j]; return { health: W.health, joint: j, p: into(A, at), n: turned(A, out), v: turned(A, v) }; }, all = collide(energy, side(a, i, out, go), side(b, k, scale(out, -1), scale(go, -1)), blunt, much, least); if (all[2]) { const sharp = all[1]?.type === 'slash' ? a.doll.at[i] : b.doll.at[k]; all[2] = qrot(sharp.quat, all[2]); } return all;
   }
   // Falls, houses, his own limbs, and what lies about. Steps do not count, and neither does what he does slowly.
   #knock(m, one, two) {
@@ -96,7 +97,7 @@ export class Ring {
     if (other?.loose) { if (W.mode === 'feet' && W.speed > RULES.crash && other.loose.mass > HARM.trip && /^(hip|knee|ankle)/.test(mine.part)) { W.on('trip', { x: m.at[0], z: m.at[2] }); W.struck(); } return; }
     if (one && two) { if (fast > HARM.self && this.clock - (W.hitAt ?? -9) > HARM.after && !this.#soon(this.all.indexOf(W) + mine.part + 'on' + other.part)) { const energy = this.#over(this.#both(m), fast, HARM.self) * HARM.own; this.#harm(W, m.A.part, W, m.B.part, m, W.mode === 'body' ? energy : min(energy, HARM.mine), true); } return; }
     const down = W.mode === 'body', house = abs(m.n[1]) < .7, from = down && W.state === 'rising' ? HARM.rise : HARM.fall; if (fast < from || !down && !house && mine.part.startsWith('ankle') || !down && !W.strikes) return; if (this.#soon(this.all.indexOf(W) + mine.part + (house ? 'house' : 'ground'))) return;
-    this.#harm(one || (house ? 'house' : 'ground'), mine.part, two || (house ? 'house' : 'ground'), mine.part, m, this.#over(one ? m.ma : m.mb, fast, from), true);
+    const energy = this.#over(one ? m.ma : m.mb, fast, from); this.#harm(one || (house ? 'house' : 'ground'), mine.part, two || (house ? 'house' : 'ground'), mine.part, m, down || house ? energy : min(energy, HARM.mine), true);
   }
   #harm(a, i, b, k, m, energy, blunt = false) { if ([a, b].some(W => typeof W !== 'string' && !W.health)) return; const [x, y, edge] = this.#judge(a, i, b, k, m, energy, false, blunt); if (x) this.#tell(a, x, m, b, 1, edge); if (y) this.#tell(b, y, m, a, -1, edge); }
   // What a hit did to him is told to who draws him, and his body changes. `side`: 1 if the way out of him is that of the collision. `edge`: the way the blade runs that cut him. `gives`: he is the one who struck.

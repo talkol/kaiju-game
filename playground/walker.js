@@ -4,7 +4,7 @@
 // On his feet he goes stride by stride. A stride ends when a foot lands, and only then the next one is decided. The clips from moves.json give the pose,
 // but where the feet stand is decided here: a foot on the ground stays where it landed until it lifts. When he falls, a body in the physics engine takes
 // over (ragdoll.js), and getting up is that body's own work (balance.js).
-import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach } from './puppet.js'; import { SIDES } from './skeleton.js';
+import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, hooked, straight, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach, whole } from './puppet.js'; import { SIDES } from './skeleton.js';
 import { RAD, abs, add, atan2, blend, cos, dot, ease, exp, floor, heading, hypot, len, max, min, mix3, qexp, qinv, qmix, qmul, qnorm, qrot, scale, sin, sub, turnY, within } from './turns.js';
 
 export const WAYS = { ahead: [0, 1], back: [0, -1], left: [1, 0], right: [-1, 0] };
@@ -265,30 +265,28 @@ export class Walker {
   // Arms, chest and head move at once, also while he walks. A move of his legs waits until the one before is over, or for the right moment of his stride (`#join`): he does not
   // stop for it. Without the energy for it nothing happens.
   // `lifts`: the foot that he should lift in it, '_l' or '_r', or null. If it is not given, the pose says it.
-  // `chest`: the player has turned or bent his chest, and his hips do not follow because they walk on. Then his waist does it for them, as far as it goes, so that chest and arms point where the player wanted.
   // A move of both arms and legs that has to wait for his legs does not wait with the rest of him.
-  execute({ pose, joints = ORDER, legs = true, speed = 'fast', lifts, chest = false }) {
-    if (this.mode === 'body' || this.mode === 'gone') return false; const cost = this.price({ pose, joints, legs, speed }); if (!this.affords(cost)) return false; const stands = this.mode === 'act' || this.mode === 'feet' && !this.stride, waits = legs && (!stands || this.mode === 'act' && !this.braced && !this.hold.done && this.hold.legs);
+  execute({ pose, joints = ORDER, legs = true, speed = 'fast', lifts }) {
+    if (this.mode === 'body' || this.mode === 'gone') return false; pose = this.#walks(pose, joints, legs); const cost = this.price({ pose, joints, legs, speed }); if (!this.affords(cost)) return false; const stands = this.mode === 'act' || this.mode === 'feet' && !this.stride, waits = legs && (!stands || this.mode === 'act' && !this.braced && !this.hold.done && this.hold.legs);
     const own = joints.filter(j => !CARRY.has(j)), low = joints.filter(j => CARRY.has(j)), bill = (js, left) => ({ left, rate: 0, from: this.now, to: pose, joints: js, speed }), off = [pose.pelvis[0] - this.root[0], pose.pelvis[1], pose.pelvis[2] - this.root[1]];
     const m = { turns: pose.turns, off, joints: new Set(joints), legs, speed, face: this.face, bills: [bill(this.#moved(joints, legs), cost)] }; if (!waits && !(!legs && (!stands || this.queue))) { this.#act(m); return true; }
     const part = js => (js.length ? effort(this.S, this.body, this.now, pose, speed, js) : 0), up = waits ? cost * part(own) / max(1e-9, part(own) + part(low)) : cost;
     if (this.queue && !legs) { this.queue.turns = { ...this.queue.turns }; for (const j of own) this.queue.turns[j] = pose.turns[j]; this.queue.bills = this.#less(this.queue.bills, own); }
-    if (own.length) this.#swing({ ...m, legs: false, joints: new Set(own), bills: [bill(own, up)] }, own, stands, chest && !legs);
+    if (own.length) this.#swing({ ...m, legs: false, joints: new Set(own), bills: [bill(own, up)] }, own, stands);
     if (waits) this.queue = this.#stood({ ...m, joints: new Set(low), bills: [bill(low, cost - up)] }, lifts); return true;
   }
   // Arms, chest and head move now, whatever his legs are doing.
-  #swing(m, own, stands, chest) {
-    if (stands) { const next = this.queue; this.#act(m); this.queue = next; return; } this.#drop(own); if (chest) m.turns = { ...m.turns, waist: this.#round(m) };
-    const takes = span(this.now.turns, m.turns, m.speed, own) * RULES.heavy; this.moving.push({ turns: m.turns, joints: own, from: this.now.turns, time: 0, takes, coast: this.#coast(m.turns, own, takes), bills: this.#spread(m.bills, takes) });
+  #swing(m, own, stands) {
+    if (stands) { const next = this.queue; this.#act(m); this.queue = next; return; } this.#drop(own);
+    const takes = span(this.now.turns, m.turns, m.speed, own) * RULES.heavy; this.moving.push({ turns: m.turns, joints: own, from: this.now.turns, chest: own.includes('waist') ? [this.now.turns.waist, m.turns.waist] : null, hook: SPEEDS[m.speed].hook, time: 0, takes, coast: this.#coast(m.turns, own, takes), bills: this.#spread(m.bills, takes) });
   }
-  #round({ turns }) { const P = this.puppet ||= new Puppet(this.S.rest, this.body), hips = qmul(turnY(this.face), sample(this.body.clips.idle, 0).pelvis.slice(3)), waist = qmul(qinv(hips), qmul(turns.pelvis, turns.waist)); P.take(Object.fromEntries(ORDER.map(j => [j, { pos: this.S.rest[j].pos, quat: j === 'waist' ? waist : j === 'pelvis' ? [0, 0, 0, 1] : this.S.rest[j].quat }])), true); P.clamp(); P.place(); return qnorm(qmul(qinv(P.at.pelvis.quat), P.at.waist.quat)); }
   // Which foot a pose lifts (`lifts`). One that is only in the air because he was walking when the player made the pose comes down to the ground.
   #stood(m, lifts) {
     const S = this.S, at = S.world(m.turns, [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]]), high = Object.fromEntries(SIDES.map(s => [s, sole(this.body, at, s).y])), least = min(high._l, high._r), up = s => high[s] > least + 1.5; if (lifts === undefined) lifts = SIDES.find(s => high[s] > least + 2.5 && (m.joints.has('hip' + s) || m.joints.has('knee' + s))) ?? null; if (lifts && !up(lifts)) lifts = null;
     const low = SIDES.filter(s => s !== lifts && high[s] > .3); if (low.length) { const feet = Object.fromEntries(SIDES.map(s => [s, low.includes(s) ? { pos: [at['ankle' + s].pos[0], S.foot[s].ankle[1], at['ankle' + s].pos[2]], quat: qmul(turnY(heading(qmul(at['ankle' + s].quat, qinv(S.foot[s].flat)))), S.foot[s].flat) } : at['ankle' + s]])), turns = { ...m.turns }, pelvis = [...at.pelvis.pos]; this.#footed(turns, pelvis, feet, at); m = { ...m, turns, off: [m.off[0], pelvis[1], m.off[2]] }; } return { ...m, lifts };
   }
   // What a move would cost him now, and whether he has the energy for it beside what he still owes for the moves that are going on.
-  price({ pose, joints = ORDER, legs = true, speed = 'fast' }, from = this.now) { const mine = this.#moved(joints, legs); return mine.length ? effort(this.S, this.body, from, pose, speed, mine) : 0; }
+  price({ pose, joints = ORDER, legs = true, speed = 'fast' }, from = this.now) { const mine = this.#moved(joints, legs); pose = this.#walks(pose, joints, legs); return mine.length ? effort(this.S, this.body, from, pose, speed, mine) : 0; }
   get owed() { return [this, this.queue, this.stride?.kick, ...this.moving].reduce((s, m) => s + (m?.bills || []).reduce((q, b) => q + b.left, 0), 0); }
   affords(cost) { return this.owed + cost <= this.energy + 1e-6; }
   // The joints that a move really turns: while he walks, his legs do not listen to one of his arms.
@@ -317,10 +315,10 @@ export class Walker {
     const D = this.doll, old = this.mode === 'act' && !this.braced && this.hold.goal, bills = [...m.bills || [], ...this.mode === 'shift' ? this.bills : old ? this.#less(this.bills, m.joints) : []]; let turns = { ...m.turns }, pelvis = [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]];
     if (old) { for (const j of ORDER) if (!m.joints.has(j)) turns[j] = old.turns[j]; if (![...m.joints].some(j => CARRY.has(j))) pelvis = old.pelvis; } else for (const o of this.moving) if (o.time < o.takes || m.landed) { for (const j of o.joints) if (!m.joints.has(j)) turns[j] = o.turns[j]; if (this.mode !== 'shift' || m.landed) bills.push(...this.#less(o.bills, m.joints)); }
     // An arm that is on its way already, and that this move leaves alone, goes on without a break.
-    const going = {}, mine = js => js.every(j => !m.joints.has(j)); for (const [name, js] of Object.entries(LIMBS)) if (name[0] !== 'l' && mine(js)) { const o = old ? null : this.moving.find(o => o.takes && js.every(j => o.joints.includes(j))), L = old && this.hold.limbs[name]; if (o) going[name] = { from: o.from, time: o.time, takes: o.takes, there: o.time < o.takes ? Infinity : o.takes }; else if (L && L.time > 0 && L.time < L.takes + HOLD.coast.arm[0]) going[name] = L; }
+    const going = {}, mine = js => js.every(j => !m.joints.has(j)); for (const [name, js] of Object.entries(LIMBS)) if (name[0] !== 'l' && mine(js)) { const o = old ? null : this.moving.find(o => o.takes && js.every(j => o.joints.includes(j))), L = old && this.hold.limbs[name]; if (o) going[name] = { from: o.from, hook: o.hook, ...o.chest ? { chest: qmul(this.now.turns.pelvis, o.chest[0]), to: qmul(this.now.turns.pelvis, o.chest[1]) } : { chest: qmul(this.now.turns.pelvis, o.from.waist) }, time: o.time, takes: o.takes, there: o.time < o.takes ? Infinity : o.takes }; else if (L && L.time > 0 && L.time < L.takes + HOLD.coast.arm[0]) going[name] = L; }
     const first = !m.landed && this.#path({ turns, pelvis }); if (first) return this.#step(first, m, { turns, pelvis }, bills);
     if (this.mode !== 'act') { D.wake(this.now, this.before, RULES.tick); D.grip(1); this.hold = new Stance(D, this.S, this.body); } else D.read(); this.queue = null; this.moving = []; this.braced = false; this.mode = 'act'; this.stride = this.skid = this.keep = null; this.rate = 0; this.tap = 0; for (const s of SIDES) { this.feet[s].swing = false; this.feet[s].done = 0; }
-    Object.assign(this.hold.R, { pace: SPEEDS[m.speed].pace, step: SPEEDS[m.speed].step, hurl: SPEEDS[m.speed].kick }); this.hold.legs = !!m.legs || !!old && !this.hold.done && this.hold.legs; const takes = span(this.now.turns, turns, m.speed); this.hold.go({ turns, pelvis }, takes, undefined, undefined, going); this.bills = this.#spread(bills, takes);
+    Object.assign(this.hold.R, { pace: SPEEDS[m.speed].pace, step: SPEEDS[m.speed].step, hurl: SPEEDS[m.speed].kick, hook: SPEEDS[m.speed].hook }); this.hold.legs = !!m.legs || !!old && !this.hold.done && this.hold.legs; const takes = span(this.now.turns, turns, m.speed); this.hold.go({ turns, pelvis }, takes, undefined, undefined, going); this.bills = this.#spread(bills, takes);
   }
   // A foot that has to go to another place on the ground, or comes down from a kick, takes a step: his feet and hips are moved along, as when he walks, and only his
   // arms are real bodies. With so little time and one foot to stand on, nobody of that weight would get there by balance alone. Returns which foot, and the pose
@@ -337,7 +335,7 @@ export class Walker {
     this.#ease(); this.moving = moving; this.doll.sleep(); this.clip = this.now; this.stride = this.skid = this.keep = null; this.rate = 0; this.tap = 0; this.mode = 'shift';
     this.shift = { foot, from: this.now, to, feet, far, go, time: 0, takes: max(span(this.now.turns, to.turns, m.speed), .7, far / SPEEDS[m.speed].step, go ? this.#carried(to.pelvis) : 0), m: next ? { ...m, turns: goal.turns, off: [goal.pelvis[0] - this.root[0], goal.pelvis[1], goal.pelvis[2] - this.root[1]], joints: new Set(ORDER), bills: [] } : null, legs: m.legs, speed: m.speed };
     // Arms and chest begin to swing during the step, and strike just after the foot has landed.
-    const X = this.shift, strike = ORDER.filter(j => !CARRY.has(j) && !moving.some(o => o.joints.includes(j))), takes = min(X.takes, span(this.now.turns, to.turns, m.speed, strike)); if (!next && strike.length) this.moving.push(X.strike = { turns: to.turns, joints: strike, from: this.now.turns, time: takes * (1 - HOLD.after) - X.takes, takes, coast: this.#coast(to.turns, strike, takes), bills: [] });
+    const X = this.shift, strike = ORDER.filter(j => !CARRY.has(j) && !moving.some(o => o.joints.includes(j))), takes = min(X.takes, span(this.now.turns, to.turns, m.speed, strike)); if (!next && strike.length) this.moving.push(X.strike = { turns: to.turns, joints: strike, from: this.now.turns, chest: strike.includes('waist') ? [this.now.turns.waist, to.turns.waist] : null, time: takes * (1 - HOLD.after) - X.takes, takes, coast: this.#coast(to.turns, strike, takes), bills: [] });
     this.bills = this.#spread(bills, this.shift.takes + (next ? span(to.turns, goal.turns, m.speed) : 0));
   }
   #shifting(dt) {
@@ -345,7 +343,7 @@ export class Walker {
     const still = X.feet[X.foot === '_l' ? '_r' : '_l'].to.pos, pelvis = [0, 1, 2].map(i => (X.go ? curve(X.from.pelvis[i], X.go[i] * X.takes, X.to.pelvis[i], 0, t) : blend(X.from.pelvis[i], X.to.pelvis[i], u))); for (const i of [0, 2]) pelvis[i] += (still[i] - pelvis[i]) * .3 * sin(Math.PI * t) ** 2;      // his weight goes over the other foot meanwhile
     const at = Object.fromEntries(SIDES.map(s => { const F = X.feet[s], q = s === X.foot ? k : u; return [s, { pos: add([0, 1, 2].map(i => blend(F.from.pos[i], F.to.pos[i], q)), [0, s === X.foot ? within(X.far * .22, 1.5, 6) * sin(Math.PI * q) : 0, 0]), quat: qmix(F.from.quat, F.to.quat, q) }]; })), M = S.world(turns, pelvis);
     this.#footed(turns, pelvis, at, M);
-    const old = this.root, p = this.#along({ turns, pelvis }, dt, true); this.#under(p); this.face = heading(p.turns.pelvis); this.go = [0, 1].map(i => (this.root[i] - old[i]) / dt); this.speed = hypot(...this.go);
+    const old = this.root, p = this.#along({ turns, pelvis }, dt, true); this.face = this.#faces({ ankle_l: at._l, ankle_r: at._r }); this.#under(p); this.go = [0, 1].map(i => (this.root[i] - old[i]) / dt); this.speed = hypot(...this.go);
     const wall = !X.back && this.#against(p); if (wall) { this.on('hit', { x: this.root[0], z: this.root[1], power: .7, other: wall.of }); this.root = old; this.moving = this.moving.filter(m => m !== X.strike); const turned = { ...X, back: true, go: null, m: null, from: this.now, to: X.from, time: 0, takes: max(.7, X.time), feet: Object.fromEntries(SIDES.map(s => [s, { from: at[s], to: X.feet[s].from }])) }; this.shift = turned; this.bills = []; if (sole(this.body, S.world(X.from.turns, X.from.pelvis), X.foot).y > 1.5) this.#land(); return; }
     this.#feel(p, dt, () => { if (t < 1 || this.shift !== X) return; const { pos } = X.feet[X.foot].to; this.on('step', { x: pos[0], z: pos[2], power: .5 }); if (this.ground.inside(pos[0], pos[2]) < -3) return this.#fall('edge');
       const next = this.queue; if (X.m) this.#act(X.m); else this.#act({ turns: { ...X.to.turns, ...Object.fromEntries([...CARRY].map(j => [j, p.turns[j]])) }, off: [p.pelvis[0] - this.root[0], p.pelvis[1], p.pelvis[2] - this.root[1]], joints: new Set(), legs: X.legs, speed: X.speed, landed: true }); this.queue = next; });
@@ -395,8 +393,12 @@ export class Walker {
   // A leg move that waited comes next. It may begin with a step, and then his real body is not in the world any more.
   #acting(dt) {
     const D = this.doll, X = this.hold; if (X.done && this.queue) { this.#act(this.queue); if (this.mode === 'shift') return this.#shifting(dt); } else if (X.done && (this.#want() || this.turning)) { this.#stand(); return this.#walk(dt); } X.step(dt); this.bodily = true; this.then = () => {
-      D.read(); this.now = { ...D.pose() }; if (this.mode !== 'act') return; this.face = heading(D.at.pelvis.quat); this.#under(); this.go = [D.go[0], D.go[2]]; this.speed = hypot(...this.go); if (X.landed) { const at = D.at['ankle' + X.landed].pos; X.landed = null; this.on('step', { x: at[0], z: at[2], power: .5 }); }
+      D.read(); this.now = { ...D.pose() }; if (this.mode !== 'act') return; this.face = this.#faces(D.at); this.#under(); this.go = [D.go[0], D.go[2]]; this.speed = hypot(...this.go); if (X.landed) { const at = D.at['ankle' + X.landed].pos; X.landed = null; this.on('step', { x: at[0], z: at[2], power: .5 }); }
       if (X.lost) this.#fall('topple'); };
+  }
+  // He faces where his feet point, however far his hips turn with a blow, and walks on that way. A foot in the air counts less the higher it is.
+  #faces(at) {
+    const P = sample(this.body.clips.idle, 0), v = [0, 0]; for (const s of SIDES) { const a = (heading(qmul(at['ankle' + s].quat, qinv(this.S.foot[s].flat))) - P['foot' + s][4]) * RAD, w = max(.01, 1 - max(0, sole(this.body, at, s).y - 1.5) / 6); v[0] += sin(a) * w; v[1] += cos(a) * w; } return atan2(...v) / RAD;
   }
   // The place on the ground that goes with his hips.
   #under(p = this.now) { const i = sample(this.body.clips.idle, 0).pelvis, o = this.#to([0, 0], [i[0], i[2]]), P = p.pelvis; this.root = [P[0] - o[0], P[2] - o[1]]; }
@@ -411,9 +413,20 @@ export class Walker {
     const far = Object.fromEntries(joints.map(j => { const top = max(1, used(j, to[j])) + .01; let n = 0; while (n < N && used(j, swung(from[j], to[j], 1 + most * (n + 1) / N)) < top) n++; return [j, n / N]; })), deep = f => { P.take({ ...live, ...Object.fromEntries(joints.map(j => [j, { ...live[j], quat: swung(from[j], to[j], 1 + most * far[j] * f) }])) }, true); return P.overlap(); };
     const own = deep(0) + .3; let n = N; while (n > 0 && deep(n / N) > own) n--; return Object.fromEntries(joints.map(j => [j, coast * far[j] * n / N]));
   }
+  // The pose for one who walks: his hips go on with his legs and do not turn with the blow. His waist does it for them as far as it can, and his arms still go where they should.
+  #walks(pose, joints, legs) {
+    if (legs || this.mode === 'act' || this.mode === 'feet' && !this.stride || !joints.includes('waist')) return pose; const hips = turnY(this.face), chest = qmul(pose.turns.pelvis, pose.turns.waist), held = (j, q) => { const J = JOINTS[j], p = parts(J, q), far = max(1, reach(J, p)); return whole(J, { ahead: p.ahead / far, out: p.out / far, twist: within(p.twist, ...J.twist) }); };
+    const turns = { ...pose.turns, pelvis: hips, waist: held('waist', qmul(qinv(hips), chest)) }; for (const s of SIDES) turns['shoulder' + s] = held('shoulder' + s, qmul(qinv(qmul(hips, turns.waist)), qmul(chest, pose.turns['shoulder' + s]))); return { ...pose, turns };
+  }
+  // How a shoulder is turned when a blow with the whole upper body has gone the share `k` of its way and his chest is turned by `waist`. The arm goes its way as seen from his hips, because his chest turns meanwhile.
+  // After the blow it goes over to how it hangs on his chest.
+  #reach(m, j, waist, k) {
+    const [a, b] = [0, 1].map(i => qmul(m.chest[i], (i ? m.turns : m.from)[j])), arc = straight(a, b, this.S.rest['elbow' + j.slice(-2)].pos, hooked(this.body, j, m.hook)), loose = ease(min(1, max(0, (m.time - m.takes) / HOLD.aim))), hangs = swung(m.from[j], m.turns[j], k);
+    return loose >= 1 || !arc ? hangs : qmix(qnorm(qmul(qinv(waist), arc.at(k))), hangs, loose);
+  }
   // Arms that move while he walks: over the pose of the animation, `p`.
   #along(p, dt, stay = false) {
-    const turns = { ...p.turns }; for (const m of this.moving) { m.time += dt; m.back = stay ? 0 : ease((m.time - m.takes - RULES.hold) / RULES.back2); for (const j of m.joints) turns[j] = qmix(m.takes ? swung(m.from[j], m.turns[j], LIMBS.trunk.includes(j) ? ease(m.time / m.takes) : surge(m.time, m.takes, m.takes, [m.coast[j], HOLD.coast.arm[1]])) : m.turns[j], p.turns[j], m.back); }
+    const turns = { ...p.turns }; for (const m of this.moving) { m.time += dt; m.back = stay ? 0 : ease((m.time - m.takes - RULES.hold) / RULES.back2); const waist = m.joints.includes('waist') && m.takes ? swung(m.from.waist, m.turns.waist, ease(m.time / m.takes)) : m.joints.includes('waist') ? m.turns.waist : p.turns.waist; for (const j of m.joints) { const k = m.takes ? LIMBS.trunk.includes(j) ? ease(m.time / m.takes) : surge(m.time, m.takes, m.takes, [m.coast[j], HOLD.coast.arm[1]]) : 1; turns[j] = qmix(!m.takes ? m.turns[j] : j.startsWith('shoulder') && m.chest && k > 0 ? this.#reach(m, j, waist, k) : swung(m.from[j], m.turns[j], k), p.turns[j], m.back); } }
     this.moving = this.moving.filter(m => m.back < 1); return { ...p, turns };
   }
 

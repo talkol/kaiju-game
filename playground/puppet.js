@@ -21,6 +21,9 @@ const qlog = q => { if (q[3] < 0) q = q.map(v => -v); const s = len(q); return s
 const wrap = a => ((a + 180) % 360 + 360) % 360 - 180, within = (v, [lo, hi]) => min(hi, max(lo, v));
 const aboutX = deg => qexp([deg * RAD, 0, 0]), aboutY = deg => qexp([0, deg * RAD, 0]), hingeSign = J => (J.ahead ? -1 : 1);
 
+// How much of him goes along with a hand, for one length of his arm forward: degrees that his hips turn and that his waist turns on top of that, and metres that his pelvis goes after the hand, down, and back when it is drawn back.
+const SWING = { hips: 36, waist: 24, go: 9, down: 1, sit: 5 };
+
 // ---- Ball joints: a turn as a swing (how far the bone leaves its direction, ahead and out) and a twist about the bone
 export function parts(J, q) {
   if (q[3] < 0) q = q.map(v => -v);
@@ -28,7 +31,7 @@ export function parts(J, q) {
   return { ahead: sign * w[0] / RAD, out: -sign * w[2] * (J.side || 1) / RAD, twist: 2 * atan2(twist[1], twist[3]) / RAD };
 }
 const swingOf = (J, p) => { const sign = J.up ? 1 : -1; return qexp([sign * p.ahead * RAD, 0, -sign * p.out * (J.side || 1) * RAD]); };
-const whole = (J, p) => qmul(swingOf(J, p), aboutY(p.twist));
+export const whole = (J, p) => qmul(swingOf(J, p), aboutY(p.twist));
 // How much of its swing a ball joint has used: 1 at the limit.
 export const reach = (J, p) => hypot(p.ahead / (p.ahead > 0 ? J.swing.ahead : J.swing.back), p.out / (p.out > 0 ? J.swing.out : J.swing.in));
 
@@ -77,7 +80,7 @@ export class Puppet {
     this.face = parts(JOINTS.pelvis, this.s.pelvis.q).twist * RAD; this.s.pelvis.q = qmul(qexp([0, -this.face, 0]), this.s.pelvis.q);
     if (!exactly) this.clamp(); this.place(); this.#free(); this.plant(); return this;
   }
-  #free() { this.feet = { ankle_l: null, ankle_r: null }; this.placed = new Set(); this.pull = this.start = this.before = this.blocked = null; this.keep = []; this.hang = null; }
+  #free() { this.feet = { ankle_l: null, ankle_r: null }; this.placed = new Set(); this.turned = new Set(); this.pull = this.start = this.before = this.blocked = this.swing = null; this.keep = []; this.hang = null; }
 
   // The pose as places and turns against the parent, the way a fighter's file has it.
   pose() {
@@ -182,16 +185,27 @@ export class Puppet {
   #now() { return { pos: [...this.pos], face: this.face, s: copy(this.s) }; }
 
   // Remembers the pose, and which feet stand, so that `back` can return to it.
-  mark() { return { ...this.#now(), feet: { ...this.feet }, placed: new Set(this.placed) }; }
-  back(mark) { Object.assign(this, { pos: [...mark.pos], face: mark.face, s: copy(mark.s), feet: { ...mark.feet }, placed: new Set(mark.placed) }); this.place(); }
+  mark() { return { ...this.#now(), feet: { ...this.feet }, placed: new Set(this.placed), turned: new Set(this.turned) }; }
+  back(mark) { Object.assign(this, { pos: [...mark.pos], face: mark.face, s: copy(mark.s), feet: { ...mark.feet }, placed: new Set(mark.placed), turned: new Set(mark.turned) }); this.place(); }
 
   // Starts a pull at a point of the parts that hang on a joint, given in that joint's own axes.
   grab(j, local) {
     this.by = j; this.blocked = null; this.start = this.#now(); this.before = this.mark(); this.keep = []; this.hang = null;      // `by`: the joint by which he was moved last
     const s = j.slice(-2), foot = j.startsWith('ankle') ? j : null; this.pull = { j, local, foot, leg: /^(hip|knee)_/.test(j) ? 'ankle' + s : null };
-    if (foot) { this.feet[j] = null; this.placed.add(j); } if (j.startsWith('elbow')) this.placed.add(j);
+    if (foot) { this.feet[j] = null; this.placed.add(j); } if (j.startsWith('elbow')) { this.placed.add(j); this.swing = { from: this.point(j, local), start: this.start, long: len(this.rest[j].pos) + len(local), side: JOINTS[j].side, front: this.#front() }; }
     if (j.startsWith('shoulder') && this.placed.has('elbow' + s)) this.keep.push({ j: 'elbow' + s, local: this.ends['elbow' + s], to: this.point('elbow' + s, this.ends['elbow' + s]) });      // a hand that was placed stays while the elbow moves
     if (this.pull.leg && this.placed.has(this.pull.leg)) this.keep.push({ j: this.pull.leg, local: [0, 0, 0], to: [...this.at[this.pull.leg].pos] });                                   // and a lifted foot while the knee moves
+  }
+
+  // Which way his standing feet point, in radians.
+  #front() { const v = FEET.filter(f => this.feet[f]).map(f => qrot(this.feet[f].quat, AXES[2])).reduce(add, [0, 0, 0]); return len(v) > .1 ? atan2(v[0], v[2]) : this.face; }
+  // A blow comes from the whole body (Tal, 29 December 2026): a hand that is drawn back takes hips and chest round with it, and one that goes ahead turns them the other way and draws his pelvis along.
+  // It counts from where the hand was taken, so when the hand goes back, so does he. What he was given before stays, even if it is more than this would do.
+  #along() {
+    const { from, start, long, side, front } = this.swing, ahead = [sin(front), 0, cos(front)], far = dot(sub(this.point(this.pull.j, this.pull.local), from), ahead) / long, up = max(0, this.rest.pelvis.pos[1] / 48), to = (was, by, lo, hi) => min(max(was + by, min(was, lo)), max(was, hi));
+    const face = wrap((start.face - front) / RAD), waist = parts(JOINTS.waist, start.s.waist.q), feet = FEET.filter(f => this.feet[f]).map(f => this.feet[f].pos), mid = feet.length ? scale(feet.reduce(add), 1 / feet.length) : start.pos, was = dot(sub(start.pos, mid), ahead), go = to(was, far * up * (far > 0 ? SWING.go : SWING.sit), -SWING.sit * up, SWING.go * up) - was;
+    const hips = to(face, -side * far * SWING.hips, -SWING.hips, SWING.hips) - face, chest = to(waist.twist, -side * far * SWING.waist, -SWING.waist, SWING.waist), neck = parts(JOINTS.neck, start.s.neck.q), sees = whole(JOINTS.neck, { ...neck, twist: within(neck.twist - hips - chest + waist.twist, JOINTS.neck.twist.map(v => v * .9)) });      // he goes on looking where he looked
+    this.start = { ...start, face: start.face + hips * RAD, pos: add(add(start.pos, scale(ahead, go)), [0, -SWING.down * up * min(1, abs(far)), 0]), s: { ...start.s, waist: { q: whole(JOINTS.waist, { ...waist, twist: chest }) }, neck: { q: sees } } };
   }
 
   // Pulls it nearer to a place in the world. Returns how many metres are left.
@@ -200,7 +214,7 @@ export class Puppet {
     const P = this.pull, to = [...target]; if (P.foot) { const under = this.point(P.j, P.local)[1] - this.at[P.j].pos[1]; to[1] = max(to[1], this.sole[P.j] + under); } else to[1] = max(to[1], .2);
     const left = () => len(sub(this.point(P.j, P.local), to));
     for (let i = 0; i < rounds; i++) {
-      const far = left(), hold = max(.08, min(1.6, 2.6 - far * .5));      // what was placed holds on, and lets go little by little when the pull goes further than it can
+      if (this.swing) this.#along(); const far = left(), hold = max(.08, min(1.6, 2.6 - far * .5));      // what was placed holds on, and lets go little by little when the pull goes further than it can
       this.step([{ j: P.j, local: P.local, to, depth }, ...this.keep.map(k => ({ ...k, weight: hold }))], { level: P.foot });
     }
     for (let i = 0; i < 6 && FEET.some(f => this.#slip(f) > .1); i++) this.step([], { still: true });      // pulled against his own body he may push a foot away: it goes back to its place
@@ -211,7 +225,7 @@ export class Puppet {
   // Ends a pull and keeps the pose, or with `undo` goes back to the pose before it.
   drop({ undo = false } = {}) {
     if (undo && this.before) this.back(this.before);
-    const P = this.pull; this.pull = this.start = this.before = null; this.keep = []; this.hang = null; if (undo || !P) return;
+    const P = this.pull; this.pull = this.start = this.before = this.swing = null; this.keep = []; this.hang = null; if (undo || !P) return;
     const held = this.point(P.j, P.local), before = this.mark(), { feet } = before; this.plant(); this.#rest();
     if (FEET.some(f => feet[f]) && FEET.some(f => this.feet[f] && !feet[f]) && len(sub(this.point(P.j, P.local), held)) > 2) { this.back(before); this.#rest(); }      // putting a foot down would spoil the pose: it stays up, on its toe
   }
@@ -219,7 +233,8 @@ export class Puppet {
   // Turns one joint to an angle, as the wheel and the dial do. Bending a hip or a knee lifts that foot if the other one stands, twisting a hip
   // turns the foot on the ground, and otherwise feet that stand keep standing.
   // `from` is the pose (from `mark`) in which this turning began: turning back then also brings everything else back.
-  turn(j, id, value, from = this.mark()) { this.by = j;
+  turn(j, id, value, from = this.mark()) { this.by = j; from = { ...from, turned: new Set(from.turned).add(j) };      // `turned`: the joints that were set by hand
+   
     this.back(from);
     if (id === 'face') {
       const d = wrap(value - this.face / RAD) * RAD, r = qexp([0, d, 0]); this.face += d;
@@ -263,7 +278,7 @@ export class Puppet {
         continue;
       }
       const back = qlog(qmul(qinv(s.q), from.s[j].q)); balls.push({ n: D.length, J, q: s.q, held, met: new Set() });
-      for (let k = 0; k < 3; k++) turnable(j, qrot(A.quat, AXES[k]), J.ease * (k !== 1 ? 1 : J.kind === 'root' ? 0 : .35), back[k]);
+      for (let k = 0; k < 3; k++) turnable(j, qrot(A.quat, AXES[k]), J.ease * (k !== 1 ? 1 : J.kind === 'root' ? (this.swing ? 1e-6 : 0) : .35), J.kind === 'root' && k === 1 && this.swing ? from.face - this.face : back[k]);
       if (J.kind === 'root') for (let k = 0; k < 3; k++) D.push({ j, move: AXES[k], w: J.shift, back: from.pos[k] - this.pos[k] });
     }
 
@@ -319,8 +334,8 @@ export class Puppet {
     }
 
     // Move. If two parts would still overlap more than before, he moves less, or not at all.
-    const was = contacts.length ? { deep: this.overlap(), pos: this.pos, s: this.s } : null; let gaveUp = false;
-    for (let part = 1; ; part *= .4) { if (was) { this.pos = was.pos; this.s = copy(was.s); } this.#shift(part === 1 ? x : x.map(v => v * part)); if (!was || this.overlap() <= max(.3, was.deep + .001)) break; if (part < .1) { this.pos = was.pos; this.s = was.s; this.place(); gaveUp = true; break; } }
+    const was = contacts.length ? { deep: this.overlap(), pos: this.pos, face: this.face, s: this.s } : null; let gaveUp = false;
+    for (let part = 1; ; part *= .4) { if (was) { this.pos = was.pos; this.face = was.face; this.s = copy(was.s); } this.#shift(part === 1 ? x : x.map(v => v * part)); if (!was || this.overlap() <= max(.3, was.deep + .001)) break; if (part < .1) { this.pos = was.pos; this.face = was.face; this.s = was.s; this.place(); gaveUp = true; break; } }
     if (gaveUp && !loosen) for (let i = 0; i < 3 && this.overlap() > .05; i++) this.step([], { hold, loosen: true });      // the parts that touch were in the way: a little room for the next step
     return max(...x.map(abs));
   }
@@ -328,7 +343,7 @@ export class Puppet {
     let i = 0;
     for (const j of ORDER) {
       const J = JOINTS[j], s = this.s[j]; if (J.kind === 'hinge') { s.bend += x[i++] / RAD; if (J.twist) s.twist += x[i++] / RAD; continue; }
-      s.q = qmul(s.q, qexp([x[i], x[i + 1], x[i + 2]])); i += 3; if (J.kind === 'root') { this.pos = add(this.pos, [x[i], x[i + 1], x[i + 2]]); i += 3; }
+      s.q = qmul(s.q, qexp([x[i], x[i + 1], x[i + 2]])); i += 3; if (J.kind === 'root') { this.pos = add(this.pos, [x[i], x[i + 1], x[i + 2]]); i += 3; if (this.swing) { const p = parts(J, s.q), t = aboutY(p.twist); this.face += p.twist * RAD; s.q = qmul(qmul(qinv(t), swingOf(J, p)), t); } }
     }
     this.clamp(); this.place();
   }

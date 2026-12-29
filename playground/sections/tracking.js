@@ -19,8 +19,8 @@ export class Tracking {
   get limbs() { return this.C.S.mode === 'limbs'; }
   // The joints that the player has moved.
   get set() { return this.limbs ? null : this.moving; }
-  // What the player wants of him: the joints that differ from how he is now, and whether he has moved legs, hips or body himself. In the Limbs mode his legs also follow an arm, `lifts` says which foot he should lift, if any, and `chest` that his chest is turned or bent while his hips walk on.
-  get wants() { const { want } = this.C.poser; if (this.limbs && !Object.values(want).some(w => w.set)) return { joints: [], legs: false }; const joints = this.limbs ? [...this.#differ(this.live())] : [...this.moving]; const legs = this.limbs ? LEGS.some(k => want[k].set) || want.body.set && (want.body.out < this.high - LOW || !this.goes()) : joints.some(j => CARRY.has(j)); return { joints, legs, ...legs && this.limbs ? { lifts: want.leg_l.set && want.leg_l.up ? '_l' : want.leg_r.set && want.leg_r.up ? '_r' : null } : {}, ...!legs && this.limbs && want.body.set ? { chest: true } : {} }; }
+  // What the player wants of him: the joints that differ from how he is now, and whether he has moved legs, hips or body himself. In the Limbs mode his legs also follow an arm, and `lifts` says which foot he should lift, if any.
+  get wants() { const { want } = this.C.poser; if (this.limbs && !Object.values(want).some(w => w.set)) return { joints: [], legs: false }; const joints = this.limbs ? [...this.#differ(this.live())] : [...this.moving]; const legs = this.limbs ? LEGS.some(k => want[k].set) || want.body.set && (want.body.out < this.high - LOW || !this.goes()) : joints.some(j => CARRY.has(j)); return { joints, legs, ...legs && this.limbs ? { lifts: want.leg_l.set && want.leg_l.up ? '_l' : want.leg_r.set && want.leg_r.up ? '_r' : null } : {} }; }
   // Whether his legs go on as they do in the fight. Then he may be in the air for a moment, as in every step of a run.
   get walks() { return !this.C.S.act && !this.C.S.turning && ![...this.moving].some(j => CARRY.has(j)); }
 
