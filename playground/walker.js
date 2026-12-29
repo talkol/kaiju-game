@@ -163,8 +163,9 @@ export class Walker {
   // This step of the simulation brings his body into a building, or further into it.
   #against(pose, least = RULES.deep) { const old = this.deep || new Map(), now = this.deep = this.#depths(pose); for (const [w, d] of now) if (d > least && d > (old.get(w) || 0) + 1.5 * RULES.tick) return w; return null; }
   // His arms and what they hold meet the walls and the other fighter. Where none is near, the animation has them. `after` runs when he has the pose.
+  // `was`: the pose of the animation a step ago. Where his arms only now become real, that is the pose he has, and not where the animation last had them: he may have fallen and lain somewhere else since.
   #feel(pose, dt, after) {
-    const D = this.doll, was = this.clip || pose, near = this.walls.filter(w => this.#off(this.root, w)[0] < 90), gap = p => { const at = this.S.world(p.turns, p.pelvis), parts = ARMS.map(j => placed(this.body.hull[j], at[j])); let least = Infinity; for (const [x, z, w, d, h] of near) least = min(least, nearest(parts, [x, z, w, d, h + RULES.feel])[0]); return least; }; this.clip = pose;
+    const D = this.doll, was = D.holding && this.clip || this.now, near = this.walls.filter(w => this.#off(this.root, w)[0] < 90), gap = p => { const at = this.S.world(p.turns, p.pelvis), parts = ARMS.map(j => placed(this.body.hull[j], at[j])); let least = Infinity; for (const [x, z, w, d, h] of near) least = min(least, nearest(parts, [x, z, w, d, h + RULES.feel])[0]); return least; }; this.clip = pose;
     const free = () => { this.now = pose; after(); }; if (!near.length && !D.holding && !this.company) return free(); const close = this.company || near.length && min(gap(pose), gap(this.now)) < RULES.feel; if (!close && !D.holding) return free();
     if (!D.holding) D.hold(this.now); D.lead(pose, was, dt); this.bodily = true; this.then = () => {
     const out = D.follow(pose); if (!close && D.off < .002) D.sleep();
