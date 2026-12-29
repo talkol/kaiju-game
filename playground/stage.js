@@ -108,7 +108,7 @@ export class Stage {
   }
   // Only in the arena: something heavy hits the ground. `power` is about .3 for a step, 1 for a running step and 2 to 3 for a fall.
   thump(x, z, power = 1) { this.arena?.thump(x, z, power); if (power >= HARD) this.#loses(x, z, power); }
-  // After a hard fall something comes loose where he hit the ground: sparks and steam from a machine, glowing fluid from a creature (`loses` in fighter.json).
+  // After a hard fall something comes loose where he hit the ground: sparks and steam from a machine (`loses` in fighter.json). A Kaiju loses nothing there: he only bleeds from a wound.
   #loses(x, z, power) {
     const away = f => { const m = f.joints.pelvis.matrixWorld.elements; return Math.hypot(m[12] - x, m[14] - z); }, f = this.#all.filter(f => f.group.visible).sort((a, b) => away(a) - away(b))[0]; if (!f?.info.loses) return; const at = new THREE.Vector3(), best = { far: Infinity }; for (const j of Object.values(f.joints)) { j.getWorldPosition(at); const far = Math.hypot(at.x - x, at.z - z) + at.y; if (far < best.far) Object.assign(best, { far, at: at.toArray() }); }
     const { 12: mx, 14: mz } = f.joints.pelvis.matrixWorld.elements, out = [best.at[0] - mx, 14, best.at[2] - mz]; for (const kind of f.info.loses) this.burst(kind, { at: [best.at[0], Math.max(2, best.at[1]), best.at[2]], out, power: power * .5, colour: kind === 'fluid' ? f.info.blood : undefined });

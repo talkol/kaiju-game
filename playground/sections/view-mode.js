@@ -81,11 +81,13 @@ export async function openView(main, mode) {
   };
   // What damage looks like: marks on his skin (wounds.js), and what flies off him there. `by` is a walker, 'ground' or 'house'.
   const LIMBS = { neck: 'head', shoulder: 'arm', elbow: 'forearm', sword: 'sword', hip: 'leg', knee: 'lower leg', ankle: 'foot' }, limb = id => `${id.endsWith('_l') ? 'left ' : id.endsWith('_r') ? 'right ' : ''}${LIMBS[id.replace(/_[lr]$/, '')]}`, colour = m => (m.steel ? undefined : m.shown.info.blood);
+  const whereabouts = (m, b) => { const j = m.shown.joints[b.joint].matrixWorld; return { at: b.at.clone().applyMatrix4(j).toArray(), out: b.out.clone().transformDirection(j).toArray() }; };      // a bad wound, in the world
+  // A Kaiju only bleeds from a wound (Tal): `open` is where a cut or a tear has opened.
   const HARMS = {
     hurt(m, h) {
-      const from = cast.find(o => o.W === h.by), at = [h.x, h.y, h.z], hard = within(h.harm / 260, 0, 2.2), cut = h.type !== 'blunt'; m.wounds?.hurt(h, { bone: m.W.health.bone(h.part.id), inward: h.out.map(v => -v), edge: h.edge, quat: m.W.doll.at[h.joint].quat, blood: h.gives && m.steel && from?.steel === false && h.energy > 60 }); if (h.harm < 12) return;
+      const from = cast.find(o => o.W === h.by), at = [h.x, h.y, h.z], hard = within(h.harm / 260, 0, 2.2), cut = h.type !== 'blunt', open = m.wounds?.hurt(h, { bone: m.W.health.bone(h.part.id), inward: h.out.map(v => -v), edge: h.edge, quat: m.W.doll.at[h.joint].quat, blood: h.gives && m.steel && from?.steel === false && h.energy > 60 }); if (h.harm < 12) return;
       if (m.steel) { if (from?.steel !== false || !h.gives || h.harm > 60) stage.burst('sparks', { at, out: h.out, power: .3 + hard }); if (h.harm > 60) stage.burst('scrap', { at, out: h.out, power: hard }); if (h.harm > 130 || h.ruined.length) { stage.burst('fire', { at, out: h.out, power: .25 + hard * .6 }); stage.burst('smoke', { at, out: [h.out[0], 1, h.out[2]], power: .4 + hard * .5 }); } if (cut || h.ruined.length) stage.burst('spray', { at, out: h.out, power: .5 + hard * .4 }); }
-      else if (cut || h.harm > 30) stage.burst('fluid', { at, out: h.out, power: (cut ? .5 : .2) + hard * .7, colour: colour(m) });
+      else if (open) stage.burst('fluid', { at: open, out: h.out, power: (cut ? .5 : .2) + hard * .7, colour: colour(m) });
     },
     cut(m, { snap, loose }) {
       const L = m.wounds?.cut(snap); if (L) { loose.figure = L; stage.scene.add(L.group); m.wounds.place(L, loose.pose()); } const A = m.W.doll.at[snap.joint], q = new THREE.Quaternion(...A.quat), at = new THREE.Vector3(0, snap.y, 0).applyQuaternion(q).add(new THREE.Vector3(...A.pos)).toArray(), out = new THREE.Vector3(0, snap.up, 0).applyQuaternion(q).toArray();
@@ -93,14 +95,14 @@ export async function openView(main, mode) {
       struck(m.shown, { part: snap.joint, at, power: 2.2 }); view.thump(1); if (film) cinema.thump(1); tell(`${m === me ? 'He loses his' : `${m.name} loses the`} ${limb(snap.part.id)}`); control?.lose();
     },
     dead(m, { cause }) {
-      if (cause !== 'chasm') { const p = m.W.now.pelvis, at = [p[0], p[1] + 14, p[2]]; if (m.steel) { stage.burst('fire', { at, out: [0, 1, 0], power: 2.4 }); stage.burst('smoke', { at, out: [0, 1, 0], power: 2 }); } else stage.burst('fluid', { at, out: [0, 1, 0], power: 2, colour: colour(m) }); } tell(m === me ? 'He is dead' : `${m.name} is dead`); if (m === me) control?.close(); wake((mode.harm + 8) * 1000);
+      if (cause !== 'chasm') { const p = m.W.now.pelvis, at = [p[0], p[1] + 14, p[2]]; if (m.steel) { stage.burst('fire', { at, out: [0, 1, 0], power: 2.4 }); stage.burst('smoke', { at, out: [0, 1, 0], power: 2 }); } else for (const b of m.wounds?.bad.slice(0, 3) ?? []) { const w = whereabouts(m, b); stage.burst('fluid', { at: w.at, out: w.out, power: 1.6, colour: colour(m) }); } } tell(m === me ? 'He is dead' : `${m.name} is dead`); if (m === me) control?.close(); wake((mode.harm + 8) * 1000);
     },
     renewed(m) { m.wounds?.heal(); m.K?.forget(); m.drawn = null; control?.lose(); if (m === me) view.jump(eye(), W.face); tell(m === me ? 'A new Jaeger' : `A new ${m.name}`); mark(); },
   };
   // His worst places go on smoking and throwing sparks, or bleeding, a few seconds apart.
   const suffer = (m, dt) => {
     const Q = m.wounds; if (!Q) return; Q.tick(dt); m.clock = (m.clock ?? 0) + dt; if (m.W.mode === 'gone') return;
-    for (const b of Q.bad.slice(0, 3)) { if (m.clock < b.next || b.much < (b.cut ? 130 : 420)) continue; b.next = m.clock + (m.steel ? 2.6 : 2.1) + Math.random() * 1.6; const j = m.shown.joints[b.joint].matrixWorld, at = b.at.clone().applyMatrix4(j).toArray(), out = b.out.clone().transformDirection(j).toArray(), power = within(b.much / 900, .3, 1); if (at[1] < -5) continue;
+    for (const b of Q.bad.slice(0, 3)) { if (m.clock < b.next || b.much < (b.cut ? 130 : 420)) continue; b.next = m.clock + (m.steel ? 2.6 : 2.1) + Math.random() * 1.6; const { at, out } = whereabouts(m, b), power = within(b.much / 900, .3, 1); if (at[1] < -5) continue;
       if (m.steel) { stage.burst('smoke', { at, out: [out[0], 1.4, out[2]], power }); if (Math.random() < .4) stage.burst(b.cut && Math.random() < .5 ? 'spray' : 'sparks', { at, out, power: power * .5 }); } else stage.burst('drip', { at, out: [out[0], out[1] * .4 - .2, out[2]], power, colour: colour(m) }); }
   };
   // Two fighters run into each other: sparks from between them, if both are steel. Steel on flesh throws none.

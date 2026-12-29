@@ -15,9 +15,6 @@
   ],
   "power": 2.2
  },
- "loses": [
-  "fluid"
- ],
  "blood": [0.02, 0.42, 1.6],
  "poses": {
   "standing": {
