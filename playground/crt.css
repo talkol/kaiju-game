@@ -1,0 +1,31 @@
+/* The menus and dialogs look like an old picture tube: lines, glowing phosphor, colours that do not quite meet, dark corners, light on the glass, a band that slowly rolls down, and a screen that switches on.
+   Only to look at: nothing here takes a tap. Not on the fight itself, nor on the buttons over it. What moves is only moved or faded (`transform`, `opacity`), so that it costs a phone next to nothing. */
+:root { --lines: repeating-linear-gradient(transparent 0, rgba(0, 0, 0, .4) 1.5px, transparent 3px); --stripes: repeating-linear-gradient(90deg, rgba(255, 50, 40, .06) 0 1px, rgba(50, 255, 110, .04) 1px 2px, rgba(60, 100, 255, .07) 2px 3px);
+  --glass: linear-gradient(118deg, rgba(225, 240, 245, .085), rgba(225, 240, 245, .02) 22%, transparent 34%); --fringe: .6px 0 rgba(255, 64, 40, .55), -.6px 0 rgba(50, 190, 255, .5); }
+
+/* The glass over the picture, which flickers a little, and the band under it. */
+#menu::after, dialog::after, .cm::after, #menu::before, dialog::before { content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none; } #menu::after, #menu::before { position: fixed; }
+#menu::after { border-radius: 50% / 1.8%; background: var(--glass), radial-gradient(ellipse 84% 88% at 50% 50%, transparent 62%, rgba(0, 0, 0, .38) 100%), var(--lines), var(--stripes); box-shadow: inset 0 0 0 1px rgba(200, 225, 232, .1), inset 0 0 22px rgba(0, 0, 0, .5), 0 0 0 60px #030404; }
+dialog::after { border-radius: inherit; background: var(--glass), radial-gradient(ellipse 84% 84% at 50% 50%, transparent 62%, rgba(0, 0, 0, .36) 100%), var(--lines), var(--stripes); box-shadow: inset 0 0 20px rgba(0, 0, 0, .55); }
+.cm::after { background: radial-gradient(ellipse 85% 80% at 50% 50%, transparent 62%, rgba(0, 0, 0, .34) 100%), repeating-linear-gradient(transparent 0, rgba(0, 0, 0, .26) 1.5px, transparent 3px); }      /* weaker, and nothing moves: here the player aims */
+.running #menu::after, .running #menu::before { display: none; }      /* behind a simulation there is nothing of it, not even unseen */
+#menu::after, dialog::after { animation: crt-flicker 3.1s steps(1) infinite; }
+#menu::before, dialog::before { bottom: auto; height: 38%; background: linear-gradient(transparent, rgba(200, 230, 238, .05) 45%, rgba(215, 238, 244, .1) 78%, rgba(215, 238, 244, .03) 92%, transparent); animation: crt-roll 7s linear infinite; }
+@keyframes crt-roll { from { transform: translateY(-110%); } to { transform: translateY(290%); } }
+@keyframes crt-flicker { 0%, 100% { opacity: 1; } 8% { opacity: .9; } 11% { opacity: 1; } 47% { opacity: .94; } 52% { opacity: .98; } 56% { opacity: 1; } 83% { opacity: .88; } 86% { opacity: 1; } }
+
+/* The phosphor glows, also where the picture is black. */
+#menu { background: radial-gradient(ellipse 90% 80% at 50% 45%, #2f3b3f, #1c2427 60%, #12181a); } #menu, dialog { --ink: #f6f3ec; --soft: #bcc5c8; color: var(--ink); text-shadow: var(--fringe), 0 0 9px color-mix(in srgb, currentColor 50%, transparent); }
+#menu [role=radio] { border-color: rgba(220, 235, 240, .24); background: rgba(220, 235, 240, .06); } #menu [role=radio][aria-checked=true] { box-shadow: inset 0 0 0 1px var(--amber), inset 0 0 18px rgba(255, 181, 71, .16), 0 0 16px rgba(255, 181, 71, .38); }
+#menu .mn-people img { filter: contrast(1.08) saturate(.85) brightness(1.14); }
+#start, .dg-buttons button:last-child { text-shadow: none; box-shadow: 0 0 24px rgba(255, 181, 71, .45), 0 0 3px rgba(255, 220, 160, .8); background: #ffc05c; } .dg-choice [aria-checked=true] { box-shadow: inset 0 -3px 0 var(--amber), 0 0 12px rgba(255, 181, 71, .3); }
+
+/* A dialog is a small tube of its own. What is in it scrolls, the glass stays. */
+dialog:not(.hv) { border: 1px solid #000; border-radius: 20px / 16px; background: radial-gradient(ellipse 90% 90% at 50% 42%, #344145, #1e272a 70%, #151b1e); box-shadow: 0 0 0 1px rgba(220, 235, 240, .2), 0 0 50px rgba(150, 205, 220, .16); overflow: hidden; } dialog:not(.hv)[open] { display: grid; }
+dialog:not(.hv) > div { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+
+/* It switches on: a bright line that opens into the picture. The menu does so too when the player comes back to it. */
+body:not(.running) #menu, dialog[open] { animation: crt-on .38s cubic-bezier(.2, .7, .2, 1) backwards; }
+@keyframes crt-on { 0% { transform: scale(.35, .004); filter: brightness(7); } 38% { transform: scale(1, .008); filter: brightness(6); } 100% { transform: none; filter: brightness(1); } }
+
+@media (prefers-reduced-motion: reduce) { body:not(.running) #menu, dialog[open], #menu::after, dialog::after { animation: none; } #menu::before, dialog::before { display: none; } }
