@@ -14,15 +14,19 @@ const LED = { turn: .08 };      // while the animation leads his arms: how much 
 const STILL = 0, MOVING = 1;      // the two layers: what never moves, and his parts
 let engine; export const load = () => engine ||= start({ locateFile: f => (typeof process === 'object' && process.versions?.node ? decodeURIComponent(new URL('./lib/jolt/' + f, import.meta.url).pathname) : new URL('./lib/jolt/' + f, import.meta.url).href) });
 
+// What water does to a body that is all in it: how much of its weight it carries, and how hard it brakes it on its way and in its turn. They are far heavier than water: they sink, but slowly.
+export const WATER = { lift: .32, drag: 1.1, turn: .25 };
+
 export class World {
   // `rim` is the edge of the ground as [x, z] points, `solids` are boxes [x, z, half width, half depth, height]. Without a rim the ground has no end.
   // `hills`: ground that is not flat, { level(x, z), size, grid }: its height, how far it reaches from the middle, and the width of its squares, all in metres.
-  constructor(J, { rim = null, solids = [], hills = null, friction = .62 } = {}) {
-    this.J = J; const S = new J.JoltSettings(), pairs = new J.ObjectLayerPairFilterTable(2), wide = new J.BroadPhaseLayerInterfaceTable(2, 2); pairs.EnableCollision(STILL, MOVING); pairs.EnableCollision(MOVING, MOVING); const a = new J.BroadPhaseLayer(0), b = new J.BroadPhaseLayer(1); wide.MapObjectToBroadPhaseLayer(STILL, a); wide.MapObjectToBroadPhaseLayer(MOVING, b); J.destroy(a); J.destroy(b);
+  // `loose(x, z)` in it: whether the ground there gives way to a sword, as sand does and asphalt does not. `slip(x, z)`: where the ground slips away. `water`: how high water lies, which carries and brakes whoever is in it.
+  constructor(J, { rim = null, solids = [], hills = null, water = null, friction = .62 } = {}) {
+    this.J = J; this.water = water; this.slip = hills?.slip; const S = new J.JoltSettings(), pairs = new J.ObjectLayerPairFilterTable(2), wide = new J.BroadPhaseLayerInterfaceTable(2, 2); pairs.EnableCollision(STILL, MOVING); pairs.EnableCollision(MOVING, MOVING); const a = new J.BroadPhaseLayer(0), b = new J.BroadPhaseLayer(1); wide.MapObjectToBroadPhaseLayer(STILL, a); wide.MapObjectToBroadPhaseLayer(MOVING, b); J.destroy(a); J.destroy(b);
     S.mObjectLayerPairFilter = pairs; S.mBroadPhaseLayerInterface = wide; S.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(wide, 2, pairs, 2); S.mMaxBodies = 256; S.mMaxBodyPairs = 2048; S.mMaxContactConstraints = 1024; S.mMaxWorkerThreads = 1;
     this.jolt = new J.JoltInterface(S); J.destroy(S); this.system = this.jolt.GetPhysicsSystem(); this.bodies = this.system.GetBodyInterface(); const P = this.system.GetPhysicsSettings(); P.mNumVelocitySteps = 14; P.mNumPositionSteps = 4; P.mPenetrationSlop = .05; P.mSpeculativeContactDistance = .1; this.system.SetPhysicsSettings(P);
     const still = (shape, x, y, z) => { const p = new J.RVec3(x, y, z), q = new J.Quat(0, 0, 0, 1), C = new J.BodyCreationSettings(shape, p, q, J.EMotionType_Static, STILL); C.mFriction = friction; const id = this.bodies.CreateAndAddBody(C, J.EActivation_DontActivate), kept = new J.BodyID(id.GetIndexAndSequenceNumber()); J.destroy(C); J.destroy(p); J.destroy(q); return kept; }, box = (w, h, d) => { const v = new J.Vec3(w, h, d), s = new J.BoxShape(v, .05); J.destroy(v); return s; };
-    if (hills) still(sandOf(J, hills), 0, 0, 0);
+    if (hills) this.sheet = still(sandOf(J, hills), 0, 0, 0).GetIndexAndSequenceNumber();
     else if (rim) { const list = new J.TriangleList(), t = blockOf(rim, -70); list.resize(t.length); t.forEach((p, i) => { const T = list.at(i); p.forEach((q, k) => { const v = T.get_mV(k); v.x = q[0]; v.y = q[1]; v.z = q[2]; }); }); const M = new J.MeshShapeSettings(list), r = M.Create(); if (r.HasError()) throw new Error('The ground could not be made: ' + r.GetError().c_str()); still(r.Get(), 0, 0, 0); J.destroy(list); }
     else still(box(2000, 20, 2000), 0, -20, 0);
     // Houses can break (houses.js): their boxes come and go.
@@ -30,8 +34,8 @@ export class World {
     // Which parts have just met, how fast, and where. `owner` knows whose part a body is: { doll, part } (Ragdoll) or { loose } (severed.js). Read and emptied by who steps the world.
     // Two fighters always count. With `all` set, so does everything else that a fighter's part meets: ground and houses, which have no owner, a part of his own, and what has been cut off. `n` leads from the first to the second, and `ma` and `mb` say how much of their weight is behind the place where they met.
     this.owner = new Map(); this.met = []; this.all = false; const L = this.ears = new J.ContactListenerJS(), v3 = v => [v.GetX(), v.GetY(), v.GetZ()], arm = new J.Vec3(), nothing = () => {}; const every = J.ValidateResult_AcceptAllContactsForThisBodyPair, one = J.ValidateResult_AcceptContact, none = J.ValidateResult_RejectContact; this.soft = !!hills;
-    // Sand holds an arm, but not the sword on it (Tal). Such an arm is two shapes, see #blade: the first, with the sword, meets everything but the ground, and the second, without it, only the ground.
-    L.OnContactValidate = !hills ? () => every : (a, b, _, r) => { const id = p => J.wrapPointer(p, J.Body).GetID().GetIndexAndSequenceNumber(), A = this.owner.get(id(a)), B = this.owner.get(id(b)); if (!A?.blade && !B?.blade) return every; r = J.wrapPointer(r, J.CollideShapeResult); const arm = q => q.GetValue() & 1; return A?.blade && arm(r.get_mSubShapeID1()) !== (B ? 0 : 1) || B?.blade && arm(r.get_mSubShapeID2()) !== (A ? 0 : 1) ? none : one; }; L.OnContactPersisted = L.OnContactRemoved = nothing;
+    // Sand holds an arm, but not the sword on it (Tal). Such an arm is two shapes, see #blade: the first, with the sword, meets everything but sand, and the second, without it, only sand.
+    L.OnContactValidate = !hills ? () => every : (a, b, o, r) => { const id = p => J.wrapPointer(p, J.Body).GetID().GetIndexAndSequenceNumber(), A = this.owner.get(id(a)), B = this.owner.get(id(b)); if (!A?.blade && !B?.blade) return every; r = J.wrapPointer(r, J.CollideShapeResult); const arm = q => q.GetValue() & 1; let firm = false; if (!A || !B) { firm = id(A ? b : a) !== this.sheet; if (!firm && hills.loose) { o = J.wrapPointer(o, J.RVec3); const p = r.get_mContactPointOn2(); firm = !hills.loose(o.GetX() + p.GetX(), o.GetZ() + p.GetZ()); } } return A?.blade && arm(r.get_mSubShapeID1()) !== (B || firm ? 0 : 1) || B?.blade && arm(r.get_mSubShapeID2()) !== (A || firm ? 0 : 1) ? none : one; }; L.OnContactPersisted = L.OnContactRemoved = nothing;
     L.OnContactAdded = (a, b, m) => {
       a = J.wrapPointer(a, J.Body); b = J.wrapPointer(b, J.Body); const A = this.owner.get(a.GetID().GetIndexAndSequenceNumber()), B = this.owner.get(b.GetID().GetIndexAndSequenceNumber()); if (!A?.doll && !B?.doll || !this.all && (!A || !B || A.doll === B.doll)) return; m = J.wrapPointer(m, J.ContactManifold);
       const at = v3(m.GetWorldSpaceContactPointOn1(0)), n = v3(m.get_mWorldSpaceNormal()), speed = q => { if (q.IsStatic()) return [0, 0, 0]; const c = v3(q.GetCenterOfMassPosition()); return add(v3(q.GetLinearVelocity()), cross(v3(q.GetAngularVelocity()), sub(at, c))); }; // How many tonnes are behind this place: all of the part in line with its middle, and much less out at the end of a long one, which only turns away.
@@ -40,8 +44,15 @@ export class World {
     }; this.system.SetContactListener(L);
   }
   // One step of the simulation. Always the same length, whatever the picture does.
-  step(time) { this.jolt.Step(time, 2); }
-  end() { this.J.destroy(this.jolt); this.J.destroy(this.ears); }
+  step(time) { if (this.water !== null) this.#swim(time); this.jolt.Step(time, 2); }
+  // Water lifts what is in it and brakes it, each part as far as it is under. Whom the animation moves walks slower anyway (walker.js).
+  #swim(time) {
+    const J = this.J, W = this.wet ||= { at: new J.RVec3(0, 0, 0), up: new J.Vec3(0, 1, 0), still: new J.Vec3(0, 0, 0), down: new J.Vec3(0, -9.81, 0), push: new J.Vec3(0, 0, 0) }; for (const { doll, part, loose, body } of this.owner.values()) {
+      const b = doll ? doll.part[part] : body; if (doll && (doll.asleep || doll.holding) || !b.IsActive()) continue; const p = b.GetCenterOfMassPosition(); if (p.GetY() > this.water + 30) continue; W.at.Set(p.GetX(), this.water, p.GetZ()); b.ApplyBuoyancyImpulse(W.at, W.up, WATER.lift, WATER.drag, WATER.turn, W.still, W.down, time);
+      const s = this.slip?.(p.GetX(), p.GetZ()); if (s) { const v = b.GetLinearVelocity(); W.push.Set(v.GetX() + s[0] * time, v.GetY(), v.GetZ() + s[1] * time); b.SetLinearVelocity(W.push); }
+    }
+  }
+  end() { this.J.destroy(this.jolt); this.J.destroy(this.ears); if (this.wet) for (const v of Object.values(this.wet)) this.J.destroy(v); }
 }
 
 // Ground with hills. It is made once and stays, because it is large: every world after that stands on the same one.

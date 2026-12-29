@@ -91,7 +91,7 @@ export class Brain {
   // The way round houses and along the rim: of all headings the one that costs the least detour and is free far enough.
   #heading(to) {
     const { W, course: C } = this; if (this.clock - C.at < .3) return C.face; const [x, z] = W.root, straight = atan2(to[0] - x, to[1] - z) / RAD, far = min(HOW.look, hypot(to[0] - x, to[1] - z) - 20); let best = straight, least = Infinity;
-    for (let i = 0; i < 19; i++) { const a = straight + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 15, s = sin(a * RAD), c = cos(a * RAD); let free = 0; for (let d = 12; d <= far; d += 12) { const p = [x + s * d, z + c * d]; if (W.ground.inside(...p) < min(HOW.rim, W.ground.inside(x, z)) || this.#house(p)) break; free = d; } const cost = abs(turn(a - straight)) + (far > 12 ? 150 * (1 - min(1, free / max(12, far - 12))) : 0) + abs(turn(a - C.face)) * .15; if (cost < least) { least = cost; best = a; } }
+    for (let i = 0; i < 19; i++) { const a = straight + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 15, s = sin(a * RAD), c = cos(a * RAD); let free = 0; for (let d = 12; d <= far; d += 12) { const p = [x + s * d, z + c * d]; if (W.ground.inside(...p) < min(HOW.rim, W.ground.inside(x, z)) || W.ground.pen?.(...p)[0] < 6 || this.#house(p)) break; free = d; } const cost = abs(turn(a - straight)) + (far > 12 ? 150 * (1 - min(1, free / max(12, far - 12))) : 0) + abs(turn(a - C.face)) * .15; if (cost < least) { least = cost; best = a; } }
     C.at = this.clock; return C.face = turn(best);
   }
   #house([x, z]) { return this.W.houses.some(([a, b, w, d]) => hypot(max(0, abs(x - a) - w), max(0, abs(z - b) - d)) < HOW.wide); }

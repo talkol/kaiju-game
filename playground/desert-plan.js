@@ -26,8 +26,9 @@ export function up(x, z, reach = 2) { const a = (level(x - reach, z) - level(x +
 export const START = { x: -50, z: 0, face: 90 }, FACING = [{ x: -50, z: 0, face: 90 }, { x: 50, z: 0, face: 270 }];
 // Nothing stands in the desert, and it has no rim to fall over. `LIMIT`: this far from the middle he can go, to where the high dunes begin; there he walks along their foot.
 export const BUILDINGS = [], SOLIDS = [], EDGE = null, LIMIT = OPEN - 20, inside = () => 999;
+export const pen = (x, z) => { const r = hypot(x, z); return [LIMIT - r, r > LIMIT ? [x * LIMIT / r, z * LIMIT / r] : [x, z]]; };
 // How far everything that touches the sand sinks into it: `level` is what holds him, and untouched sand lies this much higher. Swords go right through (ragdoll.js).
-export const SINK = .9;
+export const SINK = .9, sink = () => SINK;
 // The ground for the physics engine (ragdoll.js): the same height, in squares of so many metres. It reaches further than anybody can get.
 export const HILLS = { level, size: 560, grid: 8 };
 

@@ -17,7 +17,7 @@ const TOUCH = .4, CLEAR = 1.1, REACH = 75;      // metres: closer than this he t
 const JUMP = 14, LONG = .3;                     // he was put somewhere else if he moved this far between two pictures, or if they are this many seconds apart
 
 export class Ears {
-  // `shape` is his moves.json, `standing` his standing pose, `solids` the houses as in arena-plan.js, `ground(x, z)` says whether there is ground, and `level(x, z)` how high it is where it is not flat. `soft`: it is sand.
+  // `shape` is his moves.json, `standing` his standing pose, `solids` the houses as in arena-plan.js, `ground(x, z)` says whether there is ground, and `level(x, z)` how high it is where it is not flat. `soft`: it is sand, everywhere or where soft(x, z) says so.
   constructor(shape, standing, { solids = [], ground = () => true, level = null, soft = false } = {}) {
     Object.assign(this, { shape, solids, ground, level, soft }); this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); this.parts = {};
     // A foot has two parts that land one after the other: the heel and the toes.
@@ -30,7 +30,7 @@ export class Ears {
   // `at` is { joint: { pos, quat } } in the world, `dt` the seconds since the last time.
   listen(at, dt) {
     if (this.level) { const { pos: [x, , z] } = at.pelvis, h = this.base = this.level(x, z); at = Object.fromEntries(Object.entries(at).map(([j, { pos, quat }]) => [j, { pos: [pos[0], pos[1] - h, pos[2]], quat }])); }      // on hills he hears himself as on flat ground, and every point of him is as high as it is above the ground under it
-    const out = { hits: [], drags: [], turns: {}, air: {}, soft: this.soft, work: 0, shift: false, down: false, rising: false, falling: false, gone: at.pelvis.pos[1] < -4 }, was = this.was, now = this.#places(at); this.was = { at, now }; this.time += dt;
+    const out = { hits: [], drags: [], turns: {}, air: {}, soft: this.soft === true, work: 0, shift: false, down: false, rising: false, falling: false, gone: this.level ? !this.ground(at.pelvis.pos[0], at.pelvis.pos[2]) && at.pelvis.pos[1] < this.level(at.pelvis.pos[0], at.pelvis.pos[2]) - 4 : at.pelvis.pos[1] < -4 }, was = this.was, now = this.#places(at); this.was = { at, now }; this.time += dt;
     const jumped = was && (dt > LONG || len(sub(at.pelvis.pos, was.at.pelvis.pos)) > JUMP || ORDER.some(j => JOINTS[j].parent && len(this.#turn(j, at, was.at)) > 1)); if (!was || jumped || dt <= 0) { const shift = !!was && dt <= LONG; if (!was || dt > 0) { this.forget(); this.was = { at, now }; this.#settle(now); } for (const g of NAMES) { out.turns[g] = { rate: 0, start: false, stop: false }; out.air[g] = 0; } out.shift = shift && dt > 0; out.down = at.pelvis.pos[1] < this.tall * .55; return out; }
     this.#joints(at, was.at, dt, out); this.#body(at, was.at, dt, out); if (!out.gone) for (const [k, p] of Object.entries(this.parts)) { this.#ground(k, p, now[k], was.now[k], dt, out); if (this.solids.length) this.#houses(k, p, now[k], was.now[k], dt, out); }
     return out;
@@ -55,16 +55,18 @@ export class Ears {
     if (!this.falling && (this.sink < -6 && high < .72 || this.nod < -9 && tilt > 32)) { this.falling = true; out.falling = true; } else if (this.falling && this.sink > -1.5 && this.nod > -2) this.falling = false; out.speed = hypot(at.pelvis.pos[0] - was.pelvis.pos[0], at.pelvis.pos[2] - was.pelvis.pos[2]) / dt; out.sink = this.sink; out.high = high;
   }
 
+  // Where the ground is sand in one place and asphalt in another, every sound of it says which.
+  #sand(at) { return typeof this.soft === 'function' ? { soft: this.soft(at[0], at[2]) } : {}; }
   #ground(k, p, now, was, dt, out) {
     let i = 0; for (let n = 1; n < now.length; n++) if (now[n][1] < now[i][1]) i = n; let low = Infinity; for (const q of was) low = min(low, q[1]); const y = now[i][1], drop = (low - y) / dt; p.drop = max(drop, p.drop * exp(-dt / .07)); if (y > CLEAR) this.high[k] = true; p.on = y > TOUCH ? 0 : (p.on ?? 0) + dt; if (y > TOUCH || !this.ground(now[i][0], now[i][2])) return;
     if (this.high[k]) { this.high[k] = false; this.#land(k, p, 'ground', max(p.drop, 0), now[i], out); }
-    const v = scale(sub(now[i], was[i]), 1 / dt), speed = hypot(v[0], v[2]); if (speed > 1.5 && p.on > .12) out.drags.push({ part: k, on: 'ground', speed, at: now[i] });
+    const v = scale(sub(now[i], was[i]), 1 / dt), speed = hypot(v[0], v[2]); if (speed > 1.5 && p.on > .12) out.drags.push({ part: k, on: 'ground', speed, at: now[i], ...this.#sand(now[i]) });
   }
   // The heel lands with all his weight, and the toes follow. Something small and slow makes no sound.
   #land(k, p, on, speed, at, out) {
     const foot = /^(heel|toes)/.test(k), last = this.fresh[k + on] ?? -9; if (speed < (foot ? .8 : 2) || this.time - last < .3) return; this.fresh[k + on] = this.time; let power = foot ? (speed / 13) ** 1.4 : speed / 13 * (p.mass / this.mass / .5) ** .45 * 1.8, part = k; if (TRUNK.includes(k)) power = max(power, -this.sink / 11, -this.nod / 22); else if (!foot && out.high > .8) power *= .45;      // behind any other part comes much of the rest of him, unless he stands and only his blade touches the ground
     if (foot) { const other = (k.startsWith('heel') ? 'toes' : 'heel') + k.slice(-2), t = this.time - (this.fresh[other + on] ?? -9); if (!this.high[other] || t < .5) { if (t < .05) return; part = 'toes' + k.slice(-2); power *= .5; } else part = 'foot' + k.slice(-2); }
-    out.hits.push({ part, on, power: within(power, .05, 3.2), speed, at });
+    out.hits.push({ part, on, power: within(power, .05, 3.2), speed, at, ...this.#sand(at) });
   }
 
   // Which part touches which house, and how fast it slides along it. The feet stay out of this, they never reach a wall alone.

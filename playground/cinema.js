@@ -36,8 +36,9 @@ const TRIES = 7, FINE = 8;                            // so many of every kind b
 export class Cinema {
   // `solids`: the houses as in arena-plan.js. `random`: for tests, which want the same shots every time. `level(x, z)`: how high the ground is, where it is not flat. All heights of a shot count from the ground, that of the eye from where the eye is.
   // `inside(x, z)`: above 0 where there is ground, for a camera that somebody holds. Set `street` to { cars, posts, broad }, what stands there: it must not stand in a car nor right behind a street lamp [x, z], and road signs and buses [from, to, how thick] hide what is behind them.
-  constructor(camera, solids = [], { random = Math.random, level = null, inside = null } = {}) { Object.assign(this, { camera, solids, random, level, inside, street: null, shot: null, kind: null, shake: 0, clock: 0, cuts: 0, used: [] }); }
-  #floor(x, z) { return this.level ? this.level(x, z) : 0; }
+  constructor(camera, solids = [], { random = Math.random, level = null, inside = null, water = -Infinity } = {}) { Object.assign(this, { camera, solids, random, level, inside, water, street: null, shot: null, kind: null, shake: 0, clock: 0, cuts: 0, used: [] }); }
+  // What the eye stands on: the ground, or the water above it. `water`: how high that lies.
+  #floor(x, z) { return Math.max(this.level ? this.level(x, z) : 0, this.water); }
   // The same for looking across the hills, which takes thousands of heights for every cut: each corner of a grid is asked for only once.
   #hill(x, z) { const g = this.hills ??= new Float32Array(HILLS * HILLS).fill(NaN), a = within(x / CELL + HILLS / 2, 0, HILLS - 1.01), b = within(z / CELL + HILLS / 2, 0, HILLS - 1.01), i = Math.floor(a), k = Math.floor(b), at = (i, k) => { const n = i * HILLS + k; return Number.isNaN(g[n]) ? (g[n] = this.level((i - HILLS / 2) * CELL, (k - HILLS / 2) * CELL)) : g[n]; }; return blend(blend(at(i, k), at(i, k + 1), b - k), blend(at(i + 1, k), at(i + 1, k + 1), b - k), a - i); }
   start() { this.shot = this.kind = this.now = null; this.shake = this.hidden = 0; this.asked = false; this.used = []; }

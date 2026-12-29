@@ -10,7 +10,8 @@ const MINE = 20, HIS = 25, HIDES = 90, MISSES = 45, REACH = 260, HILL = 24, OUT 
 // Degrees round him from where he looks towards his left, degrees up, and zoom: 1 is the usual distance.
 export class WalkView {
   // `level(x, z)`: how high the ground is, where it is not flat.
-  constructor(solids, level = null) { this.level = level; this.camera = new THREE.PerspectiveCamera(38, 1, 2, FAR); this.solids = solids; this.foe = null; this.aim = 0;      // `foe` as in sight.js, set by whoever uses this; `aim`: degrees by which it looks past him towards the opponent
+  // `water`: how high water lies, which the camera stays above, and `open(x, z)`: whether the ground there is lower than HILL everywhere.
+  constructor(solids, level = null, { water = -Infinity, open = (x, z) => Math.hypot(x, z) <= OUT } = {}) { this.level = level; this.water = water; this.open = open; this.camera = new THREE.PerspectiveCamera(38, 1, 2, FAR); this.solids = solids; this.foe = null; this.aim = 0;      // `foe` as in sight.js, set by whoever uses this; `aim`: degrees by which it looks past him towards the opponent
     this.face = 0; this.turnBy = 0; this.pitch = REST.pitch; this.zoom = 1; this.idle = 99; this.around = { yaw: 0, up: 0, close: 1 }; this.goal = { ...this.around }; this.lying = false; this.near = 1; this.wide = 1; this.at = null; this.shake = 0; this.clock = 0; this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches; }
   // The size of the picture. On an upright phone he stands a little higher, above the buttons.
   frame(w, h) { const c = this.camera, tall = h > w; c.aspect = w / h; c.fov = tall ? 50 : 36; this.far = tall ? 200 : 185; this.lower = tall ? .10 : .02; c.updateProjectionMatrix(); c.setViewOffset(w, h, 0, h * this.lower, w, h); }
@@ -37,7 +38,7 @@ export class WalkView {
   #towards(yaw, up) { const a = (this.face + REST.yaw + this.turnBy + yaw) * RAD, b = within(this.pitch + up, -2, 80) * RAD; return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)]; }
   #free(from, d, far, wide = 3) { let most = far; for (const [x, z, w, dd, h] of this.solids) { if (h < 7) continue; let t0 = 0, t1 = most; const lo = [x - w - wide, -5, z - dd - wide], hi = [x + w + wide, h + wide, z + dd + wide]; for (const k of [0, 1, 2]) { if (Math.abs(d[k]) < 1e-6) { if (from[k] < lo[k] || from[k] > hi[k]) { t0 = 1; t1 = 0; break; } continue; } let a = (lo[k] - from[k]) / d[k], b = (hi[k] - from[k]) / d[k]; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) break; } if (t0 <= t1 && t0 < most) most = t0; } return most; }
   // Whether the way from p to q goes through a hill. Above HILL there is none in the open space.
-  #hill(p, q) { if (!this.level) return false; const v = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], n = Math.ceil(Math.hypot(...v) / 14); for (let i = 1; i <= n; i++) { const t = i / n, x = p[0] + v[0] * t, y = p[1] + v[1] * t, z = p[2] + v[2] * t; if ((y < HILL || Math.hypot(x, z) > OUT) && y < this.level(x, z) + (i === n ? 4 : 0)) return true; } return false; }
+  #hill(p, q) { if (!this.level) return false; const v = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], n = Math.ceil(Math.hypot(...v) / 14); for (let i = 1; i <= n; i++) { const t = i / n, x = p[0] + v[0] * t, y = p[1] + v[1] * t, z = p[2] + v[2] * t; if ((y < HILL || !this.open(x, z)) && y < this.level(x, z) + (i === n ? 4 : 0)) return true; } return q[1] < this.water + 4; }
   get distance() { return this.far / this.zoom * this.wide; }
   // The smallest detour, sideways, upwards or closer, from which most of him can be seen. Every part of him that a house hides costs something, the upper ones most.
   #way() {
@@ -61,7 +62,7 @@ export class WalkView {
     return within(off * .45, -half * .5, half * .5) * within((2 * half - Math.abs(off)) / (half * .5), 0, 1) * within((REACH - Math.hypot(F.at[0] - this.at[0], F.at[1] - this.at[2])) / 40, 0, 1);
   }
   #put(dt = 0) {
-    const c = this.camera, d = this.#towards(this.around.yaw, this.around.up), D = this.distance * this.around.close, open = Math.max(.3, this.#free(this.at, d, D) / D); this.near = !dt || open < this.near ? open : this.near + (open - this.near) * (1 - Math.exp(-dt * 2)); const l = D * this.near, eye = [0, 1, 2].map(k => this.at[k] + d[k] * l); eye[1] = Math.max(5 + (this.level?.(eye[0], eye[2]) ?? 0), eye[1]);
+    const c = this.camera, d = this.#towards(this.around.yaw, this.around.up), D = this.distance * this.around.close, open = Math.max(.3, this.#free(this.at, d, D) / D); this.near = !dt || open < this.near ? open : this.near + (open - this.near) * (1 - Math.exp(-dt * 2)); const l = D * this.near, eye = [0, 1, 2].map(k => this.at[k] + d[k] * l); eye[1] = Math.max(5 + Math.max(this.water, this.level?.(eye[0], eye[2]) ?? 0), eye[1]);
     const t = this.clock * 38, s = this.shake; c.position.set(eye[0] + Math.sin(t) * s * .5, eye[1] + Math.sin(t * 1.31 + 1) * s, eye[2] + Math.sin(t * .83 + 2) * s * .5); c.lookAt(this.at[0], this.at[1], this.at[2]); if (this.aim) c.rotateOnWorldAxis(UP, -this.aim * RAD); c.updateMatrixWorld();
   }
 }

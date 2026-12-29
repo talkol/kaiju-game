@@ -1,13 +1,12 @@
-// The marks in the sand: whatever goes into it leaves its shape, with the sand it pushed aside round it (section 10 of the brief). sand.js draws them, desert.js hands over who touches what.
+// The marks in the sand: whatever goes into it leaves its shape, with the sand it pushed aside round it (section 10 of the brief). sand.js draws them, thrown.js hands over who touches what.
 // One picture of the open space, seen from above, holds them all. Red: how deep the sand is pressed down, in metres below 0. Green: when that was, as a number below 0. Alpha: how high the sand lies that was pushed aside.
 // A new mark only ever makes the picture deeper, younger and higher. So the order in which the marks are drawn does not matter, and the picture of an earlier moment is simply that of fewer marks.
 //
 // Every mark stays in a list with the second it was made. at(t) shows the sand as it was then, also backwards, so a replay needs nothing but the time.
 import * as THREE from 'three';
-import { Fn, If, abs, attribute, clamp, float, max, mix, positionGeometry, select, texture, uniform, vec2, vec4 } from 'three/tsl';
-import { SINK, level } from './desert-plan.js';
+import { Fn, If, abs, attribute, clamp, exp, float, max, mix, positionGeometry, select, texture, uniform, vec2, vec4 } from 'three/tsl';
 
-const REACH = 512;                    // half the width of the picture in metres: nobody gets further than LIMIT in desert-plan.js
+const REACH = 512;                    // half the width of the picture in metres: nobody gets further than that in any arena with sand
 const DEEP = 3.2;                     // metres: nothing presses the sand down further. What goes deeper, as a sword does, goes through it, and the sand falls in behind it
 const RIM = .68, BANK = 2.6;          // metres: how high and how wide the sand lies round a mark
 const WALL = 1.1;                     // metres from the edge of a mark to its bottom
@@ -39,9 +38,10 @@ function sole(f, j) {
 }
 
 export class Prints {
-  // `size`: points of the picture each way (`marks` of `desert` in tiers.js).
-  constructor(renderer, size) {
-    this.renderer = renderer; this.size = size; this.list = []; this.shown = 0; this.time = 0; this.end = 0; this.now = uniform(0); this.blank = true;
+  // `size`: points of the picture each way (`marks` of `desert` or `beach` in tiers.js). `plan`: level(x, z), how high the ground is that holds everybody, and sink(x, z), how much higher the sand lies where nobody has touched it; 0 where there is none.
+  // `washed`: where waves smooth the sand, how fast they do it, on the graphics chip: at the place washed(q) a mark is down to a third after 1 / washed seconds.
+  constructor(renderer, size, plan, washed = null) {
+    this.renderer = renderer; this.size = size; this.plan = plan; this.washed = washed; this.list = []; this.shown = 0; this.time = 0; this.end = 0; this.now = uniform(0); this.blank = true;
     this.target = new THREE.RenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }); this.map = texture(this.target.texture);
     const g = this.shape = new THREE.BufferGeometry(), many = BATCH * CORNERS, index = new Uint32Array(BATCH * 7 * 2 * SIDES * 3), dynamic = (n, a = new THREE.BufferAttribute(new Float32Array(many * n), n)) => { a.setUsage(THREE.DynamicDrawUsage); return a; }; g.setAttribute('position', dynamic(3)); g.setAttribute('more', dynamic(4)); g.setIndex(new THREE.BufferAttribute(index, 1)); g.index.setUsage(THREE.DynamicDrawUsage);
     const m = new THREE.NodeMaterial(); Object.assign(m, { transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquationAlpha: THREE.MaxEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
@@ -57,9 +57,9 @@ export class Prints {
 
   // ---- Making them
   // Something with the outermost `points`, [x, y, z] in the axes of `matrix`, may be in the sand. Returns null if it is not, or where it goes in: { mid: [x, z], round: outline, deep: metres, low: [x, y, z] }.
-  static into(points, matrix) {
-    const e = matrix.elements, all = []; let low = Infinity, at = null; for (const [x, y, z] of points) { const p = [e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]]; all.push(p); if (p[1] < low) { low = p[1]; at = p; } }
-    if (!at || low - level(at[0], at[2]) > SINK + 9) return null; let deepest = Infinity; const over = all.map(p => { const d = p[1] - level(p[0], p[2]) - SINK; if (d < deepest) { deepest = d; at = p; } return d; }); if (deepest > -.12) return null;
+  into(points, matrix) {
+    const { level, sink } = this.plan, e = matrix.elements, all = []; let low = Infinity, at = null; for (const [x, y, z] of points) { const p = [e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]]; all.push(p); if (p[1] < low) { low = p[1]; at = p; } }
+    if (!at || low - level(at[0], at[2]) > sink(at[0], at[2]) + 9) return null; let deepest = Infinity; const over = all.map(p => { const d = p[1] - level(p[0], p[2]) - sink(p[0], p[2]); if (d < deepest) { deepest = d; at = p; } return d; }); if (deepest > -.12 || !sink(at[0], at[2])) return null;
     // Only the slice of him from the top of the sand down to DEEP counts: the points inside it, and where a line between any two of them goes in and out of it.
     const spots = [], n = all.length; for (let i = 0; i < n; i++) { const a = over[i]; if (a <= 0 && a >= -DEEP) spots.push([all[i][0], all[i][2], a]); for (let k = i + 1; k < n; k++) { const b = over[k]; for (const cut of [0, -DEEP]) if ((a - cut) * (b - cut) < 0) { const t = (a - cut) / (a - b); spots.push([all[i][0] + (all[k][0] - all[i][0]) * t, all[i][2] + (all[k][2] - all[i][2]) * t, cut]); } } }
     if (spots.length < 3) return null; const line = round(spots.map(p => [p[0], p[1]])); if (line.length < 3) return null; let mx = 0, mz = 0; for (const [x, z] of line) { mx += x; mz += z; } mx /= line.length; mz /= line.length;
@@ -91,7 +91,7 @@ export class Prints {
       let v = 0, i = 0; const put = (x, z, d, t, r, u = -1, w = -1) => { P.setXYZ(v, x, z, d); Q.setXYZW(v, -t, r, u, w); return v++; };
       for (const a of list.slice(from, from + BATCH)) {
         if (a[1] < 0) {      // a sole: a sheet that lies as the foot does. Each of its corners knows how deep it is in the sand
-          const no = -1 - a[1], { x0, z0, w, d } = soles[no], first = v, K = SIDEWAYS; for (let k = 0; k < K; k++) for (let q = 0; q < K; q++) { const fx = q / (K - 1), fz = k / (K - 1), x = x0 + fx * w, z = z0 + fz * d, X = a[2] * x + a[5] * z + a[8], Z = a[4] * x + a[7] * z + a[10]; put(X, Z, a[3] * x + a[6] * z + a[9] - level(X, Z) - SINK, a[0], 0, (no % ROW + (fx * (TILE - 1) + .5) / TILE) / ROW, (floor(no / ROW) + (fz * (TILE - 1) + .5) / TILE) / ROW); }
+          const no = -1 - a[1], { x0, z0, w, d } = soles[no], first = v, K = SIDEWAYS; for (let k = 0; k < K; k++) for (let q = 0; q < K; q++) { const fx = q / (K - 1), fz = k / (K - 1), x = x0 + fx * w, z = z0 + fz * d, X = a[2] * x + a[5] * z + a[8], Z = a[4] * x + a[7] * z + a[10]; put(X, Z, a[3] * x + a[6] * z + a[9] - this.plan.level(X, Z) - this.plan.sink(X, Z), a[0], 0, (no % ROW + (fx * (TILE - 1) + .5) / TILE) / ROW, (floor(no / ROW) + (fz * (TILE - 1) + .5) / TILE) / ROW); }
           for (let k = 0; k < K - 1; k++) for (let q = 0; q < K - 1; q++) { const c = first + k * K + q; for (const w of [c, c + 1, c + K, c + 1, c + K + 1, c + K]) I.array[i++] = w; } continue;
         }
         const [t, m, mx, mz, f, gx, gz] = a, first = v, n = 2 * m, L = []; for (let k = 0; k < m; k++) { const x = a[7 + k * 2], z = a[8 + k * 2], q = (k + 1) % m, X = a[7 + q * 2], Z = a[8 + q * 2]; L.push([x * .75 + X * .25, z * .75 + Z * .25], [x * .25 + X * .75, z * .25 + Z * .75]); }      // sand has no sharp corners
@@ -106,13 +106,18 @@ export class Prints {
 
   // ---- Reading them, on the graphics chip
   // How far the sand lies above or below where it would without marks, from one point of the picture. Sand that was pushed aside does not lie where something was pressed in later.
-  #height(m) { const old = clamp(this.now.add(m.y).div(FADES), 0, 1).mul(-.5).add(1); return m.x.add(m.w.mul(clamp(m.x.mul(-2.5), 0, 1).oneMinus())).mul(old); }
+  #height(m, rate) { const age = this.now.add(m.y), old = clamp(age.div(FADES), 0, 1).mul(-.5).add(1), high = m.x.add(m.w.mul(clamp(m.x.mul(-2.5), 0, 1).oneMinus())).mul(old); return rate ? high.mul(exp(age.max(0).mul(rate).negate())) : high; }
+  #rate(q) { return this.washed ? this.washed(q).toVar() : null; }
   #one(q) { return this.map.sample(q.div(2 * REACH).add(.5)).level(0); }
   #inside(q) { return max(abs(q.x), abs(q.y)).lessThan(REACH - 4); }
   // For the corners of the shape, as the mean over `wide` metres.
-  high(q, wide) { const sum = float(0).toVar(); If(this.#inside(q), () => { for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) sum.addAssign(this.#height(this.#one(q.add(vec2(x, z).mul(wide))))); }); return sum.mul(.25); }
+  high(q, wide) { const sum = float(0).toVar(); If(this.#inside(q), () => { const rate = this.#rate(q); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) sum.addAssign(this.#height(this.#one(q.add(vec2(x, z).mul(wide))), rate)); }); return sum.mul(.25); }
+  // How deep it is pressed in at one point, below 0, for things that stand on it.
+  deep(q) { return this.#one(q).x; }
+  // How many seconds ago it was pressed in there.
+  since(q) { return this.now.add(this.#one(q).y).max(0); }
   // For a pixel: how much it rises for each metre along x and z, how deep the sand is pressed in, and how much of it lies on top.
   look = Fn(([q]) => {
-    const s = 2 * REACH / this.size, out = vec4(0).toVar(); If(this.#inside(q), () => { const m = this.#one(q).toVar(), e = .8 * s, h = (x, z) => this.#height(this.#one(q.add(vec2(x * e, z * e)))).toVar(), a = h(1, 1), b = h(-1, 1), c = h(1, -1), d = h(-1, -1); out.assign(vec4(a.add(c).sub(b).sub(d).div(4 * e), a.add(b).sub(c).sub(d).div(4 * e), m.x, m.w)); }); return out;
+    const s = 2 * REACH / this.size, out = vec4(0).toVar(); If(this.#inside(q), () => { const rate = this.#rate(q), m = this.#one(q).toVar(), e = .8 * s, h = (x, z) => this.#height(this.#one(q.add(vec2(x * e, z * e))), rate).toVar(), a = h(1, 1), b = h(-1, 1), c = h(1, -1), d = h(-1, -1); const left = rate && exp(this.now.add(m.y).max(0).mul(rate).negate()); out.assign(vec4(a.add(c).sub(b).sub(d).div(4 * e), a.add(b).sub(c).sub(d).div(4 * e), left ? m.x.mul(left) : m.x, left ? m.w.mul(left) : m.w)); }); return out;
   });
 }

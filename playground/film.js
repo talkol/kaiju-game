@@ -68,10 +68,10 @@ export class Film {
     let shown = shot; if (this.has.motion) {
       const go = q => { const n = vec2(q.x.mul(2).sub(1), q.y.oneMinus().mul(2).sub(1)), p = u.was.mul(vec4(n, 1, 1)), v = select(depth.sample(q).r.greaterThanEqual(1), n.sub(p.xy.div(p.w)), motion.sample(q).xy).mul(vec2(.5, -.5)).mul(u.blur).toVar(), l = length(v.mul(vec2(wide, 1))); return v.mul(min(1, u.cap.div(l.max(1e-6)))); }, long = v => length(v.mul(vec2(wide, 1)));
       const N = T.film.motion; shown = Fn(([q]) => {
-        const color = vec4(shot(q), 1).toVar(), own = go(q).toVar(), most = own.toVar(), j = turn().toVar();
+        const color = vec4(shot(q), 1).toVar(), own = go(q).toVar(), most = own.toVar(), j = turn().toVar(), here = reaches(q).toVar(), mine = long(own).toVar();
         If(u.blur.greaterThan(0), () => {
           for (let i = 0; i < 4; i++) { const o = vogelDiskSample(i, 4, j.mul(Math.PI * 2)).mul(u.cap.mul(.55)).mul(upright), v = go(q.add(o)).toVar(); most.assign(select(long(v).greaterThan(long(most)), v, most)); }      // a fast arm also smears over what is beside it
-          If(long(most).greaterThan(float(.8).div(u.size.y)), () => { for (let i = 0; i < N; i++) { const t = float(i).add(j).div(N).sub(.5), p = q.add(most.mul(t)), away = long(most).mul(abs(t)), w = smoothstep(away.mul(.8), away.mul(1.1).add(.0002), max(long(go(p)), long(own)).mul(.5)); color.addAssign(vec4(shot(p).mul(w), w)); } });
+          If(long(most).greaterThan(float(.8).div(u.size.y)), () => { for (let i = 0; i < N; i++) { const t = float(i).add(j).div(N).sub(.5), p = q.add(most.mul(t)), away = long(most).mul(abs(t)), m = reaches(p), its = long(go(p)), w = smoothstep(away.mul(.8), away.mul(1.1).add(.0002), select(m.lessThan(here.sub(8)), its, select(m.greaterThan(here.add(8)), mine, max(its, mine))).mul(.5)); color.addAssign(vec4(shot(p).mul(w), w)); } });      // of two things one behind the other, the one in front decides: if it stands still it stays sharp, and does not smear over a sky that rushes past
         });
         return color.rgb.div(color.a);
       });

@@ -1,0 +1,69 @@
+// The town by the sea, apart from its houses (town.js): paved ground, street, promenade with a low wall towards the sand, tunnels through which the street leaves the bay, lamps, cars, and boats that lie on the beach.
+// Its plan is in beach-plan.js. Nothing here is solid.
+import * as THREE from 'three';
+import { Fn, If, abs, attribute, cameraPosition, clamp, cos, exp, float, floor, fract, fwidth, hash, instanceIndex, max, mix, normalize, positionLocal, positionWorld, reflect, select, sin, texture, varying, vec2, vec3 } from 'three/tsl';
+import { BUILDINGS, FLAGS, HEAPS, SOLIDS, STREETS, TOWN, level, pen, sink } from './beach-plan.js';
+import { edge, glow } from './cliffs.js';
+import { WIND, clock, shower } from './weather.js';
+import { flat, mirrored, reflected, rings } from './wet.js';
+import { COLOURS } from './strand.js';
+import { CONCRETE, GLASS, GLOW, PAINT, RAW, SHINY, Shape, car, chance, makeNoise, random, roads, sheets, smoothstep, strip, turned } from './town.js';
+
+const { sin: sine, cos: cosine, atan2, abs: size, floor: whole, hypot, PI } = Math, top = (x, z) => level(x, z) + sink(x, z);
+const covered = (x, z, r) => [...SOLIDS, ...HEAPS].some(([a, b, w, d]) => size(x - a) < w + r && size(z - b) < d + r), paved = (x, z) => Math.min(pen(x, z)[0], z - TOWN), free = (x, z, r) => paved(x, z) > r && !covered(x, z, r);
+const onStreet = (x, z, spare = 0) => STREETS.some(s => { const q = strip(s), t = (x - s.a[0]) * q.ux + (z - s.a[1]) * q.uz, o = size((x - s.a[0]) * -q.uz + (z - s.a[1]) * q.ux); return t > -4 && t < q.l + 4 && o < s.w / 2 + spare; });
+// The promenade: from the edge of the sand so many metres into the town. Car parks: in the gaps between the houses by the sea, [x, z, half its width, half its depth].
+const WALK = 13, PARKS = [[-133, 82, 33, 17], [124, 82, 34, 17]], WALL = 1.05;
+// Where the low wall is open and steps lead down to the sand.
+export const steps = x => size(((x + 30) % 74 + 74) % 74 - 37) < 4.5;
+
+// ---- The ground. As in the city, the red, green and blue of `tint` are the paint, and its alpha says what it is: 0 open ground, 1 paint, 2 pavement, 3 the asphalt of a street, 4 the promenade.
+export function ground() {
+  const S = new Shape(), to = sheets(S), { flat, patch } = to, W = 0xd2cfc4, rim = edge(12).filter(p => p.z > TOWN), wide = q => [q.x + q.nx * 9, q.z + q.nz * 9], far = rim[0].x - 9, line = [[far, TOWN], ...rim.map(wide), [-far, TOWN]], k = flat(line, 0, 0x808080, 0);
+  for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(line.map(p => new THREE.Vector2(...p)), [])) S.tri(k[a], k[c], k[b]);
+  roads(S, to, { BUILDINGS, STREETS, inside: paved }, free);
+  for (let x = -300; x < 300; x += 20) patch([[x, TOWN], [x, TOWN + WALK], [x + 20, TOWN + WALK], [x + 20, TOWN]], .035, 0x808080, 4);
+  for (let x = -290; x < 290; x += 4) if (size(x + 6) > 10) { S.quad([x + 4, 0, TOWN + WALK], [x, 0, TOWN + WALK], [x, .16, TOWN + WALK], [x + 4, .16, TOWN + WALK], 0xb5b0a4, 2); patch([[x, TOWN + WALK - .5], [x, TOWN + WALK], [x + 4, TOWN + WALK], [x + 4, TOWN + WALK - .5]], .16, 0xb5b0a4, 2); }
+  for (const [x, z, w, d] of PARKS) { patch([[x - w, z - d], [x - w, z + d], [x + w, z + d], [x + w, z - d]], .025, 0x808080, 3); for (const e of [-1, 1]) for (let q = -w + 3; q <= w - 3; q += 3.1) patch([[x + q - .09, z + e * (d - 6)], [x + q - .09, z + e * (d - .6)], [x + q + .09, z + e * (d - .6)], [x + q + .09, z + e * (d - 6)]], .05, W, 1); }
+  return S.geometry();
+}
+// `mirror`: of the sea, or null.
+export function paving(fine, mirror) {
+  const N = makeNoise(), m = new THREE.MeshLambertNodeMaterial({ side: THREE.DoubleSide }), t = attribute('tint', 'vec4'), k = t.a.mul(255 / 32), is = v => abs(k.sub(v)).lessThan(.5), P = positionWorld.xz, base = t.rgb.pow(2.2);
+  const joint = (v, every, wide) => { const w = fwidth(v).max(.02), d = abs(fract(v.div(every).add(.5)).sub(.5)).mul(every); return smoothstep(w.mul(1.4).add(wide), w.mul(.4).add(wide), d).mul(clamp(float(wide * 2.4).div(w), 0, 1)); };
+  const broad = texture(N, P.div(190)).r, stain = texture(N, P.div(53)).g, grit = texture(N, P.div(8.5)).g, crack = smoothstep(.05, 0, texture(N, P.div(58)).b).mul(smoothstep(.44, .58, texture(N, P.div(140)).a)), worn = smoothstep(.34, .54, grit.mul(.5).add(stain.mul(.5)));
+  const asphalt = mix(vec3(.165, .160, .152), vec3(.094, .092, .091), smoothstep(.35, .65, stain.mul(.6).add(broad.mul(.4)))).mul(grit.mul(.7).add(.65)).mul(crack.mul(-.55).add(1)), plates = mix(vec3(.40, .365, .305), vec3(.275, .252, .215), stain).mul(grit.mul(.5).add(.75)).mul(max(joint(P.x, 9, .09), joint(P.y, 9, .09)).mul(-.26).add(1)).mul(crack.mul(-.4).add(1));
+  // The promenade is laid with large, worn slabs, no two of the same grey.
+  const slab = floor(P.div(vec2(2.2, 1.5))), stones = mix(vec3(.225, .225, .220), vec3(.335, .330, .318), hash(slab.x.mul(13.7).add(slab.y.mul(71.3)).abs())).mul(grit.mul(.6).add(.62)).mul(max(joint(P.x, 2.2, .035), joint(P.y, 1.5, .035)).mul(-.38).add(1));
+  const clean = select(is(1), mix(asphalt, base.mul(.95), worn.mul(.55).add(.40)), select(is(2), base.mul(.80).mul(stain.mul(.6).add(.62)).mul(max(joint(P.x, 2, .03), joint(P.y, 2, .03)).mul(-.3).add(1)), select(is(3), asphalt, select(is(4), stones, plates))));
+  // Sand that the wind has carried over the wall: thick behind it, then in tongues along the way it blows, then only a trace. At the back of the town lies earth from the hillside.
+  const inland = P.y.sub(TOWN), tongue = texture(N, vec2(P.x.sub(P.y.mul(.32)).div(31), P.y.div(150))).r.mul(.62).add(stain.mul(.24)).add(grit.mul(.14)), sand = smoothstep(.0, .13, tongue.sub(.70).add(exp(inland.mul(-.21)).mul(.34)).add(exp(inland.mul(-.019)).mul(.155))).mul(select(is(2), float(.6), float(1)));
+  const foot = float(130).sub(vec2(abs(P.x).sub(170).max(0), P.y.sub(76).max(0)).length()), earth = smoothstep(17, 5, foot.add(stain.sub(.5).mul(20)));
+  // All of it is wet, and the water stands wherever the ground is a little lower. There it is a mirror with rings on it; elsewhere it only shines, the more the flatter one looks at it.
+  const low = texture(N, P.div(97)).r.mul(.80).add(texture(N, P.div(31).add(.4)).g.mul(.20)).add(smoothstep(130, 50, abs(P.x)).mul(.016)), pool = smoothstep(.512, .545, low.add(select(is(3), .015, select(is(2), -.05, 0)))).mul(earth.oneMinus()).mul(select(is(1), .8, 1)).toVar(), own = mix(mix(clean.mul(select(is(3), .46, .47)), vec3(...COLOURS.dry).mul(grit.mul(.3).add(.62)), sand.mul(.8)), mix(vec3(.155, .130, .092), vec3(.080, .098, .046), smoothstep(.40, .60, broad.mul(.5).add(grit.mul(.5)))), earth).mul(pool.mul(-.34).add(1)).toVar();
+  const away = cameraPosition.sub(positionWorld), far = away.length(), V = away.div(far).negate(), sharp = smoothstep(260, 90, far), ring = fine > 0 ? rings(P, 2.3, 1).add(rings(P.mul(1.13).add(5.7), 1.5, 9).mul(.7)).mul(sharp).mul(pool.mul(.105).add(.02)) : vec2(0), bump = texture(N, P.div(3.1)).rg.sub(.5).mul(mix(float(.15), float(.010), pool)).mul(sharp.mul(.8).add(.2)), slope = ring.add(bump), R = reflect(V, normalize(vec3(slope.x, 1, slope.y))), R1 = vec3(R.x, abs(R.y).max(.015), R.z);
+  const shine = flat(V.y.negate()).mul(mix(float(.50), float(1), pool)).mul(select(is(0).or(is(2)), .85, 1)).mul(earth.mul(-.8).add(1)).add(pool.mul(.15)); m.colorNode = own;
+  m.emissiveNode = Fn(() => { const all = mirrored(positionWorld, normalize(R1), !mirror && fine > 0 ? shine.greaterThan(.06) : null).toVar(); if (mirror) If(shine.greaterThan(.03), () => { const z = reflected(mirror, positionWorld, V, slope, pool.oneMinus().mul(2.5)).toVar(); all.assign(mix(all, z.rgb, z.a)); }); return glow(own).mul(shine.oneMinus()).add(all.mul(shine)); })(); return m;
+}
+
+// ---- What stands in it. All of this goes into one shape with the houses.
+function lamp(S, x, z, dx, dz, fine, lit = false) { S.bar([x, 0, z], [x, 9.5, z], .17, fine ? 5 : 3, 0x6d7072, PAINT, true, .1); S.bar([x, 9.4, z], [x + dx * 2.6, 9.9, z + dz * 2.6], .09, 3, 0x6d7072, PAINT); S.box(turned(x + dx * 3, 9.85, z + dz * 3, atan2(dx, dz)), -.25, .25, -.1, .1, -.7, .7, lit ? 0xffc98a : 0xc9ccca, lit ? GLOW : PAINT); }
+export function furnish(S, D) {
+  const r = random(5), fine = D.fine, cars = [], posts = FLAGS.map(f => [...f]), broad = [], put = (x, z, yaw, kind) => { car(S, x, z, yaw, kind, r, fine); if (kind === 'bus') { const u = 4.4 * sine(yaw), v = 4.4 * Math.cos(yaw); broad.push([[x - u, 1.8, z - v], [x + u, 1.8, z + v], 1.9]); } };
+  // The low wall between promenade and sand, with openings where steps go down.
+  for (let x = -302; x < 302; x += 4) { const mid = x + 2; if (steps(mid)) { for (let i = 0; i < 3; i++) S.box([mid, 0, TOWN - 1.1 - i * .9, 1, 0, 0, 0, 1, 0, 0, 0, 1], -2, 2, -1.2, -.02 - i * .28, -.5, .5, 0x99927f, PAINT, 47); continue; } const T = [mid, 0, TOWN - .55, 1, 0, 0, 0, 1, 0, 0, 0, 1]; S.box(T, -2, 2, -1.4, WALL - .2, -.42, .42, 0x99927f, PAINT, 48); S.box(T, -2, 2, WALL - .2, WALL, -.62, .62, 0xa9a496, PAINT, (steps(mid - 4) ? 1 : 0) | (steps(mid + 4) ? 2 : 0) | 60, 1); }
+  // Tunnels at both ends of the street.
+  for (const e of [-1, 1]) { const s = STREETS[0], z = s.a[1], w = s.w / 2 + 3.4, x0 = 170 + Math.sqrt(130 ** 2 - (z - 76) ** 2) - 9.5, T = [e * x0, 0, z, e, 0, 0, 0, 1, 0, 0, 0, 1]; const put = (a, b, c, d, f, g, col, kind = CONCRETE) => S.box(T, a, b, c, d, f, g, col, kind, 63); put(0, 26, 0, 12.4, -w - 2.6, -w, 0xaaa294); put(0, 26, 0, 12.4, w, w + 2.6, 0xaaa294); put(-.8, 26, 9.8, 13.6, -w - 3.2, w + 3.2, 0xb8b0a0); put(0, 26, 0, 10, -.8, .8, 0x9a9285); put(2.7, 3, 0, 10, -w, w, 0x0b0b0c, RAW); for (let i = 0; i < 3; i++) for (const q of [-1, 1]) put(1.2, 2.2, 8.9, 9.3, q * (3.4 + i * 3.6) - .5, q * (3.4 + i * 3.6) + .5, 0xffe2a8, GLOW); }
+  for (const s of STREETS.map(strip)) for (let d = 9, side = 1; d < s.l; d += 25, side = -side) { const [x, z] = s.at(d / s.l, side * (s.w / 2 + 1.6)); if (free(x, z, 1.5) && !onStreet(x, z)) posts.push([x, z]), lamp(S, x, z, side * s.uz, -side * s.ux, fine, whole(d / 25) % 3 === 1); }
+  for (let x = -276; x < 280; x += 24) if (free(x, TOWN + WALK - 1.6, 1) && size(x + 8) > 9) { posts.push([x, TOWN + WALK - 1.6]); lamp(S, x, TOWN + WALK - 1.6, 0, -1, fine, whole((x + 276) / 24) % 3 === 0); if (fine > 0) for (const q of [-8, 8]) { const T = turned(x + q, 0, TOWN + 8.6, 0); S.box(T, -1.3, 1.3, .45, .58, -.3, .3, 0x8a5a34, PAINT); S.box(T, -1.3, 1.3, .7, 1.15, .28, .36, 0x8a5a34, PAINT); for (const p of [-1, 1]) S.box(T, p - .07, p + .07, 0, .45, -.28, .28, 0x4a4c4e, PAINT, 51); } }
+  for (const [i, [x, z]] of FLAGS.entries()) { S.bar([x, 0, z], [x, 13, z], .13, 5, 0xd9dad6, PAINT, true, .08); const c = [0xb8402c, 0x2a6590, 0xd9a637, 0xe2ded2][i % 4]; for (let k = 0; k < 4; k++) { const a = k * .85, w = q => .22 * sine(q * 1.6 + i); S.quad([x + a, 11.2 - k * .06, z + w(a)], [x + a + .85, 11.14 - k * .06, z + w(a + .85)], [x + a + .85, 12.74 - k * .06, z + w(a + .85)], [x + a, 12.8 - k * .06, z + w(a)], c, PAINT); S.quad([x + a + .85, 11.14 - k * .06, z + w(a + .85)], [x + a, 11.2 - k * .06, z + w(a)], [x + a, 12.8 - k * .06, z + w(a)], [x + a + .85, 12.74 - k * .06, z + w(a + .85)], c, PAINT); } }
+  // Cars that drive or stand along the street, and those in the car parks.
+  const some = () => { const i = cars.length; return i % 13 === 5 ? 'bus' : i % 17 === 3 ? 'police' : i % 6 === 2 ? 'van' : 'car'; };
+  for (let t = 0; t < 700 && cars.length < D.cars * .6; t++) { const s = strip(STREETS[r() < .88 ? 0 : 1]), lane = s.w / s.lanes, side = r() < .5 ? -1 : 1, parked = r() < .45, [x, z] = s.at(.06 + r() * .88, parked ? side * (s.w / 2 - 1.6) : side * lane * (.5 + whole(r() * s.lanes / 2))); if (!free(x, z, 4) || cars.some(c => hypot(c[0] - x, c[1] - z) < 10)) continue; cars.push([x, z]); put(x, z, atan2(s.ux, s.uz) + (side > 0 ? PI : 0) + (r() < .2 ? (r() - .5) * 1.3 : (r() - .5) * .08), some()); }
+  for (const [px, pz, w, d] of PARKS) for (const e of [-1, 1]) for (let q = -w + 4.55; q < w - 4; q += 3.1) { if (r() > .6 || cars.length > D.cars * 1.25) continue; const x = px + q, z = pz + e * (d - 3.3); if (!free(x, z, 1)) continue; cars.push([x, z]); const kind = some(); car(S, x, z, (e > 0 ? 0 : PI) + (r() - .5) * .07, kind === 'bus' ? 'car' : kind, r, fine); }
+  // Kiosks on the promenade, shut for the winter.
+  for (const [i, [x, z]] of [[-44, 66], [24, 66], [-150, 62.4], [104, 62.4]].entries()) { broad.push([[x - 2, 1.7, z], [x + 2, 1.7, z], 2.4]); const T = turned(x, 0, z), c = [0x35555c, 0x7a3b2c, 0x3d4a42, 0x32465e][i]; S.box(T, -3.4, 3.4, 0, 3.1, -1.9, 2.1, 0xe6e0d2, PAINT); S.box(T, -3, 3, 1.15, 2.6, -1.96, -1.9, 0x1b2226, GLASS, 48); S.box(T, -3.7, 3.7, 3.1, 3.4, -2.3, 2.4, c, PAINT); }
+  // Rowing boats, pulled up on the sand at the left end of the bay.
+  for (const [x, z, yaw, c] of [[-236, -38, .5, 0x2f6f9f], [-228, -30, .62, 0xe4ded0], [-246, -27, .38, 0xb5432f], [-222, -20, .8, 0x3f8f86], [238, -34, -.5, 0xe4ded0], [246, -25, -.42, 0x2f6f9f]]) { const T = turned(x, top(x, z) - .15, z, yaw, 0, .16 * (c & 1 ? 1 : -1)), L = [[-3.4, .75, .95], [-2, 1.05, .78], [0, 1.2, .72], [2, .95, .80], [3.7, .06, 1.12]], P = (i, s, q) => { const [l, w, h] = L[i], u = q === 0 ? [s * w * .42, 0, l * .92] : q === 1 ? [s * w, h, l] : [s * w * .84, h - .02, l * .97]; return [0, 1, 2].map(k => T[k] + T[3 + k] * u[0] + T[6 + k] * u[1] + T[9 + k] * u[2]); }; for (let i = 0; i < 4; i++) { for (const s of [-1, 1]) { const q = [P(i, s, 0), P(i + 1, s, 0), P(i + 1, s, 1), P(i, s, 1)], n = [P(i, s, 1), P(i + 1, s, 1), P(i + 1, s * .1, 0), P(i, s * .1, 0)]; S.quad(...(s < 0 ? q.reverse() : q), c, PAINT); S.quad(...(s < 0 ? n.reverse() : n), 0x8a6a48, PAINT, null, [.8, .8, .5, .5]); }  } S.quad(P(0, -1, 0), P(0, 1, 0), P(0, 1, 1), P(0, -1, 1), c, PAINT); }
+  return { cars, posts, broad };      // what a camera low over the street has to mind (cinema.js), as in arena.js. broad: [from, to, how thick]
+}

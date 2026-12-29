@@ -1,12 +1,11 @@
-// The sand of the desert: its shape, as desert-plan.js has it, and how it takes the light. Everything is worked out here in code when the desert is first shown.
+// The sand of the desert: its shape, as its plan has it, and how it takes the light. Everything is worked out here in code when the desert is first shown. The beach (strand.js) uses the shape, the ripples and the grains as well, with other colours.
 // The look goes back to the game Journey (John Edwards, "Sand Rendering in Journey", GDC 2013): few, chosen colours instead of physics, a strong contrast between slopes that see the sun and slopes that do not,
 // crests that glow, a silky shine towards the sun as on water, and grains that flash one by one when the eye moves.
 import * as THREE from 'three';
 import { Fn, If, abs, cameraPosition, clamp, dFdx, dFdy, dot, exp, exp2, float, floor, fract, ivec2, log2, max, min, mix, normalize, positionGeometry, positionPrevious, positionWorld, texture, transformNormalToView, uniform, varying, vec2, vec3 } from 'three/tsl';
-import { SINK, level } from './desert-plan.js';
 
 const NEAR = 1024, BEYOND = 6144;                   // half the width in metres of the two pictures of the land: the open space with the dunes round it, finely, and everything out to the horizon, coarsely
-const FINE = 512, COARSE = 320, TILE = 256;         // their points each way, and the points of the pictures of ripples and grains
+export const TILE = 256; const FINE = 512, COARSE = 320;         // their points each way, and the points of the pictures of ripples and grains
 export const WIND = new THREE.Vector2(.94, .34);    // where it blows to, as in desert-plan.js
 const { PI, sin: sine, cos: cosine, min: least, max: most, hypot, round } = Math;
 export const random = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -15,12 +14,13 @@ export const smoothstep = (a, b, x) => { const t = clamp(float(x).sub(a).div(flo
 const filtered = (t, wrap = THREE.RepeatWrapping) => { t.wrapS = t.wrapT = wrap; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
 
 // ---- The land as two pictures. Red: height. Green and blue: how much it rises for every metre along x and z. Alpha: how much of the sun gets there past the dunes in front of it.
-let lands; const half = THREE.DataUtils.toHalfFloat;
-function survey(light) {
-  if (lands) return; const L = hypot(light.x, light.z), sx = light.x / L, sz = light.z / L, climb = light.y / L;
+// `plan`: level(x, z). A smaller piece of land has more: `reach`, half its width in metres, which is all there is of it, and high(x, z), how high the hills are that throw their shadow on it without being part of it. Returns two ways to ask the pictures about a place.
+const surveys = new Map(), half = THREE.DataUtils.toHalfFloat;
+export function survey(light, plan) {
+  if (surveys.has(plan.level)) return surveys.get(plan.level); const { level, high: over, reach: near = NEAR } = plan, L = hypot(light.x, light.z), sx = light.x / L, sz = light.z / L, climb = light.y / L;
   const one = (reach, N) => {
-    const s = 2 * reach / N, h = new Float32Array(N * N), at = i => (i + .5) * s - reach; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = level(at(i), at(j));
-    const H = (i, j) => h[least(N - 1, most(0, j)) * N + least(N - 1, most(0, i))], high = (x, z) => { const u = least(N - 1.001, most(0, (x + reach) / s - .5)), v = least(N - 1.001, most(0, (z + reach) / s - .5)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * N + i; return (h[k] * (1 - f) + h[k + 1] * f) * (1 - g) + (h[k + N] * (1 - f) + h[k + N + 1] * f) * g; };
+    const s = 2 * reach / N, h = new Float32Array(N * N), at = i => (i + .5) * s - reach; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = level(at(i), at(j)); const top = over ? h.map((_, k) => over(at(k % N), at(k / N | 0))) : h;
+    const H = (i, j) => h[least(N - 1, most(0, j)) * N + least(N - 1, most(0, i))], high = (x, z) => { const u = least(N - 1.001, most(0, (x + reach) / s - .5)), v = least(N - 1.001, most(0, (z + reach) / s - .5)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * N + i; return (top[k] * (1 - f) + top[k + 1] * f) * (1 - g) + (top[k + N] * (1 - f) + top[k + N + 1] * f) * g; };
     const a = new Uint16Array(N * N * 4); for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) {
       // The edge of a shadow gets softer with the distance to the crest that throws it, as with the real sun, only more so.
       const y = h[j * N + i], x = at(i), z = at(j); let sun = 1; for (let d = s * 1.5; d < 900 && sun > 0; d *= 1.22) { const over = high(x + sx * d, z + sz * d); sun = least(sun, .5 + (y + climb * d - over) / (d * .075 + 1.5)); }
@@ -28,16 +28,17 @@ function survey(light) {
     }
     return filtered(new THREE.DataTexture(a, N, N, THREE.RGBAFormat, THREE.HalfFloatType), THREE.ClampToEdgeWrapping);
   };
-  lands = { near: one(NEAR, FINE), far: one(BEYOND, COARSE) };
+  const lands = { near: one(near, FINE), far: plan.reach ? null : one(BEYOND, COARSE) }, asked = plan.reach ? { land: q => texture(lands.near, within(q, near)).level(0), seen: q => texture(lands.near, within(q, near)) } : {
+    // `land` is for the corners of a shape and for dust that keeps close to the ground, where nobody knows how large a pixel is.
+    land: q => mix(texture(lands.near, within(q, NEAR)).level(0), texture(lands.far, within(q, BEYOND)).level(0), outer(q)),
+    seen: q => mix(texture(lands.near, within(q, NEAR)), texture(lands.far, within(q, BEYOND)), outer(q)),
+  }; surveys.set(level, asked); return asked;
 }
 const outer = q => smoothstep(NEAR * .86, NEAR * .97, max(abs(q.x), abs(q.y))), within = (q, r) => q.div(2 * r).add(.5);
-// What the pictures say about a place. `land` is for the corners of a shape and for dust that keeps close to the ground, where nobody knows how large a pixel is.
-export const land = q => mix(texture(lands.near, within(q, NEAR)).level(0), texture(lands.far, within(q, BEYOND)).level(0), outer(q));
-const seen = q => mix(texture(lands.near, within(q, NEAR)), texture(lands.far, within(q, BEYOND)), outer(q));
 
 // ---- Ripples, as one picture that repeats: how steeply they rise. Red and green: long, even ones, as the wind makes them on level sand. Blue and alpha: short, broken ones, for slopes on which the sand slides.
 // Many waves of nearly the same length and direction lie over each other. Where they do not fit together a ripple forks, as in real sand.
-let ripples; function makeRipples() {
+let ripples; export function makeRipples() {
   if (ripples) return ripples; const N = TILE * 2, r = random(77), layer = (many, long, spread, lean) => {
     const re = new Float32Array(N * N), im = new Float32Array(N * N), turn = (k, p) => { const c = new Float32Array(N), s = new Float32Array(N); for (let i = 0; i < N; i++) { const a = 2 * PI * k * i / N + p; c[i] = cosine(a); s[i] = sine(a); } return [c, s]; };
     for (let w = 0; w < many; w++) { const kx = round(long + (r() + r() + r() - 1.5) * long * .28), kz = round((r() + r() + r() - 1.5) * spread), [cx, qx] = turn(kx, r() * 2 * PI), [cz, qz] = turn(kz, 0); for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { re[k] += cx[i] * cz[j] - qx[i] * qz[j]; im[k] += qx[i] * cz[j] + cx[i] * qz[j]; } }
@@ -48,7 +49,7 @@ let ripples; function makeRipples() {
   return ripples = filtered(new THREE.DataTexture(a, N, N));
 }
 // ---- Grains, each with its own tilt. Red and green: the tilt, most of them small, as chance has it (Gaussian). Blue and alpha: two more numbers by chance.
-let grains; function makeGrains() {
+let grains; export function makeGrains() {
   if (grains) return grains; const N = TILE, r = random(5), a = new Uint8Array(N * N * 4), tilt = () => most(0, least(255, 127.5 + 127.5 * Math.sqrt(-2 * Math.log(r() + 1e-9)) * cosine(2 * PI * r()) / 3)); for (let k = 0; k < a.length;) { a[k++] = tilt(); a[k++] = tilt(); a[k++] = 255 * r(); a[k++] = 255 * r(); }
   return grains = filtered(new THREE.DataTexture(a, N, N));
 }
@@ -61,16 +62,16 @@ let noise; export function makeNoise() {
 
 // ---- The shape: squares inside squares round the fight, each with cells twice as wide as the one inside it. So it is fine where the fighters are and still reaches the horizon.
 // It goes along with the fight in whole cells, and towards the edge of a square every second corner slides onto its neighbour, so that nothing jumps and no gap opens where two sizes meet.
-function patch(cell, M) {
+export function patch(cell, M, beyond = BEYOND * .8) {
   const at = [], index = []; for (let s = cell, k = 0; ; s *= 2, k++) {
     const hole = k ? M / 2 - 1 : 0, row = 2 * M + 1, first = at.length / 3; for (let j = -M; j <= M; j++) for (let i = -M; i <= M; i++) at.push(i, s, j);
-    for (let j = -M; j < M; j++) for (let i = -M; i < M; i++) { if (i >= -hole && i < hole && j >= -hole && j < hole) continue; const a = first + (j + M) * row + i + M, b = a + 1, c = a + row, d = c + 1; index.push(a, c, d, a, d, b); } if (M * s > BEYOND * .8) break;
+    for (let j = -M; j < M; j++) for (let i = -M; i < M; i++) { if (i >= -hole && i < hole && j >= -hole && j < hole) continue; const a = first + (j + M) * row + i + M, b = a + 1, c = a + row, d = c + 1; index.push(a, c, d, a, d, b); } if (M * s > beyond) break;
   }
   const used = new Map(), kept = []; for (let i = 0; i < index.length; i++) { const v = index[i]; let n = used.get(v); if (n === undefined) { n = kept.length / 3; used.set(v, n); kept.push(at[v * 3], at[v * 3 + 1], at[v * 3 + 2]); } index[i] = n; }      // without the corners in the holes
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3)); g.setIndex(kept.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(index, 1) : new THREE.Uint16BufferAttribute(index, 1)); return g;
 }
 // Where a corner of that shape is, seen from above. `middle`: the fight.
-const corner = (middle, M) => {
+export const corner = (middle, M) => {
   const i = positionGeometry.xz, s = positionGeometry.y, own = floor(middle.div(s.mul(2)).add(.5)).mul(s.mul(2)), p = own.add(i.mul(s)), off = abs(p.sub(middle)).div(s), over = clamp(max(off.x, off.y).sub(M * .6).div(M * .4 - 5), 0, 1); return p.sub(fract(i.add(2 * M).mul(.5)).mul(2).mul(s).mul(over));
 };
 
@@ -85,19 +86,20 @@ class Lit extends THREE.LightingModel {
   constructor(sun, S) { super(); this.sun = sun; this.S = S; }
   direct({ lightDirection, lightColor, lightNode, reflectedLight }) {
     if (lightNode.light === this.sun) { const full = uniform(1).onRenderUpdate(() => Math.max(1e-4, this.sun.color.g * this.sun.intensity)); this.reached = lightColor.g.div(full).clamp(0, 1).toVar(); return; }      // only how much of it gets here: the colours are chosen
-    if (!lightNode.light?.isDirectionalLight) reflectedLight.directDiffuse.addAssign(lightColor.mul(max(dot(this.S.facing, lightDirection), 0)).mul(vec3(...COLOURS.loose)));      // sparks and glowing blood
+    if (!lightNode.light?.isDirectionalLight) reflectedLight.directDiffuse.addAssign(lightColor.mul(max(dot(this.S.facing, lightDirection), 0)).mul(vec3(...this.S.loose)));      // sparks and glowing blood
   }
   indirect(builder) { const { ambientOcclusion, reflectedLight } = builder.context; reflectedLight.indirectDiffuse.addAssign(this.S.colour(this.reached ?? float(1), ambientOcclusion ?? float(1))); }
 }
-class SandMaterial extends THREE.NodeMaterial {
+// `S`: colour(reached, open), what the surface looks like where so much of the sun and so much of the sky gets to it, facing, and loose, how it throws back other light.
+export class SandMaterial extends THREE.NodeMaterial {
   static get type() { return 'SandMaterial'; }
   constructor(sun, S) { super(); this.lights = true; this.sun = sun; this.S = S; }
   setupLightingModel() { return new Lit(this.sun, this.S); }
 }
 
-// The whole surface. `light`: where the sun stands. `sun`: the lamp of the stage. `middle`: the fight. `prints`: the marks in it (prints.js). `clock`: seconds, and `wind`: how far it has carried the sand and where a gust is (desert.js). `D`: `desert` in tiers.js.
-export function sand({ light, sun, middle, clock, wind, prints, D }) {
-  survey(light); const R = makeRipples(), G = makeGrains(), N = makeNoise(), L = vec3(light.x, light.y, light.z), C = Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [k, vec3(...v)])), S = {}, material = new SandMaterial(sun, S);
+// The whole surface. `light`: where the sun stands. `sun`: the lamp of the stage. `middle`: the fight. `plan`: how high it is (desert-plan.js). `prints`: the marks in it (prints.js). `clock`: seconds, and `wind`: how far it has carried the sand and where a gust is (desert.js). `D`: `desert` in tiers.js.
+export function sand({ light, sun, plan, middle, clock, wind, prints, D }) {
+  const { land, seen } = survey(light, plan), { SINK } = plan, R = makeRipples(), G = makeGrains(), N = makeNoise(), L = vec3(light.x, light.y, light.z), C = Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [k, vec3(...v)])), S = { loose: COLOURS.loose }, material = new SandMaterial(sun, S);
   const p = corner(middle, D.cells), s = positionGeometry.y, ground = land(p);
   // The marks lift and lower the shape itself, so that a print has walls that hide its bottom. Far away they are only drawn.
   material.positionNode = Fn(() => { const at = p.toVar(), y = land(at).x.add(SINK).toVar(); If(s.lessThan(9), () => { y.addAssign(prints.high(at, s.mul(.45))); }); const here = vec3(at.x, y, at.y).toVar(); positionPrevious.assign(here); return here; })();      // it does not move, so it is where it was in the last picture: motion blur asks for that
