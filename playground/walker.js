@@ -4,7 +4,7 @@
 // On his feet he goes stride by stride. A stride ends when a foot lands, and only then the next one is decided. The clips from moves.json give the pose,
 // but where the feet stand is decided here: a foot on the ground stays where it landed until it lifts. When he falls, a body in the physics engine takes
 // over (ragdoll.js), and getting up is that body's own work (balance.js).
-import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, hooked, straight, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach, whole } from './puppet.js'; import { SIDES } from './skeleton.js'; import { between, high, over, slant, sloped } from './ground.js';
+import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, clearance, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, hooked, straight, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach, whole } from './puppet.js'; import { SIDES } from './skeleton.js'; import { between, high, over, slant, sloped } from './ground.js';
 import { RAD, abs, add, atan2, blend, cos, dot, ease, exp, floor, heading, hypot, len, max, min, mix3, qexp, qinv, qmix, qmul, qnorm, qrot, scale, sin, sub, turnY, within } from './turns.js';
 
 export const WAYS = { ahead: [0, 1], back: [0, -1], left: [1, 0], right: [-1, 0] };
@@ -17,6 +17,7 @@ export const RULES = {
   grip: [.56, .92],                                       // how hard his feet brake when he stops from a run, against what would tip him over. Differs every time
   turn: { walk: 14, run: 9, spot: 15, gather: 22, tap: 10 },      // how fast he turns while he walks, runs and stands (degrees a second), how fast he picks that up (degrees a second, every second), and how far a tap turns him (degrees)
   crash: 15, room: .8, deep: .6, crush: 1, stub: 4, push: 1.6,        // from this speed he falls when he hits a building; how much room he leaves beside one, how deep his body may be in a wall before it stops him, how deep an arm at a run, how far from where it comes down a wall may push his foot at a run, in metres, and how many seconds apart he pushes against a house that he keeps walking into
+  square: .6,                                             // running into the other fighter: with more of his speed than this share going straight at him both fall. With less he only brushes past and keeps his balance
   tread: .32,                                             // half the width of a foot, as a share of its length
   off: 8, aside: 18,                                       // how far he moves off in a stride where he has less room than that, and at most in his last stride or where he turns, in metres
   feel: 7,                                                // from this distance his arms feel a wall, in metres
@@ -101,6 +102,7 @@ export class Walker {
   // ---- Walking and running
   // Whether he is so fast that he falls when he runs into something. The last step from a walk, which brings his feet together, is never a run, though it carries his body on that fast for a moment.
   get running() { return this.speed > RULES.crash && this.stride?.kind !== 'close'; }
+  get rushing() { return this.running || this.mode === 'skid'; }
   #pace(way, run) { return this.facts[(run ? 'run-' : 'walk-') + way].speed; }
   #plan(s) {
     // The rest of this stride: how fast he goes at its end, how long it takes and how far it brings him.
@@ -121,7 +123,7 @@ export class Walker {
   // Where a foot lands at the end of a stride.
   #landing(s, side, goal = s.goal, face = s.face1) { if (s.kind === 'close') return this.#to(goal, this.#neutral(side), face); const a = this.facts['walk-' + s.way].land[side], b = this.facts['run-' + s.way].land[side], [l, h] = [blend(a[0], b[0], s.gait), blend(a[1], b[1], s.gait)]; return this.#to(goal, [l, h], face); }
   // A foot goes round the corner of a house, not through it: a circle at its toes and one at its heel keep out.
-  #tread(at, side, face) { let [x, z] = at; const { toe, heel } = this.body.soles[side], r = RULES.tread * (toe - heel); for (const along of [toe - r, heel + r]) { const [a, b] = this.#to([0, 0], [0, along], face); for (const w of this.walls) { const [d, u, v] = this.#off([x + a, z + b], w); if (d < r && d > -r) { x += u * (r - d); z += v * (r - d); } } } return [x, z]; }
+  #tread(at, side, face) { let [x, z] = at; const { toe, heel } = this.body.soles[side], r = RULES.tread * (toe - heel); for (const along of [toe - r, heel + r]) { const [a, b] = this.#to([0, 0], [0, along], face); for (const w of this.walls) { if (w.of && this.rushing) continue; const [d, u, v] = this.#off([x + a, z + b], w); if (d < r && d > -r) { x += u * (r - d); z += v * (r - d); } } } return [x, z]; }
   // How a foot is turned when it lands: ahead by half of what he will turn over it.
   #toes(s, later = 0) { return s.face1 + s.rate1 * s.takes * (later + s.duty); }
 
@@ -184,7 +186,11 @@ export class Walker {
   // How deep his body is in each building near him, in a pose: only what is in one.
   #depths(pose) { const near = this.walls.filter(w => this.#off(this.root, w)[0] < 60), deep = new Map(); if (!near.length) return deep; const parts = this.#parts(BODY.filter(j => !this.doll?.leg?.includes(j)), this.S.world(pose.turns, pose.pelvis)); for (const w of near) { const d = -nearest(parts, w)[0]; if (d > 0) deep.set(w, d); } return deep; }
   // This step of the simulation brings his body into a building, or further into it.
-  #against(pose, least = RULES.deep) { const old = this.deep || new Map(), now = this.deep = this.#depths(pose); for (const [w, d] of now) if (d > least && d > (old.get(w) || 0) + 1.5 * RULES.tick) return w; return null; }
+  #against(pose, least = RULES.deep) { const old = this.deep || new Map(), now = this.deep = this.#depths(pose); for (const [w, d] of now) if (d > least && (d > (old.get(w) || 0) + 1.5 * RULES.tick || w.of && this.rushing) && this.#meets(w, () => this.#parts(BODY, this.S.world(pose.turns, pose.pelvis)))) return w; return null; }
+  // At a run, and while he slides, only what really touches counts. The box round a part of the other fighter reaches down to the ground and has empty corners: with it alone both fell with up to 26 m of air between them. Whom he brushes past he does not meet again while he slides on.
+  #meets(w, parts) { if (w.of && this.skid?.past === w.of) return this.#square(w.of) > RULES.square; if (!w.of || !this.rushing) return true; const at = w.of.S.world(w.of.now.turns, w.of.now.pelvis)[w.part], other = placed(w.of.body.hull[w.part], at); if (this.base) for (const v of other) v[1] -= this.base; return parts().some(p => clearance(p, other) < .3); }
+  // Which share of his speed goes straight towards the other fighter.
+  #square(o) { const d = sub2(o.root, this.root); return (d[0] * this.go[0] + d[1] * this.go[1]) / (hypot(...d) * hypot(...this.go) || 1); }
   // His arms and what they hold meet the walls and the other fighter. Where none is near, the animation has them. `after` runs when he has the pose.
   // `was`: the pose of the animation a step ago. Where his arms only now become real, that is the pose he has, and not where the animation last had them: he may have fallen and lain somewhere else since.
   #feel(pose, dt, after) {
@@ -193,7 +199,7 @@ export class Walker {
     if (!D.holding) D.hold(this.now); D.lead(pose, was, dt); this.bodily = true; this.then = () => {
     const out = D.follow(pose); if (!close && !D.leg && D.off < .002) D.sleep();
     // At a run an arm between him and a wall does not save him. While he kicks the other fighter pushes his arms aside, so that the foot gets there first.
-    if (this.running) { const parts = this.#parts(ARMS, this.S.world(out.turns, out.pelvis)); this.crushed = near.find(w => !(w.of && D.leg) && nearest(parts, w)[0] < -RULES.crush) || null; } else this.crushed = null; this.now = out; after(); };
+    if (this.running) { const parts = this.#parts(ARMS, this.S.world(out.turns, out.pelvis)); this.crushed = near.find(w => !(w.of && D.leg) && nearest(parts, w)[0] < -RULES.crush && this.#meets(w, () => parts)) || null; } else this.crushed = null; this.now = out; after(); };
   }
   // The other fighters are walls to him that move: a box round each part, as high as that part. On his feet the arms do not count, because arms give way.
   meet(all) {
@@ -229,8 +235,13 @@ export class Walker {
       this.root = start; this.go = [0, 0]; this.on('hit', { x: start[0], z: start[1], power: .8, way: s.dir }); this.#stagger(s.dir, -4); this.keep = { pose: this.now, time: .45, left: .45 }; this.#stop(s); p = this.#along(this.#pose(0), 0); }
     } this.#feel(p, dt, () => { if (this.crushed) this.#crash(this.crushed); });
   }
-  // He runs into a house, or into the other fighter, whom it throws down too: from there on both are bodies, and how they meet is up to the physics.
-  #crash(wall) { const other = wall.of; this.crushed = null; this.on(other ? 'clash' : 'hit', { x: this.root[0], z: this.root[1], power: 2.5, other, way: [...this.go], speed: this.speed }); this.#fall('crash'); other?.struck(); }
+  // He runs into a house, or squarely into the other fighter, whom it throws down too: from there on both are bodies, and how they meet is up to the physics.
+  #crash(wall) { const other = wall.of; this.crushed = null; if (other && this.#brush(other)) return; this.on(other ? 'clash' : 'hit', { x: this.root[0], z: this.root[1], power: 2.5, other, way: [...this.go], speed: this.speed }); this.#fall('crash'); other?.struck(); }
+  // Shoulder to shoulder, not chest to chest: he loses what of his speed went towards the other one, and slides on along him on braced feet. The other one makes room. Returns whether it was so.
+  #brush(other) {
+    const part = this.#square(other); if (part > RULES.square || other.mode === 'body' || other.mode === 'gone' || !(this.mode === 'skid' || this.mode === 'feet' && this.stride)) return false; const d = sub2(other.root, this.root), lost = max(0, part) * this.speed / (hypot(...d) || 1);
+    this.go = add2(this.go, d, -lost); this.on('brush', { x: this.root[0], z: this.root[1], power: .8 + max(0, part), other, way: [...this.go], speed: this.speed }); if (this.mode === 'feet') this.#slide(); this.speed = hypot(...this.go); Object.assign(this.skid, { past: other, speed: this.speed, dir: this.go.map(v => v / (this.speed || 1)) }); return true;
+  }
   struck() { if (this.mode !== 'body' && this.mode !== 'gone') this.#fall('struck'); }
   // He runs into something at walking speed: the foot comes down where it is, and he stands.
   #stop(s) { const F = this.feet[s.foot], other = s.foot === '_l' ? '_r' : '_l'; this.speed = 0; if (F.swing) { F.swing = false; F.done = 0; this.#close(s.foot); this.stride.u = .3; } else this.#close(s.foot); const o = this.feet[other]; o.swing = false; o.done = 0; }

@@ -2,7 +2,7 @@
 // No interface and no 3D library, so the game and Node can use this file as it is.
 //
 // Everything here is seen from above, for one height at a time: only what is lower than the roof can meet a wall.
-import { RAD, abs, add, cos, floor, max, min, qrot, sin } from './turns.js';
+import { RAD, abs, add, cos, floor, max, min, qrot, sin, sqrt, unit } from './turns.js';
 
 const ROUND = 72, SINES = Float32Array.from({ length: ROUND }, (_, i) => sin(i * 360 / ROUND * RAD)), COSINES = Float32Array.from({ length: ROUND }, (_, i) => cos(i * 360 / ROUND * RAD)), RINGS = Array.from({ length: ROUND }, (_, i) => [sin(i * 360 / ROUND * RAD), cos(i * 360 / ROUND * RAD)]), WAYS = RINGS.filter((_, i) => i % 3 === 0);      // directions as [x, z], from +z towards +x
 
@@ -39,4 +39,12 @@ export class Room {
   from([x, z], face, [bx, bz, w, d, roof]) {
     let best = [Infinity, 0, 0]; for (const far of this.reach(roof)) { let most = -Infinity, way = WAYS[0]; for (let k = 0; k < WAYS.length; k++) { const n = WAYS[k], a = (((k * 3 + ROUND / 2) - face * ROUND / 360) % ROUND + ROUND) % ROUND, i = floor(a), f = a - i, reach = far[i] + (far[(i + 1) % ROUND] - far[i]) * f, gap = (x - bx) * n[0] + (z - bz) * n[1] - reach - abs(n[0]) * w - abs(n[1]) * d; if (gap > most) { most = gap; way = n; } } if (most < best[0]) best = [most, way[0], way[1]]; } return best;
   }
+}
+
+// How far two convex parts, lists of points in the world, are from each other, less than nothing where one is in the other. It looks along many directions, and then closer round the best one, so it is never too much and at most some centimetres too little.
+const LOOKS = Array.from({ length: 96 }, (_, i) => { const y = 1 - (i + .5) / 48, r = sqrt(1 - y * y), t = i * 2.399963; return [cos(t) * r, y, sin(t) * r]; });
+export function clearance(P, Q) {
+  const gap = d => { let lo = Infinity, hi = -Infinity; for (const p of P) { const v = p[0] * d[0] + p[1] * d[1] + p[2] * d[2]; if (v < lo) lo = v; } for (const q of Q) { const v = q[0] * d[0] + q[1] * d[1] + q[2] * d[2]; if (v > hi) hi = v; } return lo - hi; };
+  let best = -Infinity, way = LOOKS[0]; for (const d of LOOKS) { const g = gap(d); if (g > best) { best = g; way = d; } }
+  for (let r = .16; r > .004; r *= .6) for (const d of LOOKS) if (d[1] > .3 || d[1] < -.3 || d[0] > 0) { const t = unit([way[0] + d[0] * r, way[1] + d[1] * r, way[2] + d[2] * r]), g = gap(t); if (g > best) { best = g; way = t; } } return best;
 }
