@@ -23,6 +23,7 @@ export const DAMAGE = {
   at: 4.5, tip: 5,                                         // so many metres from the edge, or from the point, still count as it, because his shape in the physics is a little thicker than the blade
   soak: 2500,                                              // the harder a blow, the more of it throws him instead of hurting him: at this energy half of it
   reach: 26,                                               // a joint farther than this from the hit feels nothing of it
+  near: 16,                                                // so many metres around a damaged joint he is shown as damaged, less and less towards the rim
   chunk: { shoulder: .2, elbow: .14, sword: .07, hip: .24, knee: .17, ankle: .1, neck: 1 },      // what the core loses when a bone snaps, as a share of all it had at the start
   weak: { might: .35, pace: .45, reach: .5, gait: .55 },   // strength, speed and range of a joint that is nearly dead, and how fast he walks on such a leg
 };
@@ -58,6 +59,10 @@ export class Health {
   }
   // What is left, from 1 to 0.
   get share() { return this.core / this.full; } bone(id) { const b = this.bones[id]; return b.left / b.full; } joint(j) { const b = this.joints[j]; return b ? b.left / b.full : 1; }
+  // How damaged he is around a place, from 0 to 1: the bone there, or a joint close by, whichever is worse. `part`: the id of the bone, `p`: the place, in the axes of `joint`.
+  worn(joint, part, p) { return max(1 - this.bone(part), ...this.ends[joint].map(([j, at]) => (1 - this.joint(j)) * max(0, 1 - len(sub(p, at)) / DAMAGE.near))); }
+  // Changes with every harm he takes, and when he is whole again.
+  get sum() { let s = this.core; for (const all of [this.bones, this.joints]) for (const k in all) s += all[k].left; return s; }
 
   // Takes a hit. Returns what it did: how much got through, to the core, the bone and the joints, which joints died of it, whether the bone snapped, and whether it was the end of him.
   take({ energy, type, joint, part, area, rank, p, v = null, much = 1 }) {

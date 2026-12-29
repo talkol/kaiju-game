@@ -1,5 +1,5 @@
 // What control mode shows of the fight beside the pose that is being made: how the player's fighter stands right now, in see-through white, and his opponent
-// as a thin cloud of dots (section 6 of the brief). The dots that the new pose touches are red. No interface, so the game can use this file as it is.
+// as a thin cloud of dots (section 6 of the brief). The more damaged he is somewhere, the more orange the dots are there, and those that the new pose touches are red. No interface, so the game can use this file as it is.
 import * as THREE from 'three';
 import { cameraProjectionMatrix, float, instancedDynamicBufferAttribute, mix, normalView, positionView, positionViewDirection, smoothstep, uniform, uv, vec3, vec4 } from 'three/tsl';
 
@@ -20,6 +20,7 @@ const v = new THREE.Vector3(), n = new THREE.Vector3(), M = new THREE.Matrix4();
 
 // The dots stay on the same places of his skin, so that they move with him and do not flicker.
 const TOUCH = 1.6;      // metres from a part within which a dot counts as touched. The dots are 2.4 m apart
+const SHOW = .6, WHOLE = vec3(.42, 1.1, 1.35), AMBER = vec3(1.15, .5, .07), ORANGE = vec3(1.3, .24, 0);      // SHOW is below 1, so that a little damage can be seen already. Mixing blue and orange gives grey, so it goes there over amber
 export class Cloud {
   constructor(fighter) {
     this.fighter = fighter; this.spots = []; const cells = new Set(); fighter.group.updateMatrixWorld(true);
@@ -28,8 +29,8 @@ export class Cloud {
         this.spots.push({ o, at: v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix).clone(), out: n.clone().transformDirection(o.bindMatrix), by: [0, 1, 2, 3].map(k => [I.getComponent(i, k), W.getComponent(i, k)]).filter(([, w]) => w > .02), gone: false }); }
     });
     if (this.spots.length > MOST) { const step = this.spots.length / MOST; this.spots = Array.from({ length: MOST }, (_, i) => this.spots[Math.floor(i * step)]); }
-    this.data = new THREE.InstancedBufferAttribute(new Float32Array(this.spots.length * 4), 4); this.data.setUsage(THREE.DynamicDrawUsage); this.fade = uniform(0); const spot = instancedDynamicBufferAttribute(this.data, 'vec4'); this.touched = 0; this.hits = new THREE.InstancedBufferAttribute(new Float32Array(this.spots.length), 1); this.hits.setUsage(THREE.DynamicDrawUsage); const red = instancedDynamicBufferAttribute(this.hits, 'float');
-    const m = this.material = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false }); m.positionNode = spot.xyz; m.scaleNode = mix(float(.62), float(1.35), red); m.colorNode = mix(vec3(.42, 1.1, 1.35), vec3(1.35, .0, .03), red); m.opacityNode = smoothstep(.5, .34, uv().sub(.5).length()).mul(spot.w).mul(this.fade);
+    this.data = new THREE.InstancedBufferAttribute(new Float32Array(this.spots.length * 4), 4); this.data.setUsage(THREE.DynamicDrawUsage); this.fade = uniform(0); const spot = instancedDynamicBufferAttribute(this.data, 'vec4'); this.touched = 0; this.hits = new THREE.InstancedBufferAttribute(new Float32Array(this.spots.length), 1); this.hits.setUsage(THREE.DynamicDrawUsage); const red = instancedDynamicBufferAttribute(this.hits, 'float'); this.worn = new THREE.InstancedBufferAttribute(new Float32Array(this.spots.length), 1); this.worn.setUsage(THREE.DynamicDrawUsage); const sore = instancedDynamicBufferAttribute(this.worn, 'float');
+    const m = this.material = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false }); m.positionNode = spot.xyz; m.scaleNode = mix(float(.62), float(1.35), red); m.colorNode = mix(mix(mix(WHOLE, AMBER, smoothstep(0, .24, sore)), ORANGE, smoothstep(.24, .9, sore)), vec3(1.35, .0, .03), red); m.opacityNode = smoothstep(.5, .34, uv().sub(.5).length()).mul(spot.w).mul(this.fade);
     this.group = new THREE.Sprite(m); this.group.count = this.spots.length; this.group.frustumCulled = false; this.group.raycast = () => {}; this.group.renderOrder = 4;
   }
   // `frame` leads from the arena to the place where the dots are shown, `eye` is the camera there, and `far` how many metres he is away.
@@ -49,6 +50,12 @@ export class Cloud {
       for (let i = 0; i < n; i++) { if (now[i]) continue; const x = a[i * 4], y = a[i * 4 + 1], z = a[i * 4 + 2]; if (x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] || z < lo[2] || z > hi[2] || this.spots[i].gone) continue; const t = Math.max(0, Math.min(1, ((x - p[0]) * ux + (y - p[1]) * uy + (z - p[2]) * uz) / l)), dx = x - p[0] - ux * t, dy = y - p[1] - uy * t, dz = z - p[2] - uz * t; if (dx * dx + dy * dy + dz * dz < R * R) { now[i] = 1; some++; } }
     }
     for (let i = 0; i < n; i++) { if (now[i]) a[i * 4 + 3] = 1; if (h[i] !== now[i]) { h[i] = now[i]; moved = true; } } this.touched = some; if (moved) this.hits.needsUpdate = true;
+  }
+  // Where he is damaged the dots turn orange. `health`: his (damage.js). It costs something only when that has changed.
+  hurt(health) {
+    const now = health?.sum; if (!health || (this.of === health && this.sum === now)) return; this.sum = now;
+    if (this.of !== health) { this.of = health; for (const s of this.spots) { const { bones, boneInverses } = s.o.skeleton, k = s.by.reduce((a, b) => (b[1] > a[1] ? b : a))[0], j = bones[k].userData.follows ?? bones[k].name, own = boneInverses[bones.findIndex(b => b.name === j)]; s.joint = j; s.p = v.copy(s.at).applyMatrix4(own).toArray(); s.part = health.labels.at(j, s.p, n.copy(s.out).transformDirection(own).toArray()).part.id; } }
+    this.spots.forEach(({ joint, part, p }, i) => { this.worn.array[i] = health.worn(joint, part, p) ** SHOW; }); this.worn.needsUpdate = true;
   }
   // The dots on a limb that he has lost are not drawn. `lost(mesh, bone, place)` says so for one of them (wounds.js).
   lose(lost) { for (const s of this.spots) s.gone = lost(s.o, s.by.reduce((a, b) => (b[1] > a[1] ? b : a))[0], s.at); }

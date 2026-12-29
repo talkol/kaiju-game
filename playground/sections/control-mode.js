@@ -1,7 +1,7 @@
 // Control mode, as section 6 of the brief describes it: time slows down, the view goes out of focus, and the player makes the next pose of his fighter. Making it works
 // as in Marionette (posing.js). Around the next pose, which wears the fighter's own skin, the fight goes on: how he stands right now, in white, and dots for his opponent.
 // Execute carries the pose out at one of four speeds and goes back to view mode. Brake stops what is going on. The energy bar shows what he has and what the moves still cost, and without
-// enough of it Execute is off. The health bar is what is left of his core (damage.js); of his opponent only the health view tells something, which opens from that bar (Tal, 29 December 2026). What he has lost cannot be taken hold of any more.
+// enough of it Execute is off. The health bar is what is left of his core (damage.js); of his opponent the health view tells something, which opens from that bar, and the dots, which are orange where he is damaged (Tal, 29 December 2026). What he has lost cannot be taken hold of any more.
 import * as THREE from 'three';
 import { Cloud, ghost } from '../ghost.js';
 import { choice, part as label } from '../choice.js';
@@ -57,7 +57,7 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   // Where everything of the fight is, seen from him.
   function around() {
     const [x, z] = me.W.spot(part); frame.makeRotationY(-face * RAD).multiply(shift.makeTranslation(-x, 0, -z)); white.group.matrix.copy(frame); white.group.matrixWorldNeedsUpdate = true; wear({ shown: white, W: me.W }, me.W.pose(part));
-    at.set(x - from[0], 0, z - from[1]).applyAxisAngle(Y, -face * RAD); ground.from.value.set(at.x, at.z); if (cloud) { const o = foe.W.now.pelvis; cloud.update(frame, core.view.camera.position, foe.W.mode === 'gone' ? Infinity : Math.hypot(o[0] - x, o[2] - z), shapes()); }
+    at.set(x - from[0], 0, z - from[1]).applyAxisAngle(Y, -face * RAD); ground.from.value.set(at.x, at.z); if (cloud) { const o = foe.W.now.pelvis; cloud.hurt(foe.W.health); cloud.update(frame, core.view.camera.position, foe.W.mode === 'gone' ? Infinity : Math.hypot(o[0] - x, o[2] - z), shapes()); }
   }
   // His parts in the next pose, as simple shapes (solids.js) in the place where they are. The dots of the opponent that one of them touches turn red.
   const shapes = () => core.puppet.solids.map(s => ({ p: core.puppet.point(s.j, s.a), q: core.puppet.point(s.j, s.b), r: s.r }));
