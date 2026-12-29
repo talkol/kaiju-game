@@ -1,5 +1,6 @@
 // The clips of a fighter: reading them at any moment, mixing several, and bending his legs so that his feet are where they should be.
 // No interface and no 3D library, so the game and Node can use this file as it is. The clips come from tools/make-moves.mjs.
+import { sloped } from './ground.js';
 import { SIDES } from './skeleton.js';
 import { add, blend, cos, floor, len, max, qmix, qmul, qrot, RAD, sin, sub, turnX, turnY } from './turns.js';
 
@@ -26,10 +27,10 @@ export function mix(list) {
   return out;
 }
 
-// Where the ankle is and how the foot is turned, for a foot on a place of the ground, lifted, and tipped over its toe or its heel.
-export function footing(S, sole, s, [x, z], lift, pitch, face) {
+// Where the ankle is and how the foot is turned, for a foot on a place of the ground, lifted, and tipped over its toe or its heel. `shape`: the fighter's, if he stands on ground that is not flat (ground.js).
+export function footing(S, sole, s, [x, z], lift, pitch, face, shape = null) {
   const { ankle, flat } = S.foot[s], turn = turnY(face), over = pitch > 0 ? sole[s].toe * .82 : sole[s].heel * .8, tip = pitch * RAD, y = ankle[1], up = [0, y * cos(tip) + over * sin(tip), over - over * cos(tip) + y * sin(tip)];      // the ankle turns round the edge that stays on the ground
-  return { pos: add([x, lift, z], qrot(turn, up)), quat: qmul(turn, qmul(turnX(pitch), flat)) };
+  const foot = { pos: add([x, lift, z], qrot(turn, up)), quat: qmul(turn, qmul(turnX(pitch), flat)) }; return shape?.level ? sloped(shape, [x, z], turn, sole[s], foot) : foot;
 }
 
 // Bends the legs of a sample whose feet are given in the world. `root` is [x, z, face]: the point on the ground under him, and which way he looks, in degrees.

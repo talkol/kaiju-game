@@ -6,6 +6,7 @@
 //   drags  [{ part, on, speed, at }]          something of him slides along the ground or a house, at `speed` metres a second
 //   turns  { arm_l: { rate, start, stop } … } how fast each group of joints turns, in degrees a second, and whether that has just begun or ended
 //   air    { arm_l … }                        how fast the ends of his limbs go through the air
+//   soft                                  the ground is sand, which swallows most of a sound
 //   down, rising, falling, gone, shift, work  how he is: on the ground, getting up from it, on his way there, in the chasm, suddenly in another pose; and how hard he works, 0 to 1
 import { JOINTS, ORDER } from './rig.js'; import { Skeleton } from './skeleton.js'; import { apart, below } from './walls.js';
 import { RAD, abs, add, dot, exp, hypot, len, max, min, qinv, qlog, qmul, qrot, scale, sub, within } from './turns.js';
@@ -16,9 +17,9 @@ const TOUCH = .4, CLEAR = 1.1, REACH = 75;      // metres: closer than this he t
 const JUMP = 14, LONG = .3;                     // he was put somewhere else if he moved this far between two pictures, or if they are this many seconds apart
 
 export class Ears {
-  // `shape` is his moves.json, `standing` his standing pose, `solids` the houses as in arena-plan.js, `ground(x, z)` says whether there is ground.
-  constructor(shape, standing, { solids = [], ground = () => true } = {}) {
-    Object.assign(this, { shape, solids, ground }); this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); this.parts = {};
+  // `shape` is his moves.json, `standing` his standing pose, `solids` the houses as in arena-plan.js, `ground(x, z)` says whether there is ground, and `level(x, z)` how high it is where it is not flat. `soft`: it is sand.
+  constructor(shape, standing, { solids = [], ground = () => true, level = null, soft = false } = {}) {
+    Object.assign(this, { shape, solids, ground, level, soft }); this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); this.parts = {};
     // A foot has two parts that land one after the other: the heel and the toes.
     const S = new Skeleton(standing); for (const j of ORDER) { const all = shape.hull[j]; if (!j.startsWith('ankle')) { this.parts[j] = { j, points: all, mass: shape.mass[j] }; continue; }
       const up = all.map(p => add(S.at[j].pos, qrot(S.at[j].quat, p))), z = up.map(p => p[2]), mid = (max(...z) + min(...z)) / 2, side = j.slice(-2); for (const [k, on] of [['heel', p => p[2] <= mid], ['toes', p => p[2] > mid]]) this.parts[k + side] = { j, points: all.filter((_, i) => on(up[i])), mass: this.mass * .5 }; }
@@ -28,13 +29,14 @@ export class Ears {
 
   // `at` is { joint: { pos, quat } } in the world, `dt` the seconds since the last time.
   listen(at, dt) {
-    const out = { hits: [], drags: [], turns: {}, air: {}, work: 0, shift: false, down: false, rising: false, falling: false, gone: at.pelvis.pos[1] < -4 }, was = this.was, now = this.#places(at); this.was = { at, now }; this.time += dt;
+    if (this.level) { const { pos: [x, , z] } = at.pelvis, h = this.base = this.level(x, z); at = Object.fromEntries(Object.entries(at).map(([j, { pos, quat }]) => [j, { pos: [pos[0], pos[1] - h, pos[2]], quat }])); }      // on hills he hears himself as on flat ground, and every point of him is as high as it is above the ground under it
+    const out = { hits: [], drags: [], turns: {}, air: {}, soft: this.soft, work: 0, shift: false, down: false, rising: false, falling: false, gone: at.pelvis.pos[1] < -4 }, was = this.was, now = this.#places(at); this.was = { at, now }; this.time += dt;
     const jumped = was && (dt > LONG || len(sub(at.pelvis.pos, was.at.pelvis.pos)) > JUMP || ORDER.some(j => JOINTS[j].parent && len(this.#turn(j, at, was.at)) > 1)); if (!was || jumped || dt <= 0) { const shift = !!was && dt <= LONG; if (!was || dt > 0) { this.forget(); this.was = { at, now }; this.#settle(now); } for (const g of NAMES) { out.turns[g] = { rate: 0, start: false, stop: false }; out.air[g] = 0; } out.shift = shift && dt > 0; out.down = at.pelvis.pos[1] < this.tall * .55; return out; }
     this.#joints(at, was.at, dt, out); this.#body(at, was.at, dt, out); if (!out.gone) for (const [k, p] of Object.entries(this.parts)) { this.#ground(k, p, now[k], was.now[k], dt, out); if (this.solids.length) this.#houses(k, p, now[k], was.now[k], dt, out); }
     return out;
   }
   #turn(j, at, was) { const p = JOINTS[j].parent; return qlog(qmul(qmul(qinv(at[p].quat), at[j].quat), qinv(qmul(qinv(was[p].quat), was[j].quat)))); }
-  #places(at) { const o = {}; for (const [k, p] of Object.entries(this.parts)) o[k] = p.points.map(v => add(at[p.j].pos, qrot(at[p.j].quat, v))); return o; }
+  #places(at) { const o = {}; for (const [k, p] of Object.entries(this.parts)) o[k] = p.points.map(v => { const q = add(at[p.j].pos, qrot(at[p.j].quat, v)); if (this.level) q[1] += this.base - this.level(q[0], q[2]); return q; }); return o; }
   #settle(now) { for (const k in this.parts) { this.high[k] = min(...now[k].map(p => p[1])) > TOUCH; } }
 
   // How fast his joints turn. What begins and what ends has to be clear, or every tremble would make a sound.

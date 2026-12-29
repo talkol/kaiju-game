@@ -2,6 +2,7 @@
 // With labels (labels.js) they can also be hurt: this file says who hit what, where and how hard, damage.js what that does to him, ragdoll.js how it weakens him, and severed.js what becomes of what is cut off.
 // No interface and no 3D library, so the game and Node can use this file as it is.
 import { Health, collide, into, turned } from './damage.js';
+import { over } from './ground.js';
 import { Ragdoll, World } from './ragdoll.js';
 import { Loose } from './severed.js';
 import { RULES, Walker } from './walker.js';
@@ -32,7 +33,7 @@ export const SMASH = { run: .17, walk: 90, skid: 160, least: 6, again: .35, thro
 
 export class Ring {
   // `ground`: the rim, the solid boxes and inside(x, z), and with `houses` (houses.js) those boxes can break. `broke(what, who)` then hears of it, and `felt(what)` of every blow against a house, also of those that leave nothing to see.
-  constructor(J, ground) { this.houses = ground.houses || null; if (this.houses) ground = { ...ground, solids: this.houses.solids }; this.smashed = []; this.broke = this.felt = () => {}; this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.landed = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.world.all = !!this.houses; this.all = []; this.loose = []; this.again = Infinity; this.waits = false; }      // `again`: so many seconds after his end a new fighter stands in his place. `waits`: nobody does until anew() is called
+  constructor(J, ground) { this.houses = ground.houses || null; if (this.houses) ground = { ...ground, solids: this.houses.solids }; this.smashed = []; this.broke = this.felt = () => {}; this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.landed = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids, hills: ground.hills }); this.world.all = !!this.houses; this.all = []; this.loose = []; this.again = Infinity; this.waits = false; }      // `again`: so many seconds after his end a new fighter stands in his place. `waits`: nobody does until anew() is called
   // Another fighter, at his own start. `on` hears what happens to him, as in walker.js, and with `labels` also `hurt`, `cut` and `dead`. Without them nothing hurts him.
   add(skeleton, body, start, on, labels = null) {
     const own = { ...body, hull: { ...body.hull }, mass: { ...body.mass }, solids: { ...body.solids } }, W = new Walker(this.J, skeleton, own, { ...this.ground, start, world: this.world, group: this.all.length }, (what, d = {}) => { if (this.houses && !d.other && (what === 'hit' || what === 'push')) this.#runs(W, d); on(what, d); }); W.home = start; W.whole = body; W.labels = labels; this.all.push(W); if (labels) { W.health = W.doll.health = new Health(labels, skeleton); this.world.all = true; } return W;
@@ -63,7 +64,7 @@ export class Ring {
   }
   // Keeps his whole weight from being thrown about (HEAVY). All of him loses the same speed, so his pose and his turning stay as they are.
   #weigh(W) {
-    const D = W.doll; if (!W.bodily || D.asleep || D.holding) { W.went = null; return; } D.read(); const [x, y, z] = D.go, was = W.went || D.go, fast = hypot(x, z), most = max(HEAVY.away, hypot(was[0], was[2])), k = fast > most ? most / fast - 1 : 0, high = D.live.every(j => D.at[j].pos[1] > 25 || D.low(j) > HEAVY.ground), top = W.mode === 'body' && W.state === 'rising' ? HEAVY.rises : HEAVY.up, up = high ? min(top, max(0, was[1] - 8 * RULES.tick)) : top, down = y > up ? up - y : 0;
+    const D = W.doll; if (!W.bodily || D.asleep || D.holding) { W.went = null; return; } D.read(); const [x, y, z] = D.go, was = W.went || D.go, fast = hypot(x, z), most = max(HEAVY.away, hypot(was[0], was[2])), k = fast > most ? most / fast - 1 : 0, high = D.live.every(j => over(D.shape, D.at[j].pos) > 25 || D.low(j) > HEAVY.ground), top = W.mode === 'body' && W.state === 'rising' ? HEAVY.rises : HEAVY.up, up = high ? min(top, max(0, was[1] - 8 * RULES.tick)) : top, down = y > up ? up - y : 0;
     if (k || down) { D.kick([x * k, down, z * k]); D.read(); } W.went = D.go;
   }
   // Who has somebody striking near him keeps his own balance from then on, and can lose it.

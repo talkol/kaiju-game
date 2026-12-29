@@ -17,7 +17,7 @@ dialog::after { border-radius: inherit; background: var(--glass), radial-gradien
 /* The phosphor glows, also where the picture is black. */
 #menu { background: radial-gradient(ellipse 90% 80% at 50% 45%, #2f3b3f, #1c2427 60%, #12181a); } #menu, dialog { --ink: #f6f3ec; --soft: #bcc5c8; color: var(--ink); text-shadow: var(--fringe), 0 0 9px color-mix(in srgb, currentColor 50%, transparent); }
 #menu [role=radio] { border-color: rgba(220, 235, 240, .24); background: rgba(220, 235, 240, .06); } #menu [role=radio][aria-checked=true] { box-shadow: inset 0 0 0 1px var(--amber), inset 0 0 18px rgba(255, 181, 71, .16), 0 0 16px rgba(255, 181, 71, .38); }
-#menu .mn-people img { filter: contrast(1.08) saturate(.85) brightness(1.14); }
+#menu .mn-cards img { filter: contrast(1.08) saturate(.85) brightness(1.14); }
 #start, .dg-buttons button:last-child { text-shadow: none; box-shadow: 0 0 24px rgba(255, 181, 71, .45), 0 0 3px rgba(255, 220, 160, .8); background: #ffc05c; } .dg-choice [aria-checked=true] { box-shadow: inset 0 -3px 0 var(--amber), 0 0 12px rgba(255, 181, 71, .3); }
 
 /* A dialog is a small tube of its own. What is in it scrolls, the glass stays. */

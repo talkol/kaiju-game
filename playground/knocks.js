@@ -10,7 +10,7 @@ const SOON = .22;                           // seconds between a crash and the t
 
 export class Knocks {
   // `shape` is his moves.json, `standing` his standing pose, `solids` the houses, `ground(x, z)` says whether there is ground, `steel`: he throws sparks.
-  constructor(shape, standing, { solids, ground, steel = false }) { Object.assign(this, { shape, solids, steel, ears: new Ears(shape, standing, { solids, ground }) }); this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); this.forget(); }
+  constructor(shape, standing, { solids, ground, level = null, steel = false }) { Object.assign(this, { shape, solids, steel, ears: new Ears(shape, standing, { solids, ground, level }) }); this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); this.forget(); }
   forget() { this.time = 0; this.slid = {}; this.roof = {}; this.last = []; this.crash = null; this.ears.forget(); }
 
   // The walker says that a house stopped him or threw him down. It knows how hard, and the touch itself, a moment earlier or later, knows where.

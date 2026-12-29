@@ -1,4 +1,4 @@
-// For the cameras: the other fighter as something that is worth seeing, and that can stand in the way. `foe`: { at: [x, z], top }, his middle on the ground and his highest point, or null.
+// For the cameras: the other fighter as something that is worth seeing, and that can stand in the way. `foe`: { at: [x, z], top, base }, his middle on the ground, his highest point and how high the ground is there (0 if it is not given), or null.
 // True if he stands in the line from p to q. `wide`: half his width in metres.
 export function between(foe, p, q, wide = 18) {
   if (!foe) return false; const dx = q[0] - p[0], dz = q[2] - p[2], t = Math.min(1, Math.max(0, ((foe.at[0] - p[0]) * dx + (foe.at[1] - p[2]) * dz) / (dx * dx + dz * dz || 1)));

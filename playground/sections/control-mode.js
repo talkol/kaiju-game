@@ -22,9 +22,9 @@ export const DIALOG = `
 // `tell`: says something to a screen reader. `stage`: the picture. `me` and `foe`: { W, shown }, the walker (walker.js) and the loaded fighter; there may be no `foe`. `wear`: puts a figure into a pose of the walker. `closed`: called when the player closes it.
 export async function controlMode(main, { stage, me, foe, wear, closed, tell = () => {} }) {
   await style(); const box = main.querySelector('#control'), hold = box.querySelector('#cm-hold'), over = stage.lay(null), frame = new THREE.Matrix4(), shift = new THREE.Matrix4(); let part = 1, face = 0, from = [0, 0], open = false;
-  // The next pose is made round the place where he stands, and seen from the way he faced when control mode was opened. How he stands now, in those terms:
+  // The next pose is made on flat ground, whatever the ground is where he stands (walker.js, `flat`). It is made round the place where he stands, and seen from the way he faced when control mode was opened. How he stands now, in those terms:
   const spin = new THREE.Quaternion(), at = new THREE.Vector3(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-  const live = () => { const p = me.W.pose(part), [x, z] = me.W.spot(part), out = {}; spin.setFromAxisAngle(Y, -face * RAD); for (const j in p.turns) out[j] = { quat: p.turns[j] }; out.pelvis = { quat: spin.clone().multiply(q.fromArray(p.turns.pelvis)).toArray(), pos: at.set(p.pelvis[0] - x, p.pelvis[1], p.pelvis[2] - z).applyQuaternion(spin).toArray() }; return out; };
+  const live = () => { const p = me.W.flat(me.W.pose(part)), [x, z] = me.W.spot(part), out = {}; spin.setFromAxisAngle(Y, -face * RAD); for (const j in p.turns) out[j] = { quat: p.turns[j] }; out.pelvis = { quat: spin.clone().multiply(q.fromArray(p.turns.pelvis)).toArray(), pos: at.set(p.pelvis[0] - x, p.pelvis[1], p.pelvis[2] - z).applyQuaternion(spin).toArray() }; return out; };
 
   // And back: the pose that the player has made, in the axes of the arena.
   const made = () => { const p = core.puppet.pose(), [x, z] = me.W.spot(part), turns = Object.fromEntries(ORDER.map(j => [j, p[j].quat])); spin.setFromAxisAngle(Y, face * RAD); turns.pelvis = spin.clone().multiply(q.fromArray(p.pelvis.quat)).toArray(); at.set(...p.pelvis.pos).applyQuaternion(spin); return { turns, pelvis: [at.x + x, at.y, at.z + z] }; };
@@ -32,7 +32,7 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   // His energy, and striped at the end of it what is still to be paid: for the move that Execute would start right now, and for those that are going on. If that is more than he has, the bar blinks and Execute is off.
   const power = box.querySelector('#cm-energy'), full = power.querySelector('b'), price = power.querySelector('u'), go = box.querySelector('#cm-execute'), order = () => ({ pose: made(), ...core.track.wants, speed }); let bill = { have: 100, cost: 0, poor: false }, shown = '';
   function count() {
-    const wants = core.track.wants, one = wants.joints.length ? me.W.price({ pose: made(), ...wants, speed }, me.W.pose(part)) : 0, have = me.W.energy, cost = one + me.W.owed, poor = one > 0 && !me.W.affords(one); bill = { have, cost, poor }; const now = [have, Math.min(cost, have)].map(v => v.toFixed(1)).join() + poor; power.classList.toggle('filling', have < 99.9 && !(me.W.asleep > 0) && !poor); if (now === shown) return; shown = now;
+    const wants = core.track.wants, one = wants.joints.length ? me.W.price({ pose: made(), ...wants, speed }, me.W.flat(me.W.pose(part))) : 0, have = me.W.energy, cost = one + me.W.owed, poor = one > 0 && !me.W.affords(one); bill = { have, cost, poor }; const now = [have, Math.min(cost, have)].map(v => v.toFixed(1)).join() + poor; power.classList.toggle('filling', have < 99.9 && !(me.W.asleep > 0) && !poor); if (now === shown) return; shown = now;
     full.style.width = `${have}%`; price.style.right = `${100 - have}%`; price.style.width = `${Math.min(cost, have)}%`; power.classList.toggle('poor', poor); go.disabled = poor; power.setAttribute('aria-valuenow', Math.round(have)); power.setAttribute('aria-valuetext', `${Math.round(have)}${cost >= .5 ? `, ${one ? 'this move costs' : 'still to be paid'} ${Math.round(cost)}` : ''}${poor ? ': not enough' : ''}`);
   }
   // What is left of his core.
@@ -56,7 +56,7 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
 
   // Where everything of the fight is, seen from him.
   function around() {
-    const [x, z] = me.W.spot(part); frame.makeRotationY(-face * RAD).multiply(shift.makeTranslation(-x, 0, -z)); white.group.matrix.copy(frame); white.group.matrixWorldNeedsUpdate = true; wear({ shown: white, W: me.W }, me.W.pose(part));
+    const [x, z] = me.W.spot(part); white.group.matrix.makeRotationY(-face * RAD).multiply(shift.makeTranslation(-x, 0, -z)); white.group.matrixWorldNeedsUpdate = true; wear({ shown: white, W: me.W }, me.W.flat(me.W.pose(part))); frame.makeRotationY(-face * RAD).multiply(shift.makeTranslation(-x, -me.W.height(part), -z));      // he stands on the flat grid here, as his next pose does, and his opponent as much higher or lower as he is
     at.set(x - from[0], 0, z - from[1]).applyAxisAngle(Y, -face * RAD); ground.from.value.set(at.x, at.z); if (cloud) { const o = foe.W.now.pelvis; cloud.hurt(foe.W.health); cloud.update(frame, core.view.camera.position, foe.W.mode === 'gone' ? Infinity : Math.hypot(o[0] - x, o[2] - z), shapes()); }
   }
   // His parts in the next pose, as simple shapes (solids.js) in the place where they are. The dots of the opponent that one of them touches turn red.

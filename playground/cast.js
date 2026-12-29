@@ -28,19 +28,19 @@ class Cast {
   // Something lands: the more power, the louder, deeper and brighter.
   hits(heard, at, play) {
     for (const h of heard.hits) {
-      const p = h.power, foot = h.part.startsWith('foot'), toes = h.part.startsWith('toes'), loud = .34 + .5 * min(1.3, p), pace = 1.06 - .11 * min(2, p), dull = .55 * (1 - rise(p, .15, .9));
+      const p = h.power, foot = h.part.startsWith('foot'), toes = h.part.startsWith('toes'), loud = .34 + .5 * min(1.3, p), pace = 1.06 - .11 * min(2, p), sand = heard.soft && h.on === 'ground', dull = max(.55 * (1 - rise(p, .15, .9)), sand ? .5 : 0);      // in sand only the weight of it is heard, and no ring
       if (h.on === 'body') play('blow', .4 + .4 * min(1.5, p), h.at, { pace: 1.08 - .13 * min(2, p), dull });      // one strikes the other, and each plays his own side of it
       else if (foot) play('step', loud, h.at, { pace, dull }); else if (toes) play('toe', .15 + .75 * p, h.at, { dull });
       else if (h.on === 'house') { if (p > 1.15 && this.since('crash', 1.2)) play('crash', .4 + .28 * p, h.at, { pace: 1.06 - .08 * p }); else play('rubble', .3 + .4 * p, h.at); play('hit', .2 + .35 * p, h.at, { dull: .3 }); }
-      else { play('hit', .22 + .34 * p, h.at, { pace, dull: .4 * (1 - rise(p, .2, 1)) }); if (p > (TRUNK.includes(h.part) ? .45 : 1.05) && this.since('boom', 1.1)) play('boom', .45 + .25 * p, h.at, { pace: 1.04 - .07 * p }); }
+      else { play('hit', (.22 + .34 * p) * (sand ? .6 : 1), h.at, { pace, dull: sand ? .62 : .4 * (1 - rise(p, .2, 1)) }); if (p > (TRUNK.includes(h.part) ? .45 : 1.05) && this.since('boom', 1.1)) play('boom', .45 + .25 * p, h.at, { pace: 1.04 - .07 * p }); }
     }
   }
   // Something slides: it grinds or sings with its speed, and pieces come off a wall.
   drags(heard, dt, play, loop) {
-    const most = {}; for (const d of heard.drags) { const [key, sound, loud, under] = this.rub(d); if (!most[key] || loud > most[key].loud) most[key] = { sound, loud, d, under }; }
+    const most = {}; for (const d of heard.drags) { const sand = heard.soft && d.on === 'ground', [key, sound, loud, under] = sand ? [this.rub(d)[0], 'grind', this.rub(d)[2] * .45] : this.rub(d); if (!most[key] || loud > most[key].loud) most[key] = { sound, loud, d, under }; }
     for (const key of new Set([...Object.keys(most), ...Object.keys(this.level).filter(k => k.startsWith('rub-'))])) {
-      const m = most[key], v = this.ease(key, m?.loud ?? 0, dt, .07, .16); if (m) this.crumbs[key] = { sound: m.sound, under: m.under, at: m.d.at, speed: m.d.speed, house: m.d.on === 'house' }; const c = this.crumbs[key]; if (!c || v < .004) continue;
-      const how = { pace: .72 + .5 * rise(c.speed, 2, 45), dull: .5 * (1 - rise(c.speed, 2, 20)) }; loop(key, c.sound, v, c.at, how); if (c.under) loop(key + '-under', c.under, v * .8, c.at, how); if (m && c.house && c.speed > 3 && this.random() < dt * min(2.2, .4 + c.speed / 14)) play('rubble', this.random(.14, .5) * min(1, .4 + c.speed / 25), c.at, { pace: this.random(.8, 1.15) });
+      const m = most[key], v = this.ease(key, m?.loud ?? 0, dt, .07, .16); if (m) this.crumbs[key] = { sound: m.sound, under: m.under, at: m.d.at, speed: m.d.speed, house: m.d.on === 'house', sand: heard.soft && m.d.on === 'ground' }; const c = this.crumbs[key]; if (!c || v < .004) continue;
+      const how = { pace: .72 + .5 * rise(c.speed, 2, 45), dull: c.sand ? .7 : .5 * (1 - rise(c.speed, 2, 20)) }; loop(key, c.sound, v, c.at, how); if (c.under) loop(key + '-under', c.under, v * .8, c.at, how); if (m && c.house && c.speed > 3 && this.random() < dt * min(2.2, .4 + c.speed / 14)) play('rubble', this.random(.14, .5) * min(1, .4 + c.speed / 25), c.at, { pace: this.random(.8, 1.15) });
     }
   }
 }

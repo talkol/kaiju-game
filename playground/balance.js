@@ -3,6 +3,7 @@
 // Every step asks which push from the ground would carry him along the movement he wants, and finds the nearest one that the ground can give: it only
 // pushes, never pulls, and sideways no more than friction allows. His limbs then press on the ground with exactly that and the rest of him gets the
 // same push the other way, so all of it is force inside his own body. If the ground cannot give what he needs, he slips or falls.
+import { high, over, slant } from './ground.js';
 import { ORDER } from './rig.js';
 import { RAD, abs, add, atan2, cross, dot, ease, hypot, len, max, min, qexp, qinv, qlog, qmix, qmul, qnorm, qrot, scale, sub, turnX, turnY, within, wrap } from './turns.js';
 import { moment } from './moves.js';
@@ -10,7 +11,7 @@ import { moment } from './moves.js';
 const G = 9.81, HOLDS = ['ankle_l', 'ankle_r', 'knee_l', 'knee_r', 'elbow_l', 'elbow_r'];
 
 // Up to four places where a part touches the ground, as far apart as possible.
-function spots(D, j, near = .45) { const { pos, quat } = D.at[j], low = D.shape.hull[j].map(v => add(pos, qrot(quat, v))).filter(p => p[1] < near && p[1] > -2); if (low.length < 5) return low; const pick = new Set(); for (const [k, s] of [[0, 1], [0, -1], [2, 1], [2, -1]]) pick.add(low.reduce((a, b) => (b[k] * s > a[k] * s ? b : a))); return [...pick]; }
+function spots(D, j, near = .45) { const { pos, quat } = D.at[j], low = D.firm(j).map(v => add(pos, qrot(quat, v))).filter(p => { const h = over(D.shape, p); return h < near && h > -2; }); if (low.length < 5) return low; const pick = new Set(); for (const [k, s] of [[0, 1], [0, -1], [2, 1], [2, -1]]) pick.add(low.reduce((a, b) => (b[k] * s > a[k] * s ? b : a))); return [...pick]; }
 
 // The pushes at `points` that together come nearest to a wanted force and turning force about `about`.
 export function pushes(points, about, force, turn, grip, most, all = Infinity, rounds = 60) {
@@ -59,25 +60,25 @@ export class Rise {
 
   // Lying on his back or his side: over onto his front, about the line from hips to head.
   #roll() {
-    this.#mark(); this.state = 'roll'; const q = this.was.quat; this.face = flatTurn(q); this.flat = qmul(turnY(this.face), turnX(LIE)); const d = qmul(qinv(this.flat), q); let a = wrap(2 * atan2(d[1], d[3]) / RAD); const { shoulder_l: l, shoulder_r: r } = this.D.at;
+    this.#mark(); this.state = 'roll'; const q = this.was.quat; this.face = flatTurn(q); this.flat = qmul(slant(this.D.shape, this.was.pos[0], this.was.pos[2], { reach: 16 }), qmul(turnY(this.face), turnX(LIE))); const d = qmul(qinv(this.flat), q); let a = wrap(2 * atan2(d[1], d[3]) / RAD); const { shoulder_l: l, shoulder_r: r } = this.D.at;
     if (abs(a) > 140 && abs(l.pos[1] - r.pos[1]) > 1.5) { const way = l.pos[1] > r.pos[1] ? 1 : -1; if (Math.sign(a) !== way) a += 360 * way; if (abs(a) > 215) a = wrap(a); }
     if (this.other && abs(a) > 60) a -= 360 * Math.sign(a); this.other = false; this.turn = a; this.rest = qlog(qnorm(qmul(qinv(turnY(a)), d))); this.takes = 1.4 + abs(a) / 55;
   }
   // On his front, on his knees or sitting: into the nearest moment of the movement.
   #gather() {
-    this.#mark(); this.state = 'gather'; const P = this.was, high = qrot(P.quat, [0, 1, 0]); let best = Infinity;
-    for (let t = 0; t < this.clip.time * (this.fist ? FIST.start : .5); t += .1) { const m = moment(this.clip, t); let c = abs(m.pelvis[1] - P.pos[1]) / 7 + 3 * abs(qrot(m.turns.pelvis, [0, 1, 0])[1] - high[1]) + t * .1; for (const j of ORDER) if (j !== 'pelvis' && !j.startsWith('ankle')) c += .25 * len(qlog(qnorm(qmul(qinv(m.turns[j]), P.turns[j])))); if (c < best) { best = c; this.time = t; } }
-    const m = moment(this.clip, this.time), z = qrot(P.quat, [0, 0, 1]); this.face = high[1] < .85 ? flatTurn(P.quat) : atan2(z[0], z[2]) / RAD; const r = qrot(turnY(this.face), [0, 0, m.pelvis[2]]); this.base = [P.pos[0] - r[0], P.pos[2] - r[2]];
+    this.#mark(); this.state = 'gather'; const P = this.was, head = qrot(P.quat, [0, 1, 0]), above = over(this.D.shape, P.pos); let best = Infinity;
+    for (let t = 0; t < this.clip.time * (this.fist ? FIST.start : .5); t += .1) { const m = moment(this.clip, t); let c = abs(m.pelvis[1] - above) / 7 + 3 * abs(qrot(m.turns.pelvis, [0, 1, 0])[1] - head[1]) + t * .1; for (const j of ORDER) if (j !== 'pelvis' && !j.startsWith('ankle')) c += .25 * len(qlog(qnorm(qmul(qinv(m.turns[j]), P.turns[j])))); if (c < best) { best = c; this.time = t; } }
+    const m = moment(this.clip, this.time), z = qrot(P.quat, [0, 0, 1]); this.face = head[1] < .85 ? flatTurn(P.quat) : atan2(z[0], z[2]) / RAD; const r = qrot(turnY(this.face), [0, 0, m.pelvis[2]]); this.base = [P.pos[0] - r[0], P.pos[2] - r[2]];
     let far = 0; for (const j of ORDER) if (j !== 'pelvis') far = max(far, len(qlog(qnorm(qmul(qinv(m.turns[j]), P.turns[j])))) / RAD); this.takes = .9 + far / 65;
     // With a wall in front of his head there is no room to rise, so he first pushes himself back.
     const way = qrot(turnY(this.face), [0, 0, 1]), room = 58; let free = 0; while (free < room && !this.blocked(P.pos[0] + way[0] * free, P.pos[2] + way[2] * free)) free += 2; const back = min(45, room - free); if (back > 0) { this.base = [this.base[0] - way[0] * back, this.base[1] - way[2] * back]; this.takes += back / 9; }
   }
-  // Where the pelvis should be at a moment of the movement.
-  aim(t) { const m = moment(this.clip, t), q = turnY(this.face), p = qrot(q, m.pelvis); return { turns: m.turns, pos: [this.base[0] + p[0], p[1], this.base[1] + p[2]], quat: qmul(q, m.turns.pelvis) }; }
+  // Where the pelvis should be at a moment of the movement. On a slope he lies along it, and is the more upright the further he is up.
+  aim(t) { const m = moment(this.clip, t), [x, z] = this.base, q = qmul(slant(this.D.shape, x, z, { reach: 16, part: 1 - ease(qrot(m.turns.pelvis, [0, 1, 0])[1]) }), turnY(this.face)), p = qrot(q, m.pelvis); return { turns: m.turns, pos: [x + p[0], high(this.D.shape, x, z) + p[1], z + p[2]], quat: qmul(q, m.turns.pelvis) }; }
   want(more = 0) {
     const c = this.clock + more, P = this.D.at.pelvis, mixed = (to, s) => Object.fromEntries(ORDER.map(j => [j, qmix(this.was.turns[j], to[j], s)]));
-    if (this.state === 'roll') { const u = min(1, c * this.pace / this.takes), s = ease(u), m = moment(this.clip, 0), up = ease(min(1, u * 2.5)), big = min(1, abs(this.turn) / 90); return { turns: mixed(m.turns, ease(min(1, u * 1.6))), pos: [P.pos[0], this.was.pos[1] * (1 - up) + up * (m.pelvis[1] + 5 * big * Math.sin(Math.PI * u)), P.pos[2]], quat: qmul(qmul(this.flat, turnY(this.turn * (1 - s))), qexp(scale(this.rest, 1 - s))) }; }
-    if (this.state === 'gather') { const u = min(1, c * this.pace / this.takes), s = ease(u), a = this.aim(this.time), turns = mixed(a.turns, s), quat = qmix(this.was.quat, a.quat, s); if (this.fist) this.#tuck(turns, quat, P.pos[1]); return { turns, pos: [0, 1, 2].map(k => this.was.pos[k] * (1 - s) + a.pos[k] * s + (k === 1 ? 2.5 * Math.sin(Math.PI * u) : 0)), quat }; }
+    if (this.state === 'roll') { const u = min(1, c * this.pace / this.takes), s = ease(u), m = moment(this.clip, 0), up = ease(min(1, u * 2.5)), big = min(1, abs(this.turn) / 90); return { turns: mixed(m.turns, ease(min(1, u * 1.6))), pos: [P.pos[0], this.was.pos[1] * (1 - up) + up * (high(this.D.shape, P.pos[0], P.pos[2]) + m.pelvis[1] + 5 * big * Math.sin(Math.PI * u)), P.pos[2]], quat: qmul(qmul(this.flat, turnY(this.turn * (1 - s))), qexp(scale(this.rest, 1 - s))) }; }
+    if (this.state === 'gather') { const u = min(1, c * this.pace / this.takes), s = ease(u), a = this.aim(this.time), turns = mixed(a.turns, s), quat = qmix(this.was.quat, a.quat, s); if (this.fist) this.#tuck(turns, quat, over(this.D.shape, P.pos)); return { turns, pos: [0, 1, 2].map(k => this.was.pos[k] * (1 - s) + a.pos[k] * s + (k === 1 ? 2.5 * Math.sin(Math.PI * u) : 0)), quat }; }
     return this.aim(min(this.clip.time, this.time + more * this.pace * (this.rate ?? 1)));
   }
 
@@ -100,12 +101,12 @@ export class Rise {
     if (n) { const k = min(1, dt * 2.5); this.base = [this.base[0] + k * x / n, this.base[1] + k * z / n]; }
   }
   // A leg that has to get from in front of him to behind him bends its knee as far as it must to pass under him.
-  #tuck(turns, quat, high) {
-    const D = this.D, S = D.S; for (const s of ['_l', '_r']) { const hip = 'hip' + s, knee = 'knee' + s, foot = 'ankle' + s, top = qmul(quat, turns[hip]), at = add([0, high, 0], add(qrot(quat, S.rest[hip].pos), qrot(top, S.rest[knee].pos))), bent = qmul(qinv(S.straight[knee]), turns[knee]); let deg = 2 * atan2(bent[0], bent[3]) / RAD;
+  #tuck(turns, quat, tall) {
+    const D = this.D, S = D.S; for (const s of ['_l', '_r']) { const hip = 'hip' + s, knee = 'knee' + s, foot = 'ankle' + s, top = qmul(quat, turns[hip]), at = add([0, tall, 0], add(qrot(quat, S.rest[hip].pos), qrot(top, S.rest[knee].pos))), bent = qmul(qinv(S.straight[knee]), turns[knee]); let deg = 2 * atan2(bent[0], bent[3]) / RAD;
       for (; deg < 130; deg += 10) { const q = qmul(top, qmul(S.straight[knee], turnX(deg))), a = add(at, qrot(q, S.rest[foot].pos)), f = qmul(q, turns[foot]); let low = Infinity; for (const v of D.shape.hull[foot]) low = min(low, a[1] + qrot(f, v)[1]); if (low > 0) break; turns[knee] = qmul(S.straight[knee], turnX(min(130, deg + 10))); } }
   }
   // How high the lowest point of a part is over the ground, and where his middle of mass is in a planned pose.
-  #low(j) { const A = this.D.at[j]; let low = Infinity; for (const v of this.D.shape.hull[j]) low = min(low, A.pos[1] + qrot(A.quat, v)[1]); return low; }
+  #low(j) { const A = this.D.at[j]; let low = Infinity; for (const v of this.D.firm(j)) low = min(low, over(this.D.shape, add(A.pos, qrot(A.quat, v)))); return low; }
   #mass({ turns, pos }) { const D = this.D, W = D.S.world(turns, pos); let sum = [0, 0, 0]; for (const j of D.live) { const A = D.at[j], mid = qrot(qinv(A.quat), sub(A.mid, A.pos)); sum = add(sum, scale(add(W[j].pos, qrot(W[j].quat, mid)), D.shape.mass[j] / D.mass)); } return sum; }
   // A foot that should be in the air slides when it touches the ground. Otherwise its toes catch, and it pushes him up and off his fist.
   #slide() { const D = this.D; for (const j of ['ankle_l', 'ankle_r']) if (D.live.includes(j)) D.B.SetFriction(D.part[j].GetID(), this.state === 'rise' && this.air[j] > .5 ? .02 : D.held); }

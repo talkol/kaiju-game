@@ -6,6 +6,7 @@
 // ground can give (`pushes` in balance.js). He is 80 metres tall and sways about seven times slower than a person, so all of this is gentle: joints that
 // pull too hard throw him over.
 import { pushes } from './balance.js';
+import { over as aloft } from './ground.js';
 import { JOINTS, ORDER } from './rig.js';
 import { SIDES } from './skeleton.js';
 import { PI, add, cross, dot, ease, hypot, len, max, min, qexp, qinv, qlog, qmix, qmul, qnorm, qrot, scale, sub, unit, within } from './turns.js';
@@ -67,8 +68,8 @@ export const hooked = (shape, j, hook = .5) => hook * (!shape.blade ? 0 : shape.
 // What moves together, beside the legs that carry him. A leg does so only when it kicks.
 export const LIMBS = { trunk: ['waist', 'neck'], ...Object.fromEntries(SIDES.flatMap(s => [['arm' + s, ['shoulder' + s, 'elbow' + s]], ['leg' + s, ['hip' + s, 'knee' + s, 'ankle' + s]]])) };
 
-// The underside of a foot: how high it is, and the points that would touch the ground first. `shape` as below, `at` as from Skeleton.world().
-export function sole(shape, at, s) { const { pos, quat } = at['ankle' + s], p = shape.hull['ankle' + s].map(v => add(pos, qrot(quat, v))), y = min(...p.map(v => v[1])); return { y, points: p.filter(v => v[1] < y + .8) }; }
+// The underside of a foot: how high it is above the ground, and the points that would touch the ground first. `shape` as below, `at` as from Skeleton.world().
+export function sole(shape, at, s) { const { pos, quat } = at['ankle' + s], p = shape.hull['ankle' + s].map(v => add(pos, qrot(quat, v))), h = p.map(v => aloft(shape, v)), y = min(...h); return { y, points: p.filter((_, i) => h[i] < y + .8) }; }
 
 // A leg that kicks bends until its foot is `high` metres above the ground, on its whole way. Straight from one pose into the other the foot would drag along the ground and push him over.
 // `M`: where everything is (Skeleton.world()) with these `turns`, which it changes. Returns whether it had to.
@@ -117,7 +118,7 @@ export class Stance {
 
   // Before every step of the physics.
   step(dt) {
-    const { D, S, R, mass: m } = this, W = m * G; D.read(); const P = D.at.pelvis, sway = Math.sqrt(G / max(20, D.mid[1])), swing = SIDES.filter(s => this.feet[s].swing), stand = SIDES.filter(s => !this.feet[s].swing);
+    const { D, S, R, mass: m } = this, W = m * G; D.read(); const P = D.at.pelvis, sway = Math.sqrt(G / max(20, aloft(this.shape, D.mid))), swing = SIDES.filter(s => this.feet[s].swing), stand = SIDES.filter(s => !this.feet[s].swing);
     // Before a foot leaves the ground, his weight has to be on its way over the other one.
     if (swing.length === 1 && this.lift === null) { const c = this.#middle(stand); if (hypot(...[0, 2].map(k => D.mid[k] + D.go[k] / sway - c[k])) < R.off || this.clock > R.wait) this.lift = this.clock; }
     const t = swing.length ? (this.lift === null ? 0 : this.clock - this.lift) : this.clock, u = ease(min(1, t / this.takes)), next = ease(min(1, (t + .05) / this.takes)), strikes = this.#strike(dt, !swing.length || this.lift !== null); this.clock += dt; if (t >= max(this.takes + this.late, ...Object.values(this.limbs).map(L => L.takes))) { this.done = true; this.held += dt; }
@@ -143,7 +144,7 @@ export class Stance {
     D.drive(turns, { strength, pace, damping });
   }
   // He can no longer be kept up.
-  get lost() { return this.tilt > this.R.lost || this.D.at.pelvis.pos[1] < this.B.pelvis.pos[1] * this.R.low; }
+  get lost() { return this.tilt > this.R.lost || aloft(this.shape, this.D.at.pelvis.pos) < aloft(this.shape, this.B.pelvis.pos) * this.R.low; }
   // He stands still in the pose.
   get still() { return this.done && this.held > .4 && len(this.D.go) < 1 && this.tilt < 8; }
 }

@@ -4,6 +4,7 @@
 // Metres, seconds and tonnes, so forces are in kilonewtons. The parts, their weight and their shapes come from moves.json (tools/make-moves.mjs), the
 // limits from rig.js.
 import start from './lib/jolt/jolt-physics.wasm.js';
+import { over } from './ground.js';
 import { JOINTS, ORDER } from './rig.js';
 import { RAD, add, atan2, cos, cross, dot, len, max, min, mix3, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sin, sub } from './turns.js';
 
@@ -15,18 +16,22 @@ let engine; export const load = () => engine ||= start({ locateFile: f => (typeo
 
 export class World {
   // `rim` is the edge of the ground as [x, z] points, `solids` are boxes [x, z, half width, half depth, height]. Without a rim the ground has no end.
-  constructor(J, { rim = null, solids = [], friction = .62 } = {}) {
+  // `hills`: ground that is not flat, { level(x, z), size, grid }: its height, how far it reaches from the middle, and the width of its squares, all in metres.
+  constructor(J, { rim = null, solids = [], hills = null, friction = .62 } = {}) {
     this.J = J; const S = new J.JoltSettings(), pairs = new J.ObjectLayerPairFilterTable(2), wide = new J.BroadPhaseLayerInterfaceTable(2, 2); pairs.EnableCollision(STILL, MOVING); pairs.EnableCollision(MOVING, MOVING); const a = new J.BroadPhaseLayer(0), b = new J.BroadPhaseLayer(1); wide.MapObjectToBroadPhaseLayer(STILL, a); wide.MapObjectToBroadPhaseLayer(MOVING, b); J.destroy(a); J.destroy(b);
     S.mObjectLayerPairFilter = pairs; S.mBroadPhaseLayerInterface = wide; S.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(wide, 2, pairs, 2); S.mMaxBodies = 256; S.mMaxBodyPairs = 2048; S.mMaxContactConstraints = 1024; S.mMaxWorkerThreads = 1;
     this.jolt = new J.JoltInterface(S); J.destroy(S); this.system = this.jolt.GetPhysicsSystem(); this.bodies = this.system.GetBodyInterface(); const P = this.system.GetPhysicsSettings(); P.mNumVelocitySteps = 14; P.mNumPositionSteps = 4; P.mPenetrationSlop = .05; P.mSpeculativeContactDistance = .1; this.system.SetPhysicsSettings(P);
     const still = (shape, x, y, z) => { const p = new J.RVec3(x, y, z), q = new J.Quat(0, 0, 0, 1), C = new J.BodyCreationSettings(shape, p, q, J.EMotionType_Static, STILL); C.mFriction = friction; const id = this.bodies.CreateAndAddBody(C, J.EActivation_DontActivate), kept = new J.BodyID(id.GetIndexAndSequenceNumber()); J.destroy(C); J.destroy(p); J.destroy(q); return kept; }, box = (w, h, d) => { const v = new J.Vec3(w, h, d), s = new J.BoxShape(v, .05); J.destroy(v); return s; };
-    if (rim) { const list = new J.TriangleList(), t = blockOf(rim, -70); list.resize(t.length); t.forEach((p, i) => { const T = list.at(i); p.forEach((q, k) => { const v = T.get_mV(k); v.x = q[0]; v.y = q[1]; v.z = q[2]; }); }); const M = new J.MeshShapeSettings(list), r = M.Create(); if (r.HasError()) throw new Error('The ground could not be made: ' + r.GetError().c_str()); still(r.Get(), 0, 0, 0); J.destroy(list); }
+    if (hills) still(sandOf(J, hills), 0, 0, 0);
+    else if (rim) { const list = new J.TriangleList(), t = blockOf(rim, -70); list.resize(t.length); t.forEach((p, i) => { const T = list.at(i); p.forEach((q, k) => { const v = T.get_mV(k); v.x = q[0]; v.y = q[1]; v.z = q[2]; }); }); const M = new J.MeshShapeSettings(list), r = M.Create(); if (r.HasError()) throw new Error('The ground could not be made: ' + r.GetError().c_str()); still(r.Get(), 0, 0, 0); J.destroy(list); }
     else still(box(2000, 20, 2000), 0, -20, 0);
     // Houses can break (houses.js): their boxes come and go.
     this.blocks = new Map(); this.build = b => { const [x, z, w, d, h] = b; this.blocks.set(b, still(box(w, h / 2, d), x, h / 2, z)); }; this.raze = b => { const id = this.blocks.get(b); if (!id) return; this.blocks.delete(b); this.bodies.RemoveBody(id); this.bodies.DestroyBody(id); J.destroy(id); }; for (const b of solids) this.build(b);
     // Which parts have just met, how fast, and where. `owner` knows whose part a body is: { doll, part } (Ragdoll) or { loose } (severed.js). Read and emptied by who steps the world.
     // Two fighters always count. With `all` set, so does everything else that a fighter's part meets: ground and houses, which have no owner, a part of his own, and what has been cut off. `n` leads from the first to the second, and `ma` and `mb` say how much of their weight is behind the place where they met.
-    this.owner = new Map(); this.met = []; this.all = false; const L = this.ears = new J.ContactListenerJS(), v3 = v => [v.GetX(), v.GetY(), v.GetZ()], arm = new J.Vec3(), nothing = () => {}; L.OnContactValidate = () => J.ValidateResult_AcceptAllContactsForThisBodyPair; L.OnContactPersisted = L.OnContactRemoved = nothing;
+    this.owner = new Map(); this.met = []; this.all = false; const L = this.ears = new J.ContactListenerJS(), v3 = v => [v.GetX(), v.GetY(), v.GetZ()], arm = new J.Vec3(), nothing = () => {}; const every = J.ValidateResult_AcceptAllContactsForThisBodyPair, one = J.ValidateResult_AcceptContact, none = J.ValidateResult_RejectContact; this.soft = !!hills;
+    // Sand holds an arm, but not the sword on it (Tal). Such an arm is two shapes, see #blade: the first, with the sword, meets everything but the ground, and the second, without it, only the ground.
+    L.OnContactValidate = !hills ? () => every : (a, b, _, r) => { const id = p => J.wrapPointer(p, J.Body).GetID().GetIndexAndSequenceNumber(), A = this.owner.get(id(a)), B = this.owner.get(id(b)); if (!A?.blade && !B?.blade) return every; r = J.wrapPointer(r, J.CollideShapeResult); const arm = q => q.GetValue() & 1; return A?.blade && arm(r.get_mSubShapeID1()) !== (B ? 0 : 1) || B?.blade && arm(r.get_mSubShapeID2()) !== (A ? 0 : 1) ? none : one; }; L.OnContactPersisted = L.OnContactRemoved = nothing;
     L.OnContactAdded = (a, b, m) => {
       a = J.wrapPointer(a, J.Body); b = J.wrapPointer(b, J.Body); const A = this.owner.get(a.GetID().GetIndexAndSequenceNumber()), B = this.owner.get(b.GetID().GetIndexAndSequenceNumber()); if (!A?.doll && !B?.doll || !this.all && (!A || !B || A.doll === B.doll)) return; m = J.wrapPointer(m, J.ContactManifold);
       const at = v3(m.GetWorldSpaceContactPointOn1(0)), n = v3(m.get_mWorldSpaceNormal()), speed = q => { if (q.IsStatic()) return [0, 0, 0]; const c = v3(q.GetCenterOfMassPosition()); return add(v3(q.GetLinearVelocity()), cross(v3(q.GetAngularVelocity()), sub(at, c))); }; // How many tonnes are behind this place: all of the part in line with its middle, and much less out at the end of a long one, which only turns away.
@@ -37,6 +42,17 @@ export class World {
   // One step of the simulation. Always the same length, whatever the picture does.
   step(time) { this.jolt.Step(time, 2); }
   end() { this.J.destroy(this.jolt); this.J.destroy(this.ears); }
+}
+
+// Ground with hills. It is made once and stays, because it is large: every world after that stands on the same one.
+const sheets = new Map();
+function sandOf(J, hills) {
+  if (sheets.has(hills.level)) return sheets.get(hills.level); const list = new J.TriangleList(), t = sheetOf(hills); list.resize(t.length); t.forEach((p, i) => { const T = list.at(i); p.forEach((q, k) => { const v = T.get_mV(k); v.x = q[0]; v.y = q[1]; v.z = q[2]; }); });
+  const M = new J.MeshShapeSettings(list), r = M.Create(); if (r.HasError()) throw new Error('The ground could not be made: ' + r.GetError().c_str()); const shape = r.Get(); shape.AddRef(); J.destroy(M); J.destroy(list); sheets.set(hills.level, shape); return shape;
+}
+function sheetOf({ level, size, grid }) {
+  const n = Math.ceil(size / grid), row = Array.from({ length: 2 * n + 1 }, (_, i) => (i - n) * grid), at = row.map(x => row.map(z => [x, level(x, z), z])), out = [];
+  for (let i = 0; i < 2 * n; i++) for (let k = 0; k < 2 * n; k++) { const [a, b, c, d] = [at[i][k], at[i][k + 1], at[i + 1][k + 1], at[i + 1][k]]; if ((i + k) % 2) out.push([a, b, c], [a, c, d]); else out.push([a, b, d], [b, c, d]); } return out;
 }
 
 // The triangles of a flat block: its top, cut into triangles from the rim inwards, and its sides.
@@ -63,11 +79,17 @@ export class Ragdoll {
   }
 
   // One solid part, made of the outermost points of its shape.
-  #hull(points) { const H = new this.J.ConvexHullShapeSettings(); H.mMaxConvexRadius = .1; for (const p of points) { this.v.Set(...p); H.mPoints.push_back(this.v); } const r = H.Create(); if (r.HasError()) throw new Error(`A part has no shape: ${r.GetError().c_str()}`); return r.Get(); }
+  #hull(points, density = null) { const H = new this.J.ConvexHullShapeSettings(); H.mMaxConvexRadius = .1; if (density) H.mDensity = density; for (const p of points) { this.v.Set(...p); H.mPoints.push_back(this.v); } const r = H.Create(); if (r.HasError()) throw new Error(`A part has no shape: ${r.GetError().c_str()}`); return r.Get(); }
+  // Where the sword on that arm begins, in the axes of its joint, if the ground does not hold it.
+  #hilt(j, points) { const { blade, solids } = this.shape; if (!this.world.soft || blade !== j || !solids?.[j]?.[1]) return null; const y = max(solids[j][1].a[1], solids[j][1].b[1]) - 5; return min(...points.map(p => p[1])) < y - 2 ? y : null; }
+  // An arm for soft ground: all of it, and once more without the sword, which weighs nothing, so that he moves as he does anywhere else.
+  #blade(points, y) { const J = this.J, C = new J.StaticCompoundShapeSettings(), at = new J.Vec3(0, 0, 0), q = new J.Quat(0, 0, 0, 1); C.AddShapeShape(at, q, this.#hull(points), 0); C.AddShapeShape(at, q, this.#hull(trim(points, y, 1), 1e-3), 0); const r = C.Create(); J.destroy(at); J.destroy(q); if (r.HasError()) throw new Error(`An arm has no shape: ${r.GetError().c_str()}`); return r.Get(); }
+  // The points of a part that the ground can hold.
+  firm(j) { const points = this.shape.hull[j], y = this.#hilt(j, points); if (y === null) return points; const kept = (this.kept ||= new Map()); if (!kept.has(points)) kept.set(points, trim(points, y, 1)); return kept.get(points); }
   #body(j, points, mass, { pos, quat }) {
-    const J = this.J, C = new J.BodyCreationSettings(this.#hull(points), this.#place(pos), this.#turn(quat), J.EMotionType_Dynamic, MOVING); C.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia; C.mMassPropertiesOverride.mMass = mass; C.mInertiaMultiplier = j.startsWith('elbow') || j.startsWith('ankle') || j === 'neck' ? 1.6 : 1.15;
+    const J = this.J, hilt = this.#hilt(j, points), C = new J.BodyCreationSettings(hilt === null ? this.#hull(points) : this.#blade(points, hilt), this.#place(pos), this.#turn(quat), J.EMotionType_Dynamic, MOVING); C.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia; C.mMassPropertiesOverride.mMass = mass; C.mInertiaMultiplier = j.startsWith('elbow') || j.startsWith('ankle') || j === 'neck' ? 1.6 : 1.15;
     const G = new J.CollisionGroup(this.filter, this.group, ORDER.indexOf(j)); C.mCollisionGroup = G; C.mFriction = 1; C.mRestitution = .02; C.mLinearDamping = .01; C.mAngularDamping = .25; C.mMaxLinearVelocity = 200; C.mMaxAngularVelocity = 12; C.mAllowSleeping = false; C.mMotionQuality = j === 'elbow_r' || j === 'elbow_l' ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
-    const b = this.B.CreateBody(C); this.world.owner.set(b.GetID().GetIndexAndSequenceNumber(), { doll: this, part: j }); J.destroy(C); J.destroy(G); return b;
+    const b = this.B.CreateBody(C); this.world.owner.set(b.GetID().GetIndexAndSequenceNumber(), { doll: this, part: j, blade: hilt !== null }); J.destroy(C); J.destroy(G); return b;
   }
 
   // Parts that meet at a joint, or that are in each other when he stands, do not feel each other.
@@ -154,7 +176,7 @@ export class Ragdoll {
   // While he sleeps his parts are not in the world, and the engine breaks for good if one of them is pushed.
   push(j, force, turn = [0, 0, 0]) { if (this.asleep || !this.live.includes(j)) return; this.v.Set(...force); this.w.Set(...turn); this.B.AddForceAndTorque(this.part[j].GetID(), this.v, this.w, this.J.EActivation_Activate); }
   // A blow that throws him over: the higher a part is, the more speed it gets. `speed` is [x, z] at the height `tall`.
-  topple([x, z], tall) { if (this.asleep) return; for (const j of this.live) { const k = max(0, this.at[j].mid[1] / tall); this.v.Set(x * k, 0, z * k); this.B.AddLinearVelocity(this.part[j].GetID(), this.v); } this.read(); }
+  topple([x, z], tall) { if (this.asleep) return; for (const j of this.live) { const k = max(0, over(this.shape, this.at[j].mid) / tall); this.v.Set(x * k, 0, z * k); this.B.AddLinearVelocity(this.part[j].GetID(), this.v); } this.read(); }
   kick(speed) { if (this.asleep) return; for (const j of this.live) { this.v.Set(...speed); this.B.AddLinearVelocity(this.part[j].GetID(), this.v); } }
 
   // Where everything is now: place, turn and speed of every part, and his middle of mass.
@@ -164,8 +186,8 @@ export class Ragdoll {
   }
   // The pose for the drawing.
   pose() { const turns = {}; for (const j of ORDER) { const p = JOINTS[j].parent; turns[j] = qnorm(p ? qmul(qinv(this.at[p].quat), this.at[j].quat) : this.at[j].quat); } return { turns, pelvis: [...this.at.pelvis.pos] }; }
-  // The lowest point of a part.
-  low(j) { const { pos, quat } = this.at[j]; let y = Infinity; for (const v of this.shape.hull[j]) y = min(y, pos[1] + qrot(quat, v)[1]); return y; }
+  // How high the lowest point of a part is above the ground.
+  low(j) { const { pos, quat } = this.at[j]; let y = Infinity; for (const v of this.firm(j)) y = min(y, over(this.shape, add(pos, qrot(quat, v)))); return y; }
   // ---- What damage does to him (damage.js). `health` weakens his joints in drive(), and these two do the rest.
   // A damaged joint does not go as far any more. Its limits close in on the pose he stands in, but never past the place where it is now, or the engine would tear it back.
   narrow() {

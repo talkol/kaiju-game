@@ -1,4 +1,4 @@
-// One picture of a fighter in one graphics tier: renderer, light, ground, city and effects.
+// One picture of a fighter in one graphics tier: renderer, light, ground, arena and effects.
 // It knows nothing about the page around it.
 import * as THREE from 'three';
 import { Fn, abs, builtinAOContext, cameraPosition, clamp, dot, exp, float, floor, fog, fract, fwidth, hash, instanceIndex, interleavedGradientNoise, max, mix, mrt, normalView, normalWorld, output, pass, positionWorld, positionWorldDirection, reflector, rtt, screenCoordinate, screenUV, select, smoothstep, texture, vec2, vec3, vec4, vogelDiskSample } from 'three/tsl';
@@ -11,12 +11,13 @@ import { Flashes } from './flashes.js';
 import { TIERS, picture } from './tiers.js';
 import { meter } from './meter.js';
 import { Overlay } from './overlay.js';
-import { Arena, DAWN, LIGHT, MIDDLE as LEVEL, REACH as WIDE, hazed } from './arena.js';
+import * as City from './arena.js';
+import { DAY, Desert } from './desert.js';
 import { hear } from './sound.js';
 
 const SUN = new THREE.Vector3(-.88, .37, .26).normalize();      // where the sun stands, in both backdrops
 const HARD = 1.8;                       // a blow against the ground from this power on is a hard fall
-const REACH = 58, MIDDLE = new THREE.Vector3(0, 44, 0);         // the shadow map covers this many metres round his middle
+const REACH = 58, MIDDLE = new THREE.Vector3(0, 44, 0);         // the shadow map covers this many metres round his middle, outside the arenas
 
 // The sky of a backdrop in a direction: used behind him, for the haze, and as the light that comes from all sides.
 const dawnSky = Fn(([d]) => {
@@ -30,7 +31,9 @@ const studioSky = Fn(([d]) => mix(vec3(.30, .32, .34), vec3(.62, .65, .68), smoo
 const BACKDROPS = {
   dawn: { sky: dawnSky, sun: 0xffcf9f, power: 4.6, fill: .62, haze: .0017, exposure: 1.0, city: true, shafts: .0013, key: -2.2 },
   studio: { sky: studioSky, sun: 0xfff4e6, power: 2.9, fill: .62, haze: 0, exposure: 1.0, city: false, key: -2.4 },
-  arena: DAWN,                                                  // the arena brings its own ground, city and haze (arena.js)
+  // The two arenas bring their own ground, light and haze. `make`: the class that draws it. `light`: where the sunlight comes from. `reach`, `middle`: what the shadow map covers, metres to each side and up and down, round a point so high above the ground.
+  arena: { ...City.DAWN, make: City.Arena, light: City.LIGHT, reach: City.REACH, middle: City.MIDDLE, air: City.hazed },      // the ruined city (arena.js)
+  desert: { ...DAY, make: Desert },                             // open sand with hills (desert.js)
 };
 
 // Shadow edges. Both compare many points round the one that counts, turned a little differently for every pixel.
@@ -98,26 +101,28 @@ export class Stage {
 
   // How the sunlight falls: from where, and how much its shadow map covers.
   #light(arena) {
-    const c = this.sun.shadow.camera, [w, h] = arena ? WIDE : [REACH, REACH]; Object.assign(c, { left: -w, right: w, top: h, bottom: -h, far: arena ? 1000 : 900 }); c.updateProjectionMatrix(); this.reach = arena ? WIDE : REACH;
-    if (arena) { this.axes = [new THREE.Vector3(0, 1, 0).cross(LIGHT).normalize(), null]; this.axes[1] = LIGHT.clone().cross(this.axes[0]); this.centre(...this.middle || [0, 0]); } else { this.sun.target.position.copy(MIDDLE); this.sun.position.copy(SUN).multiplyScalar(260).add(MIDDLE); }
+    const c = this.sun.shadow.camera, { light, reach = [REACH, REACH] } = BACKDROPS[this.backdrop], [w, h] = reach; Object.assign(c, { left: -w, right: w, top: h, bottom: -h, far: arena ? 1000 : 900 }); c.updateProjectionMatrix(); this.reach = arena ? reach : REACH;
+    if (arena) { this.axes = [new THREE.Vector3(0, 1, 0).cross(light).normalize(), null]; this.axes[1] = light.clone().cross(this.axes[0]); this.centre(...this.middle || [0, 0]); } else { this.sun.target.position.copy(MIDDLE); this.sun.position.copy(SUN).multiplyScalar(260).add(MIDDLE); }
   }
-  // Only in the arena: the light follows the fighter, in steps of whole points of the shadow map, so that the edges of shadows do not crawl.
+  // Only in the arenas: the light follows the fighter, in steps of whole points of the shadow map, so that the edges of shadows do not crawl.
   centre(x, z) {
-    this.middle = [x, z]; if (!this.arena || !this.axes) return; const [X, Y] = this.axes, s = this.sun.shadow.mapSize.x, p = this.sun.target.position.set(x, LEVEL, z), a = 2 * WIDE[0] / s, b = 2 * WIDE[1] / s, u = p.dot(X), v = p.dot(Y);
-    p.addScaledVector(X, Math.round(u / a) * a - u).addScaledVector(Y, Math.round(v / b) * b - v); this.sun.position.copy(p).addScaledVector(LIGHT, 480);
+    this.middle = [x, z]; if (!this.arena || !this.axes) return; const { light, reach, middle } = BACKDROPS[this.backdrop], [X, Y] = this.axes, s = this.sun.shadow.mapSize.x, p = this.sun.target.position.set(x, middle + this.floor(x, z)[0], z), a = 2 * reach[0] / s, b = 2 * reach[1] / s, u = p.dot(X), v = p.dot(Y); this.arena.centre?.(x, z);
+    p.addScaledVector(X, Math.round(u / a) * a - u).addScaledVector(Y, Math.round(v / b) * b - v); this.sun.position.copy(p).addScaledVector(light, 480);
   }
-  // Only in the arena: something heavy hits the ground. `power` is about .3 for a step, 1 for a running step and 2 to 3 for a fall.
+  // The ground as it is drawn: how high it is at a place, and how much it rises for each metre along x and z.
+  floor(x, z) { return this.arena?.floor?.(x, z) ?? [0, 0, 0]; }
+  // Only in the arenas: something heavy hits the ground. `power` is about .3 for a step, 1 for a running step and 2 to 3 for a fall.
   thump(x, z, power = 1) { this.arena?.thump(x, z, power); if (power >= HARD) this.#loses(x, z, power); }
   // After a hard fall something comes loose where he hit the ground: sparks and steam from a machine (`loses` in fighter.json). A Kaiju loses nothing there: he only bleeds from a wound.
   #loses(x, z, power) {
     const away = f => { const m = f.joints.pelvis.matrixWorld.elements; return Math.hypot(m[12] - x, m[14] - z); }, f = this.#all.filter(f => f.group.visible).sort((a, b) => away(a) - away(b))[0]; if (!f?.info.loses) return; const at = new THREE.Vector3(), best = { far: Infinity }; for (const j of Object.values(f.joints)) { j.getWorldPosition(at); const far = Math.hypot(at.x - x, at.z - z) + at.y; if (far < best.far) Object.assign(best, { far, at: at.toArray() }); }
-    const { 12: mx, 14: mz } = f.joints.pelvis.matrixWorld.elements, out = [best.at[0] - mx, 14, best.at[2] - mz]; for (const kind of f.info.loses) this.burst(kind, { at: [best.at[0], Math.max(2, best.at[1]), best.at[2]], out, power: power * .5, colour: kind === 'fluid' ? f.info.blood : undefined });
+    const { 12: mx, 14: mz } = f.joints.pelvis.matrixWorld.elements, out = [best.at[0] - mx, 14, best.at[2] - mz]; for (const kind of f.info.loses) this.burst(kind, { at: [best.at[0], Math.max(2 + this.floor(best.at[0], best.at[2])[0], best.at[1]), best.at[2]], out, power: power * .5, colour: kind === 'fluid' ? f.info.blood : undefined });
   }
   // A machine lets off steam now and then, wherever it stands (`vents` in fighter.json).
   #breathe() { const now = this.bursts.now; for (const f of this.#all) { const V = f.info.vents; if (!V || !f.group.visible) continue; f.breath ??= now + 2.5; if (now < f.breath) continue; f.breath = now + 4 + 3 * Math.random(); for (const v of V) { const j = f.joints[v.joint], at = new THREE.Vector3(...v.at).applyMatrix4(j.matrixWorld), out = new THREE.Vector3(...v.out).transformDirection(j.matrixWorld); this.burst('steam', { at: at.toArray(), out: out.toArray(), power: .25 }); } } }
   get #all() { return this.fighters; }
   // Something flies off: sparks, steam, spray, fluid or glass (bursts.js). `at` and `out` are [x, y, z]. Sparks and glowing fluid also throw light on what is near.
-  burst(kind, how) { this.bursts?.burst(kind, how); this.#flash(kind, how); }
+  burst(kind, how) { this.bursts?.burst(kind, { ...how, floor: this.floor(how.at[0], how.at[2]) }); this.#flash(kind, how); }
   #flash(kind, { at, out = [0, 1, 0], power = 1, colour }) { const { light } = KINDS[kind]; if (light) this.flashes.add({ at, out, power, light, colour }); }
   // Nothing flies any more and nothing flashes, because the picture jumps to another moment.
   still() { this.bursts?.clear(); this.flashes?.clear(); this.arena?.still(); }
@@ -146,10 +151,10 @@ export class Stage {
   set({ tier = this.tierId, backdrop = this.backdrop, camera = this.camera, look = this.look, eye = this.eye }) {
     const newLight = backdrop !== this.backdrop, newArena = BACKDROPS[backdrop].arena && (newLight || tier !== this.tierId || camera !== this.camera); const newBits = !this.bursts || tier !== this.tierId; Object.assign(this, { tierId: tier, tier: TIERS[tier], backdrop, camera, look, eye }); const T = this.tier, B = BACKDROPS[backdrop], S = this.scene, R = this.renderer;
     if (newLight) {
-      if (B.arena) { this.arena = new Arena(this.flashes); this.arena.sparked = (at, out, power) => this.#flash('sparks', { at, out, power }); this.arena.broke = (at, out, power) => this.burst('glass', { at, out, power }); this.arena.dusty = (at, out, power) => this.burst('dust', { at, out, power }); S.add(this.arena.group); } else { this.arena?.dispose(); this.arena = null; }
+      if (B.arena) { this.arena?.dispose(); this.arena = new B.make(this.flashes, { renderer: R, sun: this.sun }); this.arena.sparked = (at, out, power) => this.#flash('sparks', { at, out, power }); this.arena.broke = (at, out, power) => this.burst('glass', { at, out, power }); this.arena.dusty = (at, out, power) => this.burst('dust', { at, out, power }); S.add(this.arena.group); } else { this.arena?.dispose(); this.arena = null; }
       const sky = new THREE.Scene(); sky.backgroundNode = B.sky(positionWorldDirection); const make = new THREE.PMREMGenerator(R); this.light?.dispose(); this.light = make.fromScene(sky, 0, .1, 100); make.dispose();
       S.environment = this.light.texture; S.environmentIntensity = B.fill; S.backgroundNode = B.sky(positionWorldDirection); this.sun.color.set(B.sun); this.sun.intensity = B.power; R.toneMappingExposure = B.exposure; this.town.visible = B.city;
-      if (B.haze) { const away = positionWorld.sub(cameraPosition), low = exp(positionWorld.y.max(0).mul(-.007)), amount = exp(away.length().mul(B.haze).mul(low).pow(1.35).negate()).oneMinus(); S.fogNode = fog(B.sky(vec3(away.x, away.y.max(0).mul(.25), away.z).normalize()), amount); } else if (B.arena) { const h = hazed(); S.fogNode = fog(h.rgb, h.a); } else S.fogNode = null;
+      if (B.haze) { const away = positionWorld.sub(cameraPosition), low = exp(positionWorld.y.max(0).mul(-.007)), amount = exp(away.length().mul(B.haze).mul(low).pow(1.35).negate()).oneMinus(); S.fogNode = fog(B.sky(vec3(away.x, away.y.max(0).mul(.25), away.z).normalize()), amount); } else if (B.arena) { const h = B.air(); S.fogNode = fog(h.rgb, h.a); } else S.fogNode = null;
       this.#light(B.arena);
     }
     if (newArena) this.arena.set(tier, T, camera);
@@ -191,7 +196,7 @@ export class Stage {
 
   // `pace`: how fast time runs in the scene, 1 is real time. Smoke and sparks slow down with everything else.
   draw() {
-    const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace); this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: O ? O.size() : this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
+    const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.arena?.tread?.(this.fighters); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace); this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: O ? O.size() : this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
     const time = !O && ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
     if (O) O.draw(() => this.pipeline.render()); else this.pipeline.render(); this.film.after(); if (O || this.eye === 'cinema') meter.rests(); else meter.drew(this); hear(this);

@@ -4,7 +4,7 @@
 // On his feet he goes stride by stride. A stride ends when a foot lands, and only then the next one is decided. The clips from moves.json give the pose,
 // but where the feet stand is decided here: a foot on the ground stays where it landed until it lifts. When he falls, a body in the physics engine takes
 // over (ragdoll.js), and getting up is that body's own work (balance.js).
-import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, hooked, straight, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach, whole } from './puppet.js'; import { SIDES } from './skeleton.js';
+import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, hooked, straight, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach, whole } from './puppet.js'; import { SIDES } from './skeleton.js'; import { between, high, over, slant, sloped } from './ground.js';
 import { RAD, abs, add, atan2, blend, cos, dot, ease, exp, floor, heading, hypot, len, max, min, mix3, qexp, qinv, qmix, qmul, qnorm, qrot, scale, sin, sub, turnY, within } from './turns.js';
 
 export const WAYS = { ahead: [0, 1], back: [0, -1], left: [1, 0], right: [-1, 0] };
@@ -27,6 +27,7 @@ export const RULES = {
   kick: { late: .45, down: .65, behind: .46, slow: .8, still: .12, hurry: .6 },   // a kick in the middle of a stride: until which share of it a foot that is in the air already can still turn into one, how many seconds the foot takes to come down after it, how far the other foot stays behind at most, as a share of his height at the hips, which share of his speed a run keeps, how long the kick stays where it got to, in seconds, and how much shorter the steps before it are
   room2: .3, side: 6, weight: 16,                                    // a pose on both feet begins when his hips still have to go this many seconds of their way, and feet that are less than this many metres one behind the other stand side by side
   hold: 2, back2: 1.2,                                    // how long he keeps an arm where a move has put it while he walks on, and how long it takes to come back
+  climb: [.9, .62, 1.12], brink: 3,                        // on a slope: how much of his speed each metre up per metre of way takes, and the least and the most that is left of it; and so many seconds before the high dunes around the desert he stops running
   gone: -75, back: 3,                                     // below this height he has fallen into the chasm; and after how long he stands at the start again
 };
 
@@ -34,10 +35,11 @@ export const RULES = {
 const TRUNK = ORDER.filter(j => !j.startsWith('elbow')), BODY = ORDER.filter(j => !ARMS.includes(j));
 
 export class Walker {
-  // `ground` has the rim, the solids, inside(x, z) and the start, and for two fighters the `world` they share and a `group` each (ring.js). `on` hears what happens: step, tired, skid, fall, hit, up, out, gone, back.
+  // `ground` has the rim, the solids, inside(x, z) and the start; where it is not flat also `level` and `hills` (ground.js, ragdoll.js), and `open`, how far from the middle he can go; and for two fighters the `world` they share and a `group` each (ring.js). `on` hears what happens: step, tired, skid, fall, hit, up, out, gone, back.
   constructor(J, skeleton, body, ground, on = () => {}) {
+    if (ground.level) body = { ...body, level: ground.level }; this.even = ground.level ? Object.create(body, { level: { value: null } }) : body; this.base = 0;      // `even`: his shape, for poses on flat ground. `base`: how high the ground holds him, in the arena
     Object.assign(this, { S: skeleton, body, ground, on, held: {}, later: new Set(), wheel: {}, moving: [], queue: null, bills: [], gain: RULES.gain, pending: null, last: {}, clock: 0, nudged: -9, energy: RULES.full, seed: 7, gait: 1, lame: false });      // `gait`: how fast he walks, less with damaged legs, and `lame`: they do not carry him any more (ring.js)
-    this.world = ground.world || new World(J, { rim: ground.rim, solids: ground.solids }); this.walls = this.houses = ground.solids.filter(s => s[4] > 7); this.others = new Map(); this.company = false;
+    this.world = ground.world || new World(J, { rim: ground.rim, solids: ground.solids, hills: ground.hills }); this.walls = this.houses = ground.solids.filter(s => s[4] > 7); this.others = new Map(); this.company = false;
     this.tall = sample(body.clips.idle, 0).pelvis[1]; this.facts = {}; for (const [name, c] of Object.entries(body.clips)) { const w = c.way, f = s => sample(c, s === '_l' ? 0 : .5)['foot' + s], along = (s, p) => { const q = sample(c, p + (s === '_l' ? 0 : .5))['foot' + s]; return q[0] * w[0] + q[1] * w[1] + 2 * c.step * p; }; this.facts[name] = { speed: 2 * c.step / c.time, land: { _l: f('_l'), _r: f('_r') }, along }; }
     this.rooms = {}; this.place();
     // What it takes to know the room he needs is worked out bit by bit while he stands and walks, so that no single step takes long.
@@ -78,14 +80,14 @@ export class Walker {
   // Knocks him out: every joint goes limp, his energy is gone, and it only comes back when he wakes up.
   // The blow comes from a different side every time.
   // `way`: where the blow throws him, as [x, z].
-  knockOut(way = null) { if (this.mode === 'gone') return; const up = this.mode !== 'body' || this.state === 'rising' && this.doll.at.pelvis.pos[1] > this.tall * .6, a = way ? atan2(way[0], way[1]) : this.random() * 2 * Math.PI; this.energy = 0; this.tired = null; this.#fall('out'); this.asleep = RULES.out; this.doll.limp(); if (up) this.doll.topple([sin(a) * RULES.blow, cos(a) * RULES.blow], this.tall * 1.4); this.on('out'); }
+  knockOut(way = null) { if (this.mode === 'gone') return; const up = this.mode !== 'body' || this.state === 'rising' && over(this.body, this.doll.at.pelvis.pos) > this.tall * .6, a = way ? atan2(way[0], way[1]) : this.random() * 2 * Math.PI; this.energy = 0; this.tired = null; this.#fall('out'); this.asleep = RULES.out; this.doll.limp(); if (up) this.doll.topple([sin(a) * RULES.blow, cos(a) * RULES.blow], this.tall * 1.4); this.on('out'); }
 
   // ---- One step of the simulation. First what he wants (`start`), then the physics engine takes its step, once for all who share its world and only if one
   // of them needs it (`bodily`), and then what came of it (`finish`).
   step() { this.start(); if (this.bodily) this.world.step(RULES.tick); this.finish(); }
   finish() { const f = this.then; this.then = null; this.bodily = false; f?.(); }
   start() {
-    this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; if (this.before) this.swift = scale(sub(this.now.pelvis, this.before.pelvis), 1 / dt); this.before = this.now; this.was = this.root; if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + this.gain * dt); this.#charge(dt); if (this.later.size && (!this.comes || this.#rim())) for (const way of [...this.later]) this.release(way);
+    this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; if (this.before) this.swift = scale(sub(this.now.pelvis, this.before.pelvis), 1 / dt); this.before = this.now; this.was = this.root; this.lay = this.base; if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + this.gain * dt); this.#charge(dt); if (this.later.size && (!this.comes || this.#rim())) for (const way of [...this.later]) this.release(way);
     if (this.mode === 'feet') this.#walk(dt * this.gait); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'act') this.#acting(dt); else if (this.mode === 'shift') this.#shifting(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); }
   }
   // The pose between the last two steps, for the drawing.
@@ -93,12 +95,14 @@ export class Walker {
 
   // The place on the ground that he moves by, between the last two steps as well.
   spot(part = 1) { const a = this.was || this.root, b = this.root; return part >= 1 || this.mode === 'gone' ? [...b] : [0, 1].map(k => blend(a[k], b[k], part)); }
+  // And how high the ground is that holds him. In the city always 0.
+  height(part = 1) { return part >= 1 || this.mode === 'gone' ? this.base : blend(this.lay ?? this.base, this.base, part); }
 
   // ---- Walking and running
   #pace(way, run) { return this.facts[(run ? 'run-' : 'walk-') + way].speed; }
   #plan(s) {
     // The rest of this stride: how fast he goes at its end, how long it takes and how far it brings him.
-    const v0 = this.speed, slow = this.#pace(s.way, false), fast = this.#pace(s.way, true), A = this.body.clips['walk-' + s.way], B = this.body.clips['run-' + s.way], aim = s.run ? fast : slow, left = 1 - s.u; let v1 = aim, takes = A.time / 2;
+    if (s.run && this.#brink()) s.run = false; const v0 = this.speed, steep = this.#climb(this.#dir(s.way)), slow = this.#pace(s.way, false) * steep, fast = this.#pace(s.way, true) * steep, A = this.body.clips['walk-' + s.way], B = this.body.clips['run-' + s.way], aim = s.run ? fast : slow, left = 1 - s.u; let v1 = aim, takes = A.time / 2;
     for (let i = 0; i < 3; i++) { v1 = within(aim, v0 - RULES.slow * takes * left, max(v0, slow * min(1, .55 + v0)) + RULES.quicken * takes * left); s.gait = within((v1 - slow) / (fast - slow), 0, 1); takes = blend(A.time, B.time, s.run ? max(.45, s.gait) : s.gait) / 2; }
     s.takes = takes; s.v1 = min(v1, aim); if (s.first && !s.run) s.v1 = slow; s.dir = this.#dir(s.way); s.duty = blend(A.duty, B.duty, s.gait); this.#aim(s);
   }
@@ -108,7 +112,7 @@ export class Walker {
   #aim(s) {
     const time = (1 - s.u) * s.takes, v0 = this.speed, n = 8, goal = [...this.root]; this.#veer(s, blend(RULES.turn.walk, RULES.turn.run, s.gait));
     for (let i = 0; i < n; i++) { const t = (i + .5) / n, d = this.#dir(s.way, curve(this.face, this.rate * time, s.face1, s.rate1 * time, t)), l = blend(v0, s.v1, t) * time / n; goal[0] += d[0] * l; goal[1] += d[1] * l; }
-    s.dir = this.#dir(s.way, s.face1); const [free, part] = this.#clear(s, goal); s.clear = part >= RULES.graze[s.gait < .3 ? 0 : 1]; if (!s.clear || part > .999) return this.#route(s, goal);
+    s.dir = this.#dir(s.way, s.face1); const [free, part] = this.#edge(s, goal); s.clear = part >= RULES.graze[s.gait < .3 ? 0 : 1]; if (!s.clear || part > .999) return this.#route(s, goal);
     const l = hypot(free[0] - this.root[0], free[1] - this.root[1]) || 1; s.dir = [(free[0] - this.root[0]) / l, (free[1] - this.root[1]) / l]; s.v1 *= Math.sqrt(part); this.#route(s, free);
   }
   #route(s, goal) { s.from = { u: s.u, at: [...this.root], go: [...this.go], face: this.face, rate: this.rate }; s.goal = goal; s.end = [s.dir[0] * s.v1, s.dir[1] * s.v1]; }
@@ -121,7 +125,7 @@ export class Walker {
 
   #begin(want, foot) {
     const s = { kind: 'go', way: want.way, run: false, u: 0, foot, first: !this.stride || this.stride.kind === 'close', mixed: this.mixed, weights: { _l: this.feet._l.weight, _r: this.feet._r.weight } }; if (want.run) { if (this.#pay()) s.run = true; else this.#tire(); } this.#plan(s);
-    if (this.#blocked(s)) { if (this.stride?.kind === 'go') return this.#close(foot); this.stride = null; this.pending = null; this.speed = 0; this.go = [0, 0]; if (this.turning || abs(this.rate) > 1 || this.#tight()) return this.#close(foot); if (this.clock - this.nudged > 1.5) { this.#stagger(s.dir, -3); this.pushed = this.clock - 9; } if (this.clock - (this.pushed ?? -9) > RULES.push) { this.pushed = this.clock; this.on('push', { x: this.root[0], z: this.root[1], way: s.dir }); } this.nudged = this.clock; return; }
+    if (this.#blocked(s)) { if (this.stride?.kind === 'go') return this.#close(foot); this.stride = null; this.pending = null; this.speed = 0; this.go = [0, 0]; if (this.turning || abs(this.rate) > 1 || this.#tight()) return this.#close(foot); if (this.ground.open && hypot(...this.root) > this.ground.open - 6) return; if (this.clock - this.nudged > 1.5) { this.#stagger(s.dir, -3); this.pushed = this.clock - 9; } if (this.clock - (this.pushed ?? -9) > RULES.push) { this.pushed = this.clock; this.on('push', { x: this.root[0], z: this.root[1], way: s.dir }); } this.nudged = this.clock; return; }
     this.stride = s; if (this.pending === want) this.pending = null;
   }
   // The last stride: the other foot comes up beside the one that stands. Turning where he stands is one such stride after the other.
@@ -148,6 +152,12 @@ export class Walker {
   }
   // He stands with a part of him in a building, for example because his head came down over a roof: he steps away from it, if he can.
   #tight() { return this.tries < 4 && this.walls.some(w => this.#off(this.root, w)[0] < 70 && this.#room('idle', 'ahead').from(this.root, this.face, w)[0] < -RULES.deep); }
+  // Around the desert are dunes too high to climb: at their foot he goes along them or stands still. `#brink`: he runs towards them and is so near that he slows down.
+  #edge(s, goal) { const [at, part] = this.#clear(s, goal), R = this.ground.open, out = R ? hypot(...at) : 0; if (!(out > R)) return [at, part]; const to = at.map(v => v * R / out), far = sub2(goal, this.root), l = far[0] ** 2 + far[1] ** 2, way = sub2(to, this.root); return [to, s.kind === 'go' ? within((way[0] * far[0] + way[1] * far[1]) / (l || 1), 0, part) : part]; }
+  #brink() { const R = this.ground.open; return !!R && hypot(this.root[0] + this.go[0] * RULES.brink, this.root[1] + this.go[1] * RULES.brink) > R; }
+  // How steep it goes up that way, in metres per metre. `#climb`: so much of his speed is left there. Uphill he is slower, downhill a little faster.
+  #grade(d) { return this.body.level ? (high(this.body, this.root[0] + d[0] * 12, this.root[1] + d[1] * 12) - high(this.body, this.root[0] - d[0] * 12, this.root[1] - d[1] * 12)) / 24 : 0; }
+  #climb(d) { return this.body.level ? within(1 - RULES.climb[0] * this.#grade(d), RULES.climb[1], RULES.climb[2]) : 1; }
   // The place nearest to `goal` where he keeps his distance from every building, and how much of the way there is left. Where he already stands too close he
   // only may not come closer still, and moves off a little if he can: he can always walk away, and along the wall.
   #clear(s, goal) {
@@ -167,26 +177,28 @@ export class Walker {
   }
   // He cannot take this stride: a building is in the way of his body, or of the foot that would land.
   #blocked(s) { if (s.gait >= .3 || s.wedged) return false; if (!s.clear) return true; const L = this.#landing(s, s.foot), toe = this.#to(L, [0, WAYS[s.way][1] < 0 ? this.body.soles[s.foot].heel : this.body.soles[s.foot].toe], s.face1); return this.walls.some(w => this.#off(toe, w)[0] < 1 && this.#off(this.feet[s.foot].at, w)[0] >= 1 && this.#off(s.goal, w)[0] < this.#off(this.root, w)[0] - 1); }
+  // Parts of him in the arena. Walls are as high as they are seen from the ground he stands on.
+  #parts(joints, at) { const y = this.base; return joints.map(j => { const p = placed(this.body.hull[j], at[j]); if (y) for (const v of p) v[1] -= y; return p; }); }
   // How deep his body is in each building near him, in a pose: only what is in one.
-  #depths(pose) { const near = this.walls.filter(w => this.#off(this.root, w)[0] < 60), deep = new Map(); if (!near.length) return deep; const at = this.S.world(pose.turns, pose.pelvis), parts = BODY.filter(j => !this.doll?.leg?.includes(j)).map(j => placed(this.body.hull[j], at[j])); for (const w of near) { const d = -nearest(parts, w)[0]; if (d > 0) deep.set(w, d); } return deep; }
+  #depths(pose) { const near = this.walls.filter(w => this.#off(this.root, w)[0] < 60), deep = new Map(); if (!near.length) return deep; const parts = this.#parts(BODY.filter(j => !this.doll?.leg?.includes(j)), this.S.world(pose.turns, pose.pelvis)); for (const w of near) { const d = -nearest(parts, w)[0]; if (d > 0) deep.set(w, d); } return deep; }
   // This step of the simulation brings his body into a building, or further into it.
   #against(pose, least = RULES.deep) { const old = this.deep || new Map(), now = this.deep = this.#depths(pose); for (const [w, d] of now) if (d > least && d > (old.get(w) || 0) + 1.5 * RULES.tick) return w; return null; }
   // His arms and what they hold meet the walls and the other fighter. Where none is near, the animation has them. `after` runs when he has the pose.
   // `was`: the pose of the animation a step ago. Where his arms only now become real, that is the pose he has, and not where the animation last had them: he may have fallen and lain somewhere else since.
   #feel(pose, dt, after) {
-    const D = this.doll, was = D.holding && this.clip || this.now, near = this.walls.filter(w => this.#off(this.root, w)[0] < 90), gap = p => { const at = this.S.world(p.turns, p.pelvis), parts = [...ARMS, ...D.leg ?? []].map(j => placed(this.body.hull[j], at[j])); let least = Infinity; for (const [x, z, w, d, h] of near) least = min(least, nearest(parts, [x, z, w, d, h + RULES.feel])[0]); return least; }; this.clip = pose;
+    const D = this.doll, was = D.holding && this.clip || this.now, near = this.walls.filter(w => this.#off(this.root, w)[0] < 90), gap = p => { const parts = this.#parts([...ARMS, ...D.leg ?? []], this.S.world(p.turns, p.pelvis)); let least = Infinity; for (const [x, z, w, d, h] of near) least = min(least, nearest(parts, [x, z, w, d, h + RULES.feel])[0]); return least; }; this.clip = pose;
     const free = () => { this.now = pose; after(); }; if (!near.length && !D.holding && !this.company) return free(); const close = this.company || near.length && min(gap(pose), gap(this.now)) < RULES.feel; if (!close && !D.holding) return free();
     if (!D.holding) D.hold(this.now); D.lead(pose, was, dt); this.bodily = true; this.then = () => {
     const out = D.follow(pose); if (!close && !D.leg && D.off < .002) D.sleep();
     // At a run an arm between him and a wall does not save him. While he kicks the other fighter pushes his arms aside, so that the foot gets there first.
-    if (this.speed > RULES.crash) { const at = this.S.world(out.turns, out.pelvis), parts = ARMS.map(j => placed(this.body.hull[j], at[j])); this.crushed = near.find(w => !(w.of && D.leg) && nearest(parts, w)[0] < -RULES.crush) || null; } else this.crushed = null; this.now = out; after(); };
+    if (this.speed > RULES.crash) { const parts = this.#parts(ARMS, this.S.world(out.turns, out.pelvis)); this.crushed = near.find(w => !(w.of && D.leg) && nearest(parts, w)[0] < -RULES.crush) || null; } else this.crushed = null; this.now = out; after(); };
   }
   // The other fighters are walls to him that move: a box round each part, as high as that part. On his feet the arms do not count, because arms give way.
   meet(all) {
     this.company = false; const walls = []; for (const W of all) {
       if (W === this || W.mode === 'gone' || hypot(W.root[0] - this.root[0], W.root[1] - this.root[1]) > 150) continue; let mine = this.others.get(W); if (!mine) this.others.set(W, mine = Object.fromEntries(ORDER.map(j => [j, Object.assign([0, 0, 0, 0, 0], { of: W, part: j })])));
       this.company ||= hypot(W.root[0] - this.root[0], W.root[1] - this.root[1]) < 100; const at = W.S.world(W.now.turns, W.now.pelvis), lies = W.mode === 'body';
-      for (const j of lies ? ORDER : BODY) { let [x0, x1, z0, z1, y1] = [Infinity, -Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y, z] of placed(W.body.hull[j], at[j])) { x0 = min(x0, x); x1 = max(x1, x); z0 = min(z0, z); z1 = max(z1, z); y1 = max(y1, y); } if (y1 < 3) continue; Object.assign(mine[j], [(x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, ROOFS.find(r => r >= y1) ?? ROOFS.at(-1)]); walls.push(mine[j]); }
+      for (const j of lies ? ORDER : BODY) { let [x0, x1, z0, z1, y1] = [Infinity, -Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y, z] of placed(W.body.hull[j], at[j])) { x0 = min(x0, x); x1 = max(x1, x); z0 = min(z0, z); z1 = max(z1, z); y1 = max(y1, y); } if (this.body.level) y1 -= y1 - high(this.body, (x0 + x1) / 2, (z0 + z1) / 2) < 3 ? Infinity : this.base; if (y1 < 3) continue; Object.assign(mine[j], [(x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, ROOFS.find(r => r >= y1) ?? ROOFS.at(-1)]); walls.push(mine[j]); }
     }
     this.walls = walls.length ? [...this.houses, ...walls] : this.houses;
   }
@@ -225,9 +237,9 @@ export class Walker {
   #pose(dt, extra = null) {
     const P = mix(Object.entries(this.mixed).map(([c, w]) => [sample(this.body.clips[c], c === 'idle' ? this.clock / this.body.clips.idle.time : this.phase), w])); if (extra) extra(P);
     // He leans into a change of speed and sways when he is pushed.
-    const L = this.lean, aim = [0, 1].map(k => within((this.push?.[k] || 0) * .55, -5, 5)); if (dt) for (const k of [0, 1]) { L[k + 2] += dt * (30 * (aim[k] - L[k]) - 6.5 * L[k + 2]); L[k] += dt * L[k + 2]; } const tip = qexp([L[1] * RAD, 0, -L[0] * RAD]), turn = turnY(this.face), [x, z] = this.#to(this.root, [P.pelvis[0], P.pelvis[2]]), y = P.pelvis[1], feet = {};
-    for (const s of SIDES) { const F = this.feet[s], out = P['foot' + s][4]; feet[s] = { ...footing(this.S, this.body.soles, s, F.at, F.lift, F.pitch, F.face + out), face: out + F.face - this.face }; }
-    let p = legs(this.S, this.body, P, [x + L[0] * RAD * y * .3, y, z + L[1] * RAD * y * .3], qmul(tip, qmul(turn, P.pelvis.slice(3))), feet, this.face);
+    const L = this.lean, aim = [0, 1].map(k => within((this.push?.[k] || 0) * .55, -5, 5)); if (dt) for (const k of [0, 1]) { L[k + 2] += dt * (30 * (aim[k] - L[k]) - 6.5 * L[k + 2]); L[k] += dt * L[k + 2]; } const tip = qexp([L[1] * RAD, 0, -L[0] * RAD]), turn = turnY(this.face), [x, z] = this.#to(this.root, [P.pelvis[0], P.pelvis[2]]), y = P.pelvis[1], feet = {}, hill = this.body.level; if (hill) this.base = between(...SIDES.map(s => high(this.body, ...this.feet[s].at)));
+    for (const s of SIDES) { const F = this.feet[s], out = P['foot' + s][4]; feet[s] = { ...footing(this.S, this.body.soles, s, F.at, F.lift, F.pitch, F.face + out, this.body), face: out + F.face - this.face }; }
+    const hips = [x + L[0] * RAD * y * .3, y + this.base, z + L[1] * RAD * y * .3], how = qmul(tip, qmul(turn, P.pelvis.slice(3))); let p = legs(this.S, this.body, P, hips, how, feet, this.face); if (hill) for (const way of [-1, 1]) for (let i = 0; i < 4 && p.miss > .03; i++) { const q = legs(this.S, this.body, P, [hips[0], hips[1] + way * p.miss * 1.1, hips[2]], how, feet, this.face); if (q.miss >= p.miss) break; hips[1] += way * p.miss * 1.1; p = q; }      // a foot far down the slope: his hips come down until it reaches the ground, or up if a leg cannot fold any further
     // After getting up the body's own pose fades into this one.
     if (this.keep) { this.keep.left -= dt; const k = ease(1 - this.keep.left / this.keep.time), a = this.keep.pose, turns = {}; for (const j of ORDER) turns[j] = qmix(a.turns[j], p.turns[j], k); p = { ...p, turns, pelvis: [0, 1, 2].map(i => blend(a.pelvis[i], p.pelvis[i], k)) }; if (this.keep.left <= 0) this.keep = null; }
     this.stretch = p.stretch; this.miss = p.miss; return p;
@@ -246,7 +258,7 @@ export class Walker {
   #sliding(dt, tick = dt) {
     const k = this.skid, d = k.dir, H = this.tall, high = H * 1.08, spin = (H * .5) ** 2; k.time += dt; const set = ease(k.time / .45), side = WAYS[k.way][0] !== 0, toe = this.#toe(k.way), ahead = H * (.46 + .17 * k.reach), behind = -H * .24;
     const lost = k.step > 0 ? .45 : 1, give = 1 - RULES.give * this.gait * ease((k.lean + k.turn * .5 - .1) / .3), a = k.speed > .05 ? k.grip * 9.81 * (.35 + .65 * set) * (k.step > 0 ? .5 : 1) * give : 0, shift = high * sin(k.lean), most = (blend(2, ahead, set) * lost + toe) - shift, least = behind * set - 4 - shift, aim = k.speed > 3 ? -.14 : 0, turn = 5 * (aim - k.lean) - 3.6 * k.turn, press = within((a * high - spin * turn) / 9.81, least, most);
-    k.turn += dt * (a * high - 9.81 * press) / spin; k.lean += dt * k.turn; const was = this.root; k.speed = max(0, k.speed - a * dt); this.go = [d[0] * k.speed, d[1] * k.speed]; this.root = add2(this.root, d, k.speed * dt); this.speed = k.speed;
+    k.turn += dt * (a * high - 9.81 * press) / spin; k.lean += dt * k.turn; const was = this.root; k.speed = max(0, k.speed - (a && this.body.level ? max(a * .5, a + 9.81 * this.#grade(d)) : a) * dt); this.go = [d[0] * k.speed, d[1] * k.speed]; this.root = add2(this.root, d, k.speed * dt); if (this.ground.open && hypot(...this.root) > this.ground.open + 12) { this.root = was; k.speed *= exp(-dt * 6); } this.speed = k.speed;
     // One more step to catch himself.
     if (k.lean > .2 && k.turn > .06 && !k.caught && k.speed > 2 && k.time > .5) { k.caught = 1; k.step = .8; k.front = k.front === '_l' ? '_r' : '_l'; for (const q of SIDES) { const F = this.feet[q]; k.off[q] = { from: [F.at[0] - was[0], F.at[1] - was[1]], lift: F.lift, pitch: F.pitch, since: k.time }; } k.reach = 1; }
     if (k.step > 0) { k.step -= dt; if (k.step <= 0) this.on('step', { x: this.root[0] + d[0] * ahead, z: this.root[1] + d[1] * ahead, power: 1 }); }
@@ -260,7 +272,7 @@ export class Walker {
   }
 
   // ---- Moves that the player made in control mode
-  // `pose` is where he should get to, { turns, pelvis }, in the axes of the arena. `joints` are those that the player has moved; the others keep to the move that is
+  // `pose` is where he should get to, { turns, pelvis }, in the axes of the arena, but as on flat ground at height 0: on a slope his feet find the ground by themselves (`#settled`). `joints` are those that the player has moved; the others keep to the move that is
   // still going on. `legs`: he has moved legs or hips himself, and not only what follows an arm. `speed` is one of SPEEDS.
   // Arms, chest and head move at once, also while he walks. A move of his legs waits until the one before is over, or for the right moment of his stride (`#join`): he does not
   // stop for it. Without the energy for it nothing happens.
@@ -269,7 +281,7 @@ export class Walker {
   execute({ pose, joints = ORDER, legs = true, speed = 'fast', lifts }) {
     if (this.mode === 'body' || this.mode === 'gone') return false; pose = this.#walks(pose, joints, legs); const cost = this.price({ pose, joints, legs, speed }); if (!this.affords(cost)) return false; const stands = this.mode === 'act' || this.mode === 'feet' && !this.stride, waits = legs && (!stands || this.mode === 'act' && !this.braced && !this.hold.done && this.hold.legs);
     const own = joints.filter(j => !CARRY.has(j)), low = joints.filter(j => CARRY.has(j)), bill = (js, left) => ({ left, rate: 0, from: this.now, to: pose, joints: js, speed }), off = [pose.pelvis[0] - this.root[0], pose.pelvis[1], pose.pelvis[2] - this.root[1]];
-    const m = { turns: pose.turns, off, joints: new Set(joints), legs, speed, face: this.face, bills: [bill(this.#moved(joints, legs), cost)] }; if (!waits && !(!legs && (!stands || this.queue))) { this.#act(m); return true; }
+    const m = { turns: pose.turns, off, flat: true, joints: new Set(joints), legs, speed, face: this.face, bills: [bill(this.#moved(joints, legs), cost)] }; if (!waits && !(!legs && (!stands || this.queue))) { this.#act(m); return true; }
     const part = js => (js.length ? effort(this.S, this.body, this.now, pose, speed, js) : 0), up = waits ? cost * part(own) / max(1e-9, part(own) + part(low)) : cost;
     if (this.queue && !legs) { this.queue.turns = { ...this.queue.turns }; for (const j of own) this.queue.turns[j] = pose.turns[j]; this.queue.bills = this.#less(this.queue.bills, own); }
     if (own.length) this.#swing({ ...m, legs: false, joints: new Set(own), bills: [bill(own, up)] }, own, stands);
@@ -282,11 +294,11 @@ export class Walker {
   }
   // Which foot a pose lifts (`lifts`). One that is only in the air because he was walking when the player made the pose comes down to the ground.
   #stood(m, lifts) {
-    const S = this.S, at = S.world(m.turns, [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]]), high = Object.fromEntries(SIDES.map(s => [s, sole(this.body, at, s).y])), least = min(high._l, high._r), up = s => high[s] > least + 1.5; if (lifts === undefined) lifts = SIDES.find(s => high[s] > least + 2.5 && (m.joints.has('hip' + s) || m.joints.has('knee' + s))) ?? null; if (lifts && !up(lifts)) lifts = null;
-    const low = SIDES.filter(s => s !== lifts && high[s] > .3); if (low.length) { const feet = Object.fromEntries(SIDES.map(s => [s, low.includes(s) ? { pos: [at['ankle' + s].pos[0], S.foot[s].ankle[1], at['ankle' + s].pos[2]], quat: qmul(turnY(heading(qmul(at['ankle' + s].quat, qinv(S.foot[s].flat)))), S.foot[s].flat) } : at['ankle' + s]])), turns = { ...m.turns }, pelvis = [...at.pelvis.pos]; this.#footed(turns, pelvis, feet, at); m = { ...m, turns, off: [m.off[0], pelvis[1], m.off[2]] }; } return { ...m, lifts };
+    const S = this.S, at = S.world(m.turns, [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]]), tall = Object.fromEntries(SIDES.map(s => [s, sole(this.even, at, s).y])), least = min(tall._l, tall._r), up = s => tall[s] > least + 1.5; if (lifts === undefined) lifts = SIDES.find(s => tall[s] > least + 2.5 && (m.joints.has('hip' + s) || m.joints.has('knee' + s))) ?? null; if (lifts && !up(lifts)) lifts = null;
+    const low = SIDES.filter(s => s !== lifts && tall[s] > .3); if (low.length) { const feet = Object.fromEntries(SIDES.map(s => [s, low.includes(s) ? { pos: [at['ankle' + s].pos[0], S.foot[s].ankle[1], at['ankle' + s].pos[2]], quat: qmul(turnY(heading(qmul(at['ankle' + s].quat, qinv(S.foot[s].flat)))), S.foot[s].flat) } : at['ankle' + s]])), turns = { ...m.turns }, pelvis = [...at.pelvis.pos]; this.#footed(turns, pelvis, feet, at); m = { ...m, turns, off: [m.off[0], pelvis[1], m.off[2]] }; } return { ...m, lifts };
   }
   // What a move would cost him now, and whether he has the energy for it beside what he still owes for the moves that are going on.
-  price({ pose, joints = ORDER, legs = true, speed = 'fast' }, from = this.now) { const mine = this.#moved(joints, legs); pose = this.#walks(pose, joints, legs); return mine.length ? effort(this.S, this.body, from, pose, speed, mine) : 0; }
+  price({ pose, joints = ORDER, legs = true, speed = 'fast' }, from = this.flat()) { const mine = this.#moved(joints, legs); pose = this.#walks(pose, joints, legs); return mine.length ? effort(this.S, this.body, from, pose, speed, mine) : 0; }
   get owed() { return [this, this.queue, this.stride?.kick, ...this.moving].reduce((s, m) => s + (m?.bills || []).reduce((q, b) => q + b.left, 0), 0); }
   affords(cost) { return this.owed + cost <= this.energy + 1e-6; }
   // The joints that a move really turns: while he walks, his legs do not listen to one of his arms.
@@ -312,7 +324,7 @@ export class Walker {
   brace(hit = false) { if (hit ? this.mode !== 'feet' && this.mode !== 'skid' && this.mode !== 'shift' : this.mode !== 'feet' || this.stride || this.moving.length || this.queue || this.keep) return; this.then = null; this.bills = []; this.#act({ turns: this.now.turns, off: [this.now.pelvis[0] - this.root[0], this.now.pelvis[1], this.now.pelvis[2] - this.root[1]], joints: new Set(ORDER), speed: 'normal', landed: hit }); this.braced = true; }
   relax() { if (this.mode === 'act' && this.braced && this.hold.still) this.#stand(); }
   #act(m) {
-    const D = this.doll, old = this.mode === 'act' && !this.braced && this.hold.goal, bills = [...m.bills || [], ...this.mode === 'shift' ? this.bills : old ? this.#less(this.bills, m.joints) : []]; let turns = { ...m.turns }, pelvis = [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]];
+    const D = this.doll, old = this.mode === 'act' && !this.braced && this.hold.goal, bills = [...m.bills || [], ...this.mode === 'shift' ? this.bills : old ? this.#less(this.bills, m.joints) : []]; let { turns, pelvis } = this.#aimed(m);
     if (old) { for (const j of ORDER) if (!m.joints.has(j)) turns[j] = old.turns[j]; if (![...m.joints].some(j => CARRY.has(j))) pelvis = old.pelvis; } else for (const o of this.moving) if (o.time < o.takes || m.landed) { for (const j of o.joints) if (!m.joints.has(j)) turns[j] = o.turns[j]; if (this.mode !== 'shift' || m.landed) bills.push(...this.#less(o.bills, m.joints)); }
     // An arm that is on its way already, and that this move leaves alone, goes on without a break.
     const going = {}, mine = js => js.every(j => !m.joints.has(j)); for (const [name, js] of Object.entries(LIMBS)) if (name[0] !== 'l' && mine(js)) { const o = old ? null : this.moving.find(o => o.takes && js.every(j => o.joints.includes(j))), L = old && this.hold.limbs[name]; if (o) going[name] = { from: o.from, hook: o.hook, ...o.chest ? { chest: qmul(this.now.turns.pelvis, o.chest[0]), to: qmul(this.now.turns.pelvis, o.chest[1]) } : { chest: qmul(this.now.turns.pelvis, o.from.waist) }, time: o.time, takes: o.takes, there: o.time < o.takes ? Infinity : o.takes }; else if (L && L.time > 0 && L.time < L.takes + HOLD.coast.arm[0]) going[name] = L; }
@@ -328,12 +340,12 @@ export class Walker {
     const rest = SIDES.filter(down).sort((a, b) => air(a) - air(b) || far(a) - far(b))[0]; if (!rest) return null; const other = rest === '_l' ? '_r' : '_l', along = (p, s, at) => { const f = S.world(p.turns, p.pelvis)['ankle' + s].pos; return { ...p, pelvis: add(p.pelvis, [at[0] - f[0], 0, at[2] - f[2]]) }; };
     if (!air(rest)) { const g = along(goal, rest, A['ankle' + rest].pos), f = S.world(g.turns, g.pelvis)['ankle' + other].pos, a = A['ankle' + other].pos; return down(other) && (air(other) || hypot(f[0] - a[0], f[2] - a[2]) > HOLD.near) ? { foot: other, to: g } : null; }
     // The foot on which he should stand is in the air: it comes down first, beside the other one.
-    const p = stand(S, this.body, sample(this.body.clips.idle, 0), [...this.root, this.face]), turns = { ...p.turns }; for (const j of ORDER) if (!CARRY.has(j)) turns[j] = this.now.turns[j]; return { foot: rest, to: along({ turns, pelvis: p.pelvis }, other, A['ankle' + other].pos), next: true };
+    const p = this.#settled(stand(S, this.body, sample(this.body.clips.idle, 0), [...this.root, this.face])), turns = { ...p.turns }; for (const j of ORDER) if (!CARRY.has(j)) turns[j] = this.now.turns[j]; return { foot: rest, to: along({ turns, pelvis: p.pelvis }, other, A['ankle' + other].pos), next: true };
   }
   #step({ foot, to, next, go = null }, m, goal, bills) {
     const S = this.S, A = S.world(this.now.turns, this.now.pelvis), B = S.world(to.turns, to.pelvis), feet = Object.fromEntries(SIDES.map(s => [s, { from: A['ankle' + s], to: B['ankle' + s] }])), F = feet[foot], far = hypot(F.from.pos[0] - F.to.pos[0], F.from.pos[2] - F.to.pos[2]), moving = m.landed || this.mode !== 'shift' && !go ? [] : this.moving;
     this.#ease(); this.moving = moving; this.doll.sleep(); this.clip = this.now; this.stride = this.skid = this.keep = null; this.rate = 0; this.tap = 0; this.mode = 'shift';
-    this.shift = { foot, from: this.now, to, feet, far, go, time: 0, takes: max(span(this.now.turns, to.turns, m.speed), .7, far / SPEEDS[m.speed].step, go ? this.#carried(to.pelvis) : 0), m: next ? { ...m, turns: goal.turns, off: [goal.pelvis[0] - this.root[0], goal.pelvis[1], goal.pelvis[2] - this.root[1]], joints: new Set(ORDER), bills: [] } : null, legs: m.legs, speed: m.speed };
+    this.shift = { foot, from: this.now, to, feet, far, go, time: 0, takes: max(span(this.now.turns, to.turns, m.speed), .7, far / SPEEDS[m.speed].step, go ? this.#carried(to.pelvis) : 0), m: next ? { ...m, flat: false, turns: goal.turns, off: [goal.pelvis[0] - this.root[0], goal.pelvis[1], goal.pelvis[2] - this.root[1]], joints: new Set(ORDER), bills: [] } : null, legs: m.legs, speed: m.speed };
     // Arms and chest begin to swing during the step, and strike just after the foot has landed.
     const X = this.shift, strike = ORDER.filter(j => !CARRY.has(j) && !moving.some(o => o.joints.includes(j))), takes = min(X.takes, span(this.now.turns, to.turns, m.speed, strike)); if (!next && strike.length) this.moving.push(X.strike = { turns: to.turns, joints: strike, from: this.now.turns, chest: strike.includes('waist') ? [this.now.turns.waist, to.turns.waist] : null, time: takes * (1 - HOLD.after) - X.takes, takes, coast: this.#coast(to.turns, strike, takes), bills: [] });
     this.bills = this.#spread(bills, this.shift.takes + (next ? span(to.turns, goal.turns, m.speed) : 0));
@@ -341,7 +353,7 @@ export class Walker {
   #shifting(dt) {
     const X = this.shift, S = this.S; X.time += dt; const t = min(1, X.time / X.takes), u = ease(t), k = ease((t - .08) / .86), turns = {}; for (const j of ORDER) turns[j] = qmix(X.from.turns[j], X.to.turns[j], u);
     const still = X.feet[X.foot === '_l' ? '_r' : '_l'].to.pos, pelvis = [0, 1, 2].map(i => (X.go ? curve(X.from.pelvis[i], X.go[i] * X.takes, X.to.pelvis[i], 0, t) : blend(X.from.pelvis[i], X.to.pelvis[i], u))); for (const i of [0, 2]) pelvis[i] += (still[i] - pelvis[i]) * .3 * sin(Math.PI * t) ** 2;      // his weight goes over the other foot meanwhile
-    const at = Object.fromEntries(SIDES.map(s => { const F = X.feet[s], q = s === X.foot ? k : u; return [s, { pos: add([0, 1, 2].map(i => blend(F.from.pos[i], F.to.pos[i], q)), [0, s === X.foot ? within(X.far * .22, 1.5, 6) * sin(Math.PI * q) : 0, 0]), quat: qmix(F.from.quat, F.to.quat, q) }]; })), M = S.world(turns, pelvis);
+    const at = Object.fromEntries(SIDES.map(s => { const F = X.feet[s], q = s === X.foot ? k : u; return [s, { pos: add([0, 1, 2].map(i => blend(F.from.pos[i], F.to.pos[i], q)), [0, s === X.foot ? within(X.far * .22, 1.5, 6) * sin(Math.PI * q) : 0, 0]), quat: qmix(F.from.quat, F.to.quat, q) }]; })); if (this.body.level) for (const s of SIDES) { const p = at[s].pos; p[1] = max(p[1], high(this.body, p[0], p[2]) + S.foot[s].ankle[1] * .9); } const M = S.world(turns, pelvis);
     this.#footed(turns, pelvis, at, M);
     const old = this.root, p = this.#along({ turns, pelvis }, dt, true); this.face = this.#faces({ ankle_l: at._l, ankle_r: at._r }); this.#under(p); this.go = [0, 1].map(i => (this.root[i] - old[i]) / dt); this.speed = hypot(...this.go);
     const wall = !X.back && this.#against(p); if (wall) { this.on('hit', { x: this.root[0], z: this.root[1], power: .7, other: wall.of }); this.root = old; this.moving = this.moving.filter(m => m !== X.strike); const turned = { ...X, back: true, go: null, m: null, from: this.now, to: X.from, time: 0, takes: max(.7, X.time), feet: Object.fromEntries(SIDES.map(s => [s, { from: at[s], to: X.feet[s].from }])) }; this.shift = turned; this.bills = []; if (sole(this.body, S.world(X.from.turns, X.from.pelvis), X.foot).y > 1.5) this.#land(); return; }
@@ -359,16 +371,16 @@ export class Walker {
   #join(s) {
     const m = this.queue, K = s.foot, stands = K === '_l' ? '_r' : '_l'; if (m.lifts) { if (m.lifts === K && s.u <= RULES.kick.late) { this.queue = null; this.#kick(s, m); } else if (!s.hurried) { s.hurried = true; s.takes *= RULES.kick.hurry; this.#aim(s); if (!s.clear) { const [to, part] = this.#clear(s, s.goal); this.#route(s, part > .02 ? to : [...this.root]); } } return false; }
     if (this.speed > this.#pace(s.way, false) * 1.25) { this.queue = null; this.#slide(); this.#into(m); this.#sliding(RULES.tick); return true; }
-    const S = this.S, d = this.#dir(s.way), along = v => v[0] * d[0] + v[2] * d[1], A = S.world(this.now.turns, this.now.pelvis), B = S.world(m.turns, [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]]), apart = along(sub(B['ankle' + K].pos, B['ankle' + stands].pos)); if (apart < -RULES.side) return false;
+    const S = this.S, d = this.#dir(s.way), along = v => v[0] * d[0] + v[2] * d[1], A = S.world(this.now.turns, this.now.pelvis), goal = this.#aimed(m, false), B = S.world(goal.turns, goal.pelvis), apart = along(sub(B['ankle' + K].pos, B['ankle' + stands].pos)); if (apart < -RULES.side) return false;
     const move = sub(A['ankle' + stands].pos, B['ankle' + stands].pos), pelvis = add(B.pelvis.pos, [move[0], 0, move[2]]); if (along(sub(pelvis, this.now.pelvis)) < this.speed * RULES.room2) return false;
-    this.queue = null; const to = { turns: m.turns, pelvis }; this.#step({ foot: K, to, go: this.swift }, m, to, m.bills); this.#shifting(RULES.tick); return true;
+    this.queue = null; const to = this.body.level ? this.#settled({ turns: m.turns, pelvis: [pelvis[0], m.off[1], pelvis[2]] }, false) : { turns: m.turns, pelvis }; this.#step({ foot: K, to, go: this.swift }, m, to, m.bills); this.#shifting(RULES.tick); return true;
   }
   // How long his hips need to get to `to`, so that they do not have to go much faster than he goes already.
   #carried(to) { return 1.5 * hypot(to[0] - this.now.pelvis[0], to[2] - this.now.pelvis[2]) / max(this.speed, RULES.weight); }
   #into(m) { const k = this.skid; this.queue = null; k.into = { ...m, time: 0, takes: max(.9, span(this.now.turns, m.turns, m.speed, [...CARRY]), 1.5 * this.#carried([this.root[0] + m.off[0], 0, this.root[1] + m.off[2]])) }; this.bills = [...this.bills, ...this.#spread(m.bills, k.into.takes)]; }
   // Sliding, his legs and hips go into the pose, and he leans against the slide as before.
   #sinking(p, k, dt) {
-    const S = this.S, m = k.into, u = ease((m.time += dt) / m.takes), way = this.#dir(k.way), lean = k.lean * ease(k.time / .45) * .8, tip = qexp([way[1] * lean, 0, -way[0] * lean]), goal = { ...m.turns, pelvis: qmul(tip, m.turns.pelvis) }, B = S.world(m.turns, [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]]), A = S.world(p.turns, p.pelvis);
+    const S = this.S, m = k.into, u = ease((m.time += dt) / m.takes), way = this.#dir(k.way), lean = k.lean * ease(k.time / .45) * .8, tip = qexp([way[1] * lean, 0, -way[0] * lean]), to = this.#aimed(m, false), goal = { ...to.turns, pelvis: qmul(tip, m.turns.pelvis) }, B = S.world(to.turns, to.pelvis), A = S.world(p.turns, p.pelvis);
     const turns = { ...p.turns }; for (const j of CARRY) turns[j] = qmix(p.turns[j], goal[j], u); const pelvis = mix3(p.pelvis, B.pelvis.pos, u), at = Object.fromEntries(SIDES.map(s => { const a = A['ankle' + s], b = B['ankle' + s]; return [s, { pos: mix3(a.pos, b.pos, u), quat: qmix(a.quat, b.quat, u) }]; })); this.#footed(turns, pelvis, at, S.world(turns, pelvis)); return { ...p, turns, pelvis };
   }
   // The foot that would take this step kicks first and comes down after it. He goes on meanwhile, no further than the other foot can follow.
@@ -386,7 +398,7 @@ export class Walker {
   #lend(kick) { const D = this.doll; if (kick) { if (!D.leg) { D.lend(kick.joints); this.lent = 0; } } else if (D.leg && ((this.lent += RULES.tick) > .8 || D.asleep || D.off < .02)) D.lend(null); }
   // The foot in the air goes straight down, and that is the end of the move.
   #land() {
-    const X = this.shift, S = this.S, s = X.foot, A = S.world(this.now.turns, this.now.pelvis), flat = qmul(turnY(heading(qmul(A['ankle' + s].quat, qinv(S.foot[s].flat)))), S.foot[s].flat), spot = { pos: [A['ankle' + s].pos[0], S.foot[s].ankle[1], A['ankle' + s].pos[2]], quat: flat }, other = s === '_l' ? '_r' : '_l', feet = { [s]: { from: A['ankle' + s], to: spot }, [other]: { from: A['ankle' + other], to: A['ankle' + other] } };
+    const X = this.shift, S = this.S, s = X.foot, A = S.world(this.now.turns, this.now.pelvis), flat = qmul(turnY(heading(qmul(A['ankle' + s].quat, qinv(S.foot[s].flat)))), S.foot[s].flat), spot = { pos: [A['ankle' + s].pos[0], S.foot[s].ankle[1], A['ankle' + s].pos[2]], quat: flat }, other = s === '_l' ? '_r' : '_l'; if (this.body.level) Object.assign(spot, footing(S, this.body.soles, s, [spot.pos[0], spot.pos[2]], 0, 0, heading(qmul(A['ankle' + s].quat, qinv(S.foot[s].flat))), this.body)); const feet = { [s]: { from: A['ankle' + s], to: spot }, [other]: { from: A['ankle' + other], to: A['ankle' + other] } };
     this.shift = { ...X, last: true, back: true, go: null, m: null, from: this.now, to: { turns: { ...this.now.turns }, pelvis: [...this.now.pelvis] }, feet, far: 0, time: 0, takes: .7 };
   }
   #ease() { this.doll?.lend(null); this.moving = []; this.queue = null; this.bills = []; this.shift = null; this.braced = false; if (this.hold) { this.hold.end(); this.hold = null; } }
@@ -401,7 +413,7 @@ export class Walker {
     const P = sample(this.body.clips.idle, 0), v = [0, 0]; for (const s of SIDES) { const a = (heading(qmul(at['ankle' + s].quat, qinv(this.S.foot[s].flat))) - P['foot' + s][4]) * RAD, w = max(.01, 1 - max(0, sole(this.body, at, s).y - 1.5) / 6); v[0] += sin(a) * w; v[1] += cos(a) * w; } return atan2(...v) / RAD;
   }
   // The place on the ground that goes with his hips.
-  #under(p = this.now) { const i = sample(this.body.clips.idle, 0).pelvis, o = this.#to([0, 0], [i[0], i[2]]), P = p.pelvis; this.root = [P[0] - o[0], P[2] - o[1]]; }
+  #under(p = this.now) { const i = sample(this.body.clips.idle, 0).pelvis, o = this.#to([0, 0], [i[0], i[2]]), P = p.pelvis; this.root = [P[0] - o[0], P[2] - o[1]]; if (this.body.level) { const A = this.S.world(p.turns, P); this.base = between(...SIDES.map(s => high(this.body, A['ankle' + s].pos[0], A['ankle' + s].pos[2]))); } }
   // From his real body back to the animation: his feet are where they are, and what is left of the pose fades.
   #stand() {
     const D = this.doll; D.read(); this.#ease(); D.sleep(); this.mode = 'feet'; this.stride = null; this.speed = 0; this.go = [0, 0]; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; this.clip = null; const P = sample(this.body.clips.idle, 0);
@@ -417,6 +429,22 @@ export class Walker {
   #walks(pose, joints, legs) {
     if (legs || this.mode === 'act' || this.mode === 'feet' && !this.stride || !joints.includes('waist')) return pose; const hips = turnY(this.face), chest = qmul(pose.turns.pelvis, pose.turns.waist), held = (j, q) => { const J = JOINTS[j], p = parts(J, q), far = max(1, reach(J, p)); return whole(J, { ahead: p.ahead / far, out: p.out / far, twist: within(p.twist, ...J.twist) }); };
     const turns = { ...pose.turns, pelvis: hips, waist: held('waist', qmul(qinv(hips), chest)) }; for (const s of SIDES) turns['shoulder' + s] = held('shoulder' + s, qmul(qinv(qmul(hips, turns.waist)), qmul(chest, pose.turns['shoulder' + s]))); return { ...pose, turns };
+  }
+  // Where a move brings him from where he is now, in the arena. `keep`: a foot that stands stays in its place.
+  #aimed(m, keep = true) { const p = { turns: { ...m.turns }, pelvis: [this.root[0] + m.off[0], m.off[1], this.root[1] + m.off[2]] }; return m.flat ? this.#settled(p, keep) : p; }
+  // A pose for flat ground, on the ground that is really there: both legs reach down or bend as far as it takes, and a foot that is up in it stays as high beside his hips. In the city nothing changes.
+  #settled({ turns, pelvis }, keep = true) {
+    if (!this.body.level) return { turns, pelvis }; const S = this.S, B = S.world(turns, pelvis), now = S.world(this.now.turns, this.now.pelvis), down = SIDES.filter(s => sole(this.even, B, s).y < 1), way = s => sub(now['ankle' + s].pos, B['ankle' + s].pos); let by = [0, 0, 0];
+    if (keep) { const rest = down.filter(s => sole(this.body, now, s).y <= 1.5).sort((a, b) => hypot(way(a)[0], way(a)[2]) - hypot(way(b)[0], way(b)[2]))[0]; if (rest) by = [way(rest)[0], 0, way(rest)[2]]; }
+    const on = Object.fromEntries(SIDES.map(s => { const p = add(B['ankle' + s].pos, by); return [s, high(this.body, p[0], p[2])]; })), base = down.length === 1 ? on[down[0]] : between(on._l, on._r), feet = {}; turns = { ...turns }; pelvis = add(add(pelvis, by), [0, base, 0]);
+    for (const s of SIDES) { const A = B['ankle' + s], p = add(A.pos, by), face = heading(qmul(A.quat, qinv(S.foot[s].flat))); feet[s] = down.includes(s) ? sloped(this.body, [p[0], p[2]], turnY(face), this.body.soles[s], { pos: p, quat: A.quat }) : { pos: add(p, [0, base, 0]), quat: A.quat }; }
+    this.#footed(turns, pelvis, feet, S.world(turns, pelvis)); return { turns, pelvis };
+  }
+  // The pose he has as it would be on flat ground at height 0, for control mode, where the player poses him on a flat floor. `execute` takes it back.
+  flat(pose = this.now) {
+    if (!this.body.level) return pose; const S = this.S, A = S.world(pose.turns, pose.pelvis), turns = { ...pose.turns }, pelvis = sub(pose.pelvis, [0, this.base, 0]), feet = {};
+    for (const s of SIDES) { const { pos, quat } = A['ankle' + s], T = qinv(slant(this.body, pos[0], pos[2], { reach: (this.body.soles[s].toe - this.body.soles[s].heel) / 2 })), y = over(this.body, pos), near = ease(1 - (sole(this.body, A, s).y - 1) / 8); feet[s] = { pos: [pos[0], blend(pos[1] - this.base, y, near), pos[2]], quat: qmix(quat, qmul(T, quat), near) }; }
+    this.#footed(turns, pelvis, feet, S.world(turns, pelvis)); return { ...pose, turns, pelvis };
   }
   // How a shoulder is turned when a blow with the whole upper body has gone the share `k` of its way and his chest is turned by `waist`. The arm goes its way as seen from his hips, because his chest turns meanwhile.
   // After the blow it goes over to how it hangs on his chest.
@@ -436,12 +464,12 @@ export class Walker {
   #tone() { this.doll.drive(moment(this.body.rise, 0).turns, { strength: RULES.tone, pace: .35 }); }
   #ended() { if (this.rise) { this.rise.end(); this.rise = null; } }
   // Low enough and still enough to start getting up, and on the ground: not on his way down into the chasm.
-  get down() { return this.mode === 'body' && this.state === 'falling' && !(this.asleep > 0) && this.doll.mid[1] > 0 && this.doll.go[1] > -4 && (this.calm > .3 || this.fell > 3.5 && hypot(...this.doll.go) < 3 || this.fell > 6 || this.fell > 1.5 && this.doll.at.pelvis.pos[1] < this.tall * .62 && hypot(...this.doll.go) < 5); }
+  get down() { return this.mode === 'body' && this.state === 'falling' && !(this.asleep > 0) && over(this.body, this.doll.mid) > 0 && this.doll.go[1] > -4 && (this.calm > .3 || this.fell > 3.5 && hypot(...this.doll.go) < 3 || this.fell > 6 || this.fell > 1.5 && over(this.body, this.doll.at.pelvis.pos) < this.tall * .62 && hypot(...this.doll.go) < 5); }
   #body(dt) {
     const D = this.doll; this.fell += dt; if (this.asleep > 0 && (this.asleep -= dt) <= 0) this.#tone();
     if (this.down && this.energy > 0 && this.#want()) { const have = this.energy; this.energy = max(0, have - RULES.getUp); D.read(); this.rise = new Rise(D, this.body.rise, { pace: blend(...RULES.pace, have / RULES.full), help: this.lame ? RULES.lame : RULES.help, other: this.missed % 3 === 2, blocked: (x, z) => this.hit([x, z], 9) }); this.state = 'rising'; this.pending = null; this.on('rise'); }
     const result = this.rise?.step(dt), old = D.go; this.bodily = true; this.then = () => {
-    D.read(); this.now = { ...D.pose() }; this.root = [D.at.pelvis.pos[0], D.at.pelvis.pos[2]]; const jolt = D.go[1] - old[1]; if (!this.rise && jolt > .8 && this.clock - (this.bumped || 0) > .25) { this.bumped = this.clock; this.on('step', { x: D.mid[0], z: D.mid[2], power: min(3, .6 + jolt * .8) }); }
+    D.read(); this.now = { ...D.pose() }; this.root = [D.at.pelvis.pos[0], D.at.pelvis.pos[2]]; this.base = high(this.body, ...this.root); const jolt = D.go[1] - old[1]; if (!this.rise && jolt > .8 && this.clock - (this.bumped || 0) > .25) { this.bumped = this.clock; this.on('step', { x: D.mid[0], z: D.mid[2], power: min(3, .6 + jolt * .8) }); }
     this.calm = D.restless < 3 ? this.calm + dt : 0; if (D.mid[1] < RULES.gone) { this.#ended(); D.sleep(); this.mode = 'gone'; this.wait = RULES.back; this.on('gone'); return; }
     if (result === 'failed') { this.missed++; this.#ended(); this.state = 'falling'; this.fell = 0; this.calm = 0; this.#tone(); this.on('failed'); }
     if (result === 'up') { this.face = this.rise.face; this.#ended(); D.sleep(); const i = sample(this.body.clips.idle, this.clock / this.body.clips.idle.time).pelvis, o = this.#to([0, 0], [i[0], i[2]]); this.root = [D.at.pelvis.pos[0] - o[0], D.at.pelvis.pos[2] - o[1]]; this.mode = 'feet'; this.state = ''; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; for (const s of SIDES) this.feet[s] = { at: this.#to(this.root, this.#neutral(s)), face: this.face, weight: 0, lift: 0, pitch: 0, swing: false, done: 0 }; this.keep = { pose: this.now, time: .6, left: .6 }; this.on('up'); }
@@ -450,6 +478,6 @@ export class Walker {
 }
 
 const slope = (a, u, b, v, t) => u + t * (2 * (3 * (b - a) - 2 * u - v) + t * 3 * (2 * (a - b) + u + v));
-const add2 = (a, d, s) => [a[0] + d[0] * s, a[1] + d[1] * s];
+const add2 = (a, d, s) => [a[0] + d[0] * s, a[1] + d[1] * s], sub2 = (a, b) => [a[0] - b[0], a[1] - b[1]];
 // A smooth line from a to b that starts and ends with the given speeds.
 const curve = (a, u, b, v, t) => a + t * (u + t * (3 * (b - a) - 2 * u - v + t * (2 * (a - b) + u + v)));
