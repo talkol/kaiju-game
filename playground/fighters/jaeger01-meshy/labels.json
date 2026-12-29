@@ -24,13 +24,13 @@
     ], "rest": { "name": "Cables", "rank": 1 } },
     "shoulder_r": { "name": "Right upper arm", "mirror": "shoulder_l" },
     "elbow_l": { "name": "Left forearm", "zone": "limb", "armor": [
-      { "name": "Hammer", "rank": 5, "box": [null, [null, -15.5], null] },
+      { "name": "Hammer", "rank": 5, "groundproof": true, "box": [null, [null, -15.5], null] },
       { "name": "Forearm plates", "rank": 3, "box": [null, [-14, -2], null] }
     ], "rest": { "name": "Elbow and pistons", "rank": 1 } },
     "elbow_r": { "name": "Right forearm", "zone": "limb", "armor": [
       { "name": "Sword collar", "rank": 3, "box": [null, [null, -5], null] }
     ], "rest": { "name": "Elbow", "rank": 1 } },
-    "sword": { "name": "Sword", "joint": "elbow_r", "begins": [null, [null, -14], null], "zone": "limb", "armor": [
+    "sword": { "name": "Sword", "joint": "elbow_r", "groundproof": true, "begins": [null, [null, -14], null], "zone": "limb", "armor": [
       { "name": "Blade at the handle", "rank": 4, "box": [null, [-25, null], null] }
     ], "rest": { "name": "Blade", "rank": 5 } },
     "hip_l": { "name": "Left thigh", "zone": "limb", "armor": [
@@ -43,7 +43,7 @@
       { "name": "Calf plate", "rank": 3, "box": [null, [-21, -3], null] }
     ], "rest": { "name": "Knee and ankle ends", "rank": 1 } },
     "knee_r": { "name": "Right shin", "mirror": "knee_l" },
-    "ankle_l": { "name": "Left foot", "zone": "limb", "armor": [
+    "ankle_l": { "name": "Left foot", "groundproof": true, "zone": "limb", "armor": [
       { "name": "Foot", "rank": 5, "box": [null, [null, -2], null] },
       { "name": "Instep", "rank": 5, "box": [null, null, [2.5, null]] }
     ], "rest": { "name": "Ankle", "rank": 1 } },

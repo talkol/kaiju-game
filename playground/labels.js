@@ -3,6 +3,7 @@
 //   parts    every bone: its name, its zone, and the armour rank of all its faces. The sword is a part of its own, although it turns with the forearm
 //   edges    cutting edges, from the handle to the tip, with the way they face. Only these and the points are sharp, everything else is blunt
 //   points   where a thrust is sharp, with the way it points
+//   groundproof what the ground does not hurt, however hard it meets it: feet, fists and clubs, and the sword (Tal). It is on a whole part, or on one area of it
 // A part with `mirror` is like the other side's, but for the areas it `lacks`. `both` means an area is there on both sides of the middle.
 // All places are in the axes of the part's joint, in metres, so they still fit when the model is cut or thinned out again.
 export const RANKS = { 1: 'open', 2: 'thin', 3: 'plate', 4: 'heavy', 5: 'striking' };      // open: cables, joints, eyes. striking: fists, clubs, feet
@@ -12,12 +13,12 @@ const fits = (r, p, n, flip) => (within(r.box, p, flip) || (r.both && within(r.b
 
 export function readLabels(data) {
   const parts = {}, on = {};
-  for (const [id, own] of Object.entries(data.parts)) { const from = own.mirror ? data.parts[own.mirror] : own, joint = own.joint ?? id; parts[id] = { id, joint, name: own.name, zone: own.zone ?? from.zone, begins: own.begins, armor: own.armor ?? from.armor.filter(a => !own.lacks?.includes(a.name)), rest: own.rest ?? from.rest, flip: !!own.mirror && !own.armor }; (on[joint] ||= []).push(parts[id]); }
+  for (const [id, own] of Object.entries(data.parts)) { const from = own.mirror ? data.parts[own.mirror] : own, joint = own.joint ?? id; parts[id] = { id, joint, name: own.name, zone: own.zone ?? from.zone, begins: own.begins, armor: own.armor ?? from.armor.filter(a => !own.lacks?.includes(a.name)), rest: own.rest ?? from.rest, flip: !!own.mirror && !own.armor, groundproof: !!(own.groundproof ?? from.groundproof) }; (on[joint] ||= []).push(parts[id]); }
   for (const l of Object.values(on)) l.sort((a, b) => !a.begins - !b.begins);      // a part that begins somewhere on another one comes first
   return {
     joints: data.joints, parts, edges: data.edges, points: data.points,
-    // What is at a place on the surface: the part, the area and its armour rank. `n` is the way the surface faces there.
-    at(joint, p, n) { const part = on[joint].find(q => within(q.begins, p)), area = part.armor.find(r => fits(r, p, n, part.flip)) ?? part.rest; return { part, area, rank: area.rank }; },
+    // What is at a place on the surface: the part, the area, its armour rank, and whether the ground hurts it there. `n` is the way the surface faces there.
+    at(joint, p, n) { const part = on[joint].find(q => within(q.begins, p)), area = part.armor.find(r => fits(r, p, n, part.flip)) ?? part.rest; return { part, area, rank: area.rank, groundproof: part.groundproof || !!area.groundproof }; },
     partsOn: joint => on[joint] ?? [],
   };
 }

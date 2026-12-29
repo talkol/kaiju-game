@@ -22,7 +22,7 @@
     ], "rest": { "name": "Arm hide", "rank": 3 } },
     "shoulder_r": { "name": "Right upper arm", "mirror": "shoulder_l" },
     "elbow_l": { "name": "Left forearm", "zone": "limb", "armor": [
-      { "name": "Fist", "rank": 5, "box": [null, [null, -14], null] },
+      { "name": "Fist", "rank": 5, "groundproof": true, "box": [null, [null, -14], null] },
       { "name": "Forearm hide", "rank": 3, "box": [[-1, null], null, null] }
     ], "rest": { "name": "Inner forearm", "rank": 2 } },
     "elbow_r": { "name": "Right forearm", "mirror": "elbow_l" },
@@ -35,7 +35,7 @@
       { "name": "Shin hide", "rank": 4, "box": [[0.5, null], [null, 0], null] }
     ], "rest": { "name": "Inner shin", "rank": 2 } },
     "knee_r": { "name": "Right shin", "mirror": "knee_l" },
-    "ankle_l": { "name": "Left foot", "zone": "limb", "armor": [
+    "ankle_l": { "name": "Left foot", "groundproof": true, "zone": "limb", "armor": [
       { "name": "Foot", "rank": 5, "box": [null, [null, -3], null] },
       { "name": "Toes", "rank": 5, "box": [null, null, [7, null]] }
     ], "rest": { "name": "Ankle", "rank": 2 } },

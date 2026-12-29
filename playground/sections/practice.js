@@ -5,4 +5,4 @@ import { FACING } from '../arena-plan.js';
 import { stands } from '../ring.js';
 import { openView } from './view-mode.js';
 
-export const open = main => openView(main, { name: 'Practice', handle: 'practice', control: true, harm: true, cast: c => [{ id: c.jaeger, start: FACING[0] }, { id: c.kaiju, start: FACING[1], each: stands }] });
+export const open = main => openView(main, { name: 'Practice', handle: 'practice', control: true, cast: c => [{ id: c.jaeger, start: FACING[0] }, { id: c.kaiju, start: FACING[1], each: stands }] });
