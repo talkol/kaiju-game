@@ -22,7 +22,7 @@ export function body(fighter) {
     hull[j] = [...new Set(far.map(f => f[1]))].map(i => [p[i], p[i + 1], p[i + 2]]);
     if (j.startsWith('elbow')) { const low = box.min.y * .97, sum = [0, 0, 0]; let n = 0; for (let i = 0; i < p.length; i += 3) if (p[i + 1] < low) { sum[0] += p[i]; sum[1] += p[i + 1]; sum[2] += p[i + 2]; n++; } ends[j] = sum.map(s => s / n); }
   }
-  return { hull, boxes, ends, solids: solidsOf(triangles) };
+  return { hull, boxes, ends, solids: solidsOf(triangles, fighter.info.blade) };
 }
 
 // The same body after limbs came off. `cuts`: [{ joint, y, up, gone }], as damage.js and ring.js make them: the bone of `joint` ends at the height `y`, and the joints in `gone` are his no longer.

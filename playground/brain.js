@@ -40,7 +40,7 @@ export class Brain {
   constructor(W, foe, { level = 'normal', seed = 1, knows = null, standing } = {}) { this.W = W; this.foe = foe; this.level = level; this.knows = knows; this.seed = seed * 7919 + 13; this.hand = new Hand(W, standing); this.pilot = this.hand.pilot; const on = W.on; W.on = (what, d) => { this.#hear(what, d); on(what, d); }; this.#fresh(); }
   random(a = 0, b = 1) { this.seed = this.seed * 16807 % 2147483647; return a + (b - a) * this.seed / 2147483647; }
   get how() { return LEVELS[this.level] ?? this.level; }
-  #fresh() { this.health = this.W.health; this.clock = 0; this.seen = []; this.plan = null; this.next = this.random(.4, 4); this.taught = {}; this.last = null; this.way = null; this.course = { at: -9, face: 0 }; this.resting = false; this.ran = -9; this.lead = 'arm_r'; this.fell = null; }
+  #fresh() { this.health = this.W.health; this.clock = 0; this.seen = []; this.plan = null; this.vain = {}; this.next = this.random(.4, 4); this.taught = {}; this.last = null; this.way = null; this.course = { at: -9, face: 0 }; this.resting = false; this.ran = -9; this.lead = 'arm_r'; this.fell = null; }
 
   // Gives up what it was about to do, and closes control mode.
   #drop(wait = 0) { this.plan = null; if (this.pilot.open) this.pilot.close(); if (wait) this.next = max(this.next, this.clock + wait); }
@@ -122,7 +122,7 @@ export class Brain {
   #choose(he) {
     const { W, foe: F, how, knows } = this, live = F.doll.live, down = he.mode === 'body', own = j => W.doll.live.includes(j) && (W.health?.joints[j]?.left ?? 1) > 0, face = atan2(he.at[0] - W.root[0], he.at[1] - W.root[1]) / RAD, brink = how.chasm && this.#brink(he)?.behind, speeds = this.random() < (how.hail ?? 0) ? how.speeds : how.speeds.filter(s => s !== 'hail'); let best = null, most = -Infinity;
     for (const limb of LIMBS) { const end = part(ENDS, limb), root = part(ROOTS, limb), leg = limb[0] === 'l'; if (!own(end) || !own(root) || leg && (down || W.lame)) continue; const turns = abs(turn(face - this.#stance(limb) - W.face)) / 15; if (this.last?.limb === limb && this.clock - this.last.t < .9) continue;
-      for (const on of PARTS) { if (!live.includes(on) || leg && on === 'neck') continue; const gap = down ? max(0, hypot(...this.#apart(he, on).map((v, k) => v - W.root[k])) - this.#near(limb)) : 0;
+      for (const on of PARTS) { if (!live.includes(on) || leg && on === 'neck' || this.vain[limb + on] > this.clock) continue; const gap = down ? max(0, hypot(...this.#apart(he, on).map((v, k) => v - W.root[k])) - this.#near(limb)) : 0;
         for (const speed of speeds) { const [much, dear] = SPEED[speed], k = knows?.[limb]?.[on]?.[speed] ?? [much * (on === 'neck' || on === 'waist' ? 3 : 1.5) * (leg ? .5 : 1), dear * (leg ? 13 : 5)], does = k[0] * (this.taught[limb + on] ?? 1) * (on === 'neck' ? how.head : 1), costs = k[1]; if (W.owed + costs > W.energy) continue; const good = (does + (brink && speed === 'hail' && (on === 'waist' || on === 'neck') ? 6 : 0)) / (costs + 4 + W.energy * HOW.spend + turns * HOW.swap + gap * HOW.gap), value = how.whim > 1 ? this.random() : good * (1 + how.whim * this.random(-1, 1)); if (value > most) { most = value; best = { limb, part: on, speed }; } } } }
     return best;
   }
@@ -131,7 +131,8 @@ export class Brain {
     if (this.last && !this.last.done && this.clock - this.last.t > 2.2) this.#learnt();
     if (!P) { if (L && !L.hits && this.clock - L.t < HOW.swings) return; if (this.clock < this.next && !(how.counter && he.mode !== 'body' && this.clock > this.next - 1 && this.#swings(he)) || this.resting || W.queue || this.#spares(he)) return; const p = this.#choose(he); if (!p) return; const e = how.err; p.err = [this.random(-e, e), this.random(-e, e) * .7, this.random(-e, e)]; this.plan = p; this.lead = p.limb[0] === 'a' ? p.limb : this.lead; return; }
     if (!this.foe.doll.live.includes(P.part)) { this.#drop(); return; } const down = he.mode === 'body', to = down ? this.#apart(he, P.part) : he.at, away = down ? hypot(to[0] - W.root[0], to[1] - W.root[1]) : far, face = atan2(to[0] - W.root[0], to[1] - W.root[1]) / RAD, aside = turn(face - W.face), off = abs(turn(aside - this.#stance(P.limb)));
-    if (!P.began) { if (away - this.#closing(he) * how.lead * STEPS / how.hand / 60 > this.#near(P.limb) || off > HOW.front || this.way === 'back') { if (this.clock - (P.since ??= this.clock) > 6) this.#drop(); return; } P.began = this.clock; hand.reach(P.limb, this.#target(he, P)); }
+    // The body of one who lies there can be in the way of the part it wants. Then it tries others for a while.
+    if (!P.began) { if (away - this.#closing(he) * how.lead * STEPS / how.hand / 60 > this.#near(P.limb) || off > HOW.front || this.way === 'back') { if (this.clock - (P.since ??= this.clock) > 6) { if (down) this.vain[P.limb + P.part] = this.clock + 20; this.#drop(); } return; } P.began = this.clock; hand.reach(P.limb, this.#target(he, P)); }
     const more = hand.work(how.hand); if (more && hand.left > 12) hand.at = this.#target(he, P); if (more) return;
     // Too far away for this limb: from where he stands he lunges, that is, he steps into it with the other foot. Walking, he comes nearer by himself.
     const costs = this.pilot.price(P.speed), miss = len(hand.miss), short = miss > HOW.miss + (W.mode === 'feet' ? W.speed * 1.1 : 0); P.tries = (P.tries ?? 0) + 1;

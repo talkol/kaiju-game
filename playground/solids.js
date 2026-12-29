@@ -33,9 +33,9 @@ function fit(points) {
   return [guess(D), ...[0, 1, 2].map(i => guess([axes[i], axes[(i + 1) % 3], axes[(i + 2) % 3]], true))].map(better).reduce((a, b) => (b.cost < a.cost ? b : a));
 }
 
-// One capsule for a part. A part that is very long for its width (an arm that ends in a blade) is cut in two where that helps most,
+// One capsule for a part. The arm that ends in a blade (`blade`), and any part that is very long for its width, is cut in two where that helps most,
 // and a flat piece gets three thin capsules side by side. A thick part is cut in two as well, along any of its three axes, if that follows it better.
-function capsules(points, middle) {
+function capsules(points, middle, blade) {
   const even = c => { if (!middle) return c; const [ax, ay, az, bx, by, bz, r] = c, x = (abs(ax) + abs(bx)) / 2; return abs(ax - bx) > hypot(ay - by, az - bz) ? [x, (ay + by) / 2, (az + bz) / 2, -x, (ay + by) / 2, (az + bz) / 2, r] : [0, ay, az, 0, by, bz, r]; };      // a part in the middle of the body has an even shape
   const few = (list, n) => (list.length > n ? list.filter((_, i) => i % Math.ceil(list.length / n) === 0) : list), some = few(points, 700);
   const shape = piece => {
@@ -46,15 +46,15 @@ function capsules(points, middle) {
   const halves = (t, i) => { const lo = min(...t), cut = lo + (max(...t) - lo) * i / 20, two = [some.filter((_, k) => t[k] < cut), some.filter((_, k) => t[k] >= cut)]; return two.some(q => q.length < 30) ? null : two; };
   const off = (piece, list) => { let s = 0; for (const p of piece) s += wrong(min(...list.map(c => outside(p, c)))); return s; };
   let list = shape(some); const [first] = directions(some), t = some.map(p => along(p, first)), lo = min(...t), hi = max(...t);
-  if (hi - lo > 14 * list[0][6]) { let best = off(some, list) * .9; for (let i = 2; i < 19; i++) { const two = halves(t, i); if (!two) continue; const shapes = two.map(shape), v = off(two[0], shapes[0]) + off(two[1], shapes[1]); if (v < best) { best = v; list = shapes.flat(); } } }
+  if (blade || hi - lo > 14 * list[0][6]) { let best = off(some, list) * .9; for (let i = 2; i < 19; i++) { const two = halves(t, i); if (!two) continue; const shapes = two.map(shape), v = off(two[0], shapes[0]) + off(two[1], shapes[1]); if (v < best) { best = v; list = shapes.flat(); } } }
   else if (list[0][6] > 9) { let best = Infinity, cut = null; for (const k of middle ? [1, 2] : [0, 1, 2]) for (let i = 5; i < 16; i += 2) { const two = halves(some.map(p => p[k]), i); if (!two) continue; const v = off(some, two.map(q => even(fit(few(q, 120)).c))); if (v < best) { best = v; cut = two; } } if (cut) { const two = cut.map(q => even(fit(q).c)); if (off(some, two) < off(some, list)) list = two; } }
   return list.map(c => ({ a: c.slice(0, 3), b: c.slice(3, 6), r: c[6] }));
 }
 
-// The shapes of all parts, from the triangles of every joint's parts. Left and right parts that look the same get the same shape.
-export function solidsOf(triangles) {
+// The shapes of all parts, from the triangles of every joint's parts. Left and right parts that look the same get the same shape. `blade`: the joint whose part ends in a blade.
+export function solidsOf(triangles, blade) {
   const points = {}, out = {}, flip = list => list.map(c => ({ a: [-c.a[0], c.a[1], c.a[2]], b: [-c.b[0], c.b[1], c.b[2]], r: c.r })), off = (j, list) => { const flat = list.map(c => [...c.a, ...c.b, c.r]); let s = 0; for (const p of points[j]) s += wrong(min(...flat.map(c => outside(p, c)))); return s / points[j].length; };
-  for (const [j, t] of Object.entries(triangles)) if (t.length) { points[j] = spread(t); const middle = !/_[lr]$/.test(j); if (middle) points[j].push(...points[j].map(([x, y, z]) => [-x, y, z])); out[j] = capsules(points[j], middle); }
+  for (const [j, t] of Object.entries(triangles)) if (t.length) { points[j] = spread(t); const middle = !/_[lr]$/.test(j); if (middle) points[j].push(...points[j].map(([x, y, z]) => [-x, y, z])); out[j] = capsules(points[j], middle, j === blade); }
   for (const l of Object.keys(out)) { const r = l.replace(/_l$/, '_r'); if (r === l || !out[r] || out[l].length !== out[r].length) continue; const own = [off(l, out[l]), off(r, out[r])], L = flip(out[r]), R = flip(out[l]), both = [own[0] + off(r, R), own[1] + off(l, L)]; if (min(...both) > 1.15 * (own[0] + own[1])) continue; if (both[0] <= both[1]) out[r] = R; else out[l] = L; }
   return out;
 }
