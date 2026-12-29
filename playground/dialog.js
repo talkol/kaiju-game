@@ -2,6 +2,8 @@
 import { part } from './choice.js';
 let open = null;
 export function dismiss() { open?.(); }
+// A page over the whole window, which waits in the document as a <dialog>. Esc closes it, and so does the function that this returns. `gone`: called when it is closed, in whatever way.
+export function cover(d, gone) { dismiss(); const shut = () => { if (open !== shut) return; open = null; d.close(); gone?.(); }; open = shut; d.oncancel = e => { e.preventDefault(); shut(); }; d.showModal(); return shut; }
 export const talking = () => !!open;      // a simulation rests meanwhile
 export function ask({ id, title, rows = [], text = [], parts = [], yes = 'OK', no }) {
   dismiss(); return new Promise(done => {

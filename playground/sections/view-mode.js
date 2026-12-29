@@ -62,7 +62,7 @@ export async function openView(main, mode) {
   const able = () => !!control && W.mode !== 'body' && W.mode !== 'gone', take = () => { if (!control || control.open || !able()) return; later = []; control.begin(); tell('Control mode'); wake(); }, back = () => { stage.pace = 1; const all = later || []; later = null; for (const f of all) f(); $('picture').focus({ preventScroll: true }); wake(); }; on($('take'), 'click', take);
   // On an iPhone a double tap and hold, which is how he runs, opens Safari's magnifying glass, also where no text can be selected. Only taking the touch away from Safari stops it.
   // Pointer events still come. A click does not, so the buttons that need one get it here.
-  const ours = e => !e.target.closest?.('.cm'); on(main, 'touchstart', e => { if (ours(e) && e.cancelable) e.preventDefault(); }, { passive: false });
+  const ours = e => !e.target.closest?.('.cm, dialog'); on(main, 'touchstart', e => { if (ours(e) && e.cancelable) e.preventDefault(); }, { passive: false });
   on(main, 'touchend', e => { const b = e.target.closest?.('.wk-side button'), t = e.changedTouches[0]; if (!ours(e)) return; if (e.cancelable) e.preventDefault(); if (b && !b.disabled && b.contains(document.elementFromPoint(t.clientX, t.clientY))) b.click(); }, { passive: false });
   // One finger or the mouse looks round, two fingers zoom.
   const fingers = new Map(); let apart = 0; const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };

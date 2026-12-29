@@ -4,7 +4,9 @@
 body[data-control] :is(#leave, .wk-pad, .wk-side, .wk-tired) { visibility: hidden; } body[data-control] #game-settings { z-index: 4; }
 #cm-close { position: fixed; z-index: 4; left: max(16px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; transition: opacity .15s; }
 #cm-close svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; } .cm:has(.mr[data-busy]) #cm-close { opacity: .12; }
-.cm-bars { grid-area: bars; display: grid; gap: 4px; align-content: center; pointer-events: none; }
+.cm-bars { grid-area: bars; position: relative; display: grid; gap: 4px; align-content: center; padding-right: 22px; pointer-events: none; }
+/* A tap on the bars shows the health of every part (health.css). */
+.cm .mr #cm-parts { position: absolute; inset: 0; min-height: 0; padding: 0; border: 0; background: none; pointer-events: auto; touch-action: manipulation; } #cm-parts svg { position: absolute; right: -2px; top: 50%; width: 20px; height: 20px; margin-top: -10px; fill: none; stroke: var(--ink); stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 1px #14181b); }
 .cm-bar { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 14px; line-height: 1; text-shadow: 0 1px 2px #14181b; }
 .cm-bar i { position: relative; height: 10px; border: 1px solid #14181b; background: rgba(17, 21, 24, .6); border-radius: 2px; overflow: hidden; } .cm-bar b { display: block; height: 100%; width: 100%; background: #e2604a; transform-origin: left; } #cm-energy b { background: #ffe21f; }
 .cm-bar u { position: absolute; right: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(-45deg, #14181b 0 3px, #ffe21f 3px 5px); box-shadow: -1px 0 #14181b; }      /* what the moves still cost */
@@ -19,7 +21,7 @@ body[data-control] :is(#leave, .wk-pad, .wk-side, .wk-tired) { visibility: hidde
 #cm-brake > * { grid-area: 1 / 1; } #cm-brake svg { width: 64px; height: 64px; fill: #c8281e; stroke: #fff; stroke-width: 1.2; stroke-linejoin: round; } #cm-brake:active svg { fill: #8f1a13; }
 .cm .mr { grid-template: "bars switch switch" 48px "room free free" minmax(0, 1fr) "room panel pad" 118px "room tools tools" 46px "room speed do" 52px / minmax(0, 1fr) 360px 140px; } .cm-bars { margin-left: 112px; max-width: 320px; }
 @media (max-width: 899px) and (orientation: portrait) {
-  .cm .mr { grid-template: "switch switch" 44px "bars bars" 30px "room room" minmax(0, 1fr) "panel pad" 112px "tools tools" 44px "speed do" 50px / minmax(0, 1fr) 108px; } .cm .mr #cm-brake { grid-area: room; } .cm-bars { margin-left: 0; max-width: none; }
+  .cm .mr { grid-template: "switch switch" 44px "bars bars" 30px "room room" minmax(0, 1fr) "panel pad" 112px "tools tools" 44px "speed do" 50px / minmax(0, 1fr) 108px; } .cm .mr #cm-brake { grid-area: room; } .cm-bars { margin-left: 0; max-width: none; } .cm .mr #cm-parts { inset: -5px 0 -9px; }
   #cm-close { left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: 44px; height: 44px; }
 }
 @media (max-width: 350px) and (orientation: portrait) { .cm .mr { grid-template-columns: minmax(0, 1fr) 84px; } }

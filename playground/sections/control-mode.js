@@ -8,6 +8,7 @@ import { choice, part as label } from '../choice.js';
 import { talking } from '../dialog.js';
 import { ORDER } from '../rig.js';
 import { SPEEDS } from '../stance.js';
+import { PAGE, healthView, percent } from './health.js';
 import { controls, grid, posing, style } from './posing.js';
 import { Tracking } from './tracking.js';
 
@@ -15,8 +16,8 @@ const RAD = Math.PI / 180, VIEWS = { behind: { yaw: 162, pitch: 15 }, side: { ya
 const bar = (id, name) => `<div class="cm-bar" role="meter" aria-label="${name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="cm-${id}"><span>${name}</span><i><b></b><u></u></i></div>`;
 export const DIALOG = `
 <link rel="stylesheet" href="${new URL('control-mode.css', import.meta.url).href}">
-<div class="cm" id="control" role="dialog" aria-label="Control mode" hidden><div class="cm-hold" id="cm-hold" tabindex="0" aria-label="The next pose. Drag him to pose him, drag beside him to turn the view. Enter carries the pose out. Escape closes."></div>${controls(`<div class="cm-bars">${bar('health', 'Health')}${bar('energy', 'Energy')}</div><button type="button" id="cm-brake" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8z"/></svg><span>Brake</span></button><div class="cm-speed" id="cm-speed" role="radiogroup" aria-label="Speed of the move"></div><button type="button" id="cm-execute">Execute</button>`)}
-<button type="button" id="cm-close" aria-label="Close control mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>`;
+<div class="cm" id="control" role="dialog" aria-label="Control mode" hidden><div class="cm-hold" id="cm-hold" tabindex="0" aria-label="The next pose. Drag him to pose him, drag beside him to turn the view. Enter carries the pose out. Escape closes."></div>${controls(`<div class="cm-bars">${bar('health', 'Health')}${bar('energy', 'Energy')}<button type="button" id="cm-parts" aria-haspopup="dialog" aria-label="Health of every limb and joint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div><button type="button" id="cm-brake" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8z"/></svg><span>Brake</span></button><div class="cm-speed" id="cm-speed" role="radiogroup" aria-label="Speed of the move"></div><button type="button" id="cm-execute">Execute</button>`)}
+<button type="button" id="cm-close" aria-label="Close control mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>${PAGE}`;
 
 // `tell`: says something to a screen reader. `stage`: the picture. `me` and `foe`: { W, shown }, the walker (walker.js) and the loaded fighter; there may be no `foe`. `wear`: puts a figure into a pose of the walker. `closed`: called when the player closes it.
 export async function controlMode(main, { stage, me, foe, wear, closed, tell = () => {} }) {
@@ -35,7 +36,9 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
     full.style.width = `${have}%`; price.style.right = `${100 - have}%`; price.style.width = `${Math.min(cost, have)}%`; power.classList.toggle('poor', poor); go.disabled = poor; power.setAttribute('aria-valuenow', Math.round(have)); power.setAttribute('aria-valuetext', `${Math.round(have)}${cost >= .5 ? `, ${one ? 'this move costs' : 'still to be paid'} ${Math.round(cost)}` : ''}${poor ? ': not enough' : ''}`);
   }
   // What is left of his core.
-  const life = box.querySelector('#cm-health'), left = life.querySelector('b'); let was = 1; function health() { const now = me.W.health?.share ?? 1; if (now === was) return; was = now; left.style.width = `${now * 100}%`; life.setAttribute('aria-valuenow', Math.ceil(now * 100)); }
+  const life = box.querySelector('#cm-health'), left = life.querySelector('b'); let was = 1; function health() { const now = me.W.health?.share ?? 1; if (now === was) return; was = now; left.style.width = `${now * 100}%`; life.setAttribute('aria-valuenow', percent(now)); }
+  // A tap on the bar shows the health of every limb and joint.
+  const parts = box.querySelector('#cm-parts'), whole = healthView(main, { me, closed: from => (from === parts && parts.matches(':focus-visible') ? parts : hold).focus({ preventScroll: true }) }); parts.hidden = !me.W.health; parts.addEventListener('click', () => { if (open && !core.S.act) whole.open(); });
   // One of the two has lost a limb, or is whole again.
   function lose() { const cuts = o => (o.W.health?.snapped ?? []).filter(s => s.y !== undefined && s.up); core.lose(cuts(me)); if (foe?.wounds) cloud?.lose((o, bone, p) => foe.wounds.lost(o, bone, p)); if (open) { core.track.begin(); core.wake(); } }
   // With nothing moved there is no move, and he goes on as he is.
@@ -58,10 +61,10 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   }
   function begin() { open = true; brakes.hidden = !me.W.moves; part = 1; face = me.W.face; from = me.W.spot(); box.hidden = false; document.body.dataset.control = ''; over.on = true; core.track.begin(); core.quiet(); core.fresh(); around(); hold.focus({ preventScroll: true }); }
   function close() { if (!open) return; core.quiet(); open = false; box.hidden = true; delete document.body.dataset.control; over.rest(); closed?.(); }
-  return { core, over, white, cloud, live, made, begin, close, execute, brake, lose, get speed() { return speed; }, get bill() { return bill; }, get open() { return open; },
+  return { core, over, white, cloud, whole, live, made, begin, close, execute, brake, lose, get speed() { return speed; }, get bill() { return bill; }, get open() { return open; },
     // One picture. `now`: the browser's clock. `share`: how far time is between the last two steps of the fight.
     draw(now, share) { part = share; brakes.hidden = !me.W.moves; around(); core.frame(now, true); count(); health(); },
     // Draws it once unseen, while the fight is still loading, so that nothing has to wait for its shaders later.
     async warm() { begin(); this.draw(performance.now(), 1); await new Promise(r => { requestAnimationFrame(r); setTimeout(r, 200); }); open = false; box.hidden = true; delete document.body.dataset.control; over.rest(); },
-    dispose() { open = false; document.removeEventListener('keydown', enter); delete document.body.dataset.control; core.close(); white.dispose(); cloud?.dispose(); over.dispose(); stage.over = null; } };
+    dispose() { whole.close(); open = false; document.removeEventListener('keydown', enter); delete document.body.dataset.control; core.close(); white.dispose(); cloud?.dispose(); over.dispose(); stage.over = null; } };
 }
