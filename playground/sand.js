@@ -76,8 +76,8 @@ const corner = (middle, M) => {
 
 // ---- How it takes the light. Light as it leaves the sand, before the film.
 export const COLOURS = {
-  sun: [1.10, .435, .130], shade: [.170, .066, .058], sky: [.040, .058, .074],      // a slope that faces the sun, one that does not, and what the sky adds there
-  rim: [1.5, .66, .22], shine: [2.2, .98, .32], spark: [10, 5.4, 2.1], fresh: [.80, .72, .70], loose: [.34, .21, .12],      // fresh: what lay deeper is darker. loose: how it throws back other light
+  sun: [1.16, .400, .092], shade: [.030, .013, .026], sky: [.022, .030, .066],      // a slope that faces the sun, one that does not, and what the sky adds there
+  rim: [1.6, .60, .16], shine: [2.7, 1.06, .28], spark: [11, 5.4, 1.8], fresh: [.80, .72, .70], loose: [.34, .21, .12],      // fresh: what lay deeper is darker. loose: how it throws back other light
 };
 
 // three.js hands every light to this one after the other, the sun with the shadows of the fighters already in it.
@@ -95,8 +95,8 @@ class SandMaterial extends THREE.NodeMaterial {
   setupLightingModel() { return new Lit(this.sun, this.S); }
 }
 
-// The whole surface. `light`: where the sun stands. `sun`: the lamp of the stage. `middle`: the fight. `prints`: the marks in it (prints.js). `clock`: seconds, for the wind. `D`: `desert` in tiers.js.
-export function sand({ light, sun, middle, clock, prints, D }) {
+// The whole surface. `light`: where the sun stands. `sun`: the lamp of the stage. `middle`: the fight. `prints`: the marks in it (prints.js). `clock`: seconds, and `wind`: how far it has carried the sand and where a gust is (desert.js). `D`: `desert` in tiers.js.
+export function sand({ light, sun, middle, clock, wind, prints, D }) {
   survey(light); const R = makeRipples(), G = makeGrains(), N = makeNoise(), L = vec3(light.x, light.y, light.z), C = Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [k, vec3(...v)])), S = {}, material = new SandMaterial(sun, S);
   const p = corner(middle, D.cells), s = positionGeometry.y, ground = land(p);
   // The marks lift and lower the shape itself, so that a print has walls that hide its bottom. Far away they are only drawn.
@@ -121,7 +121,9 @@ export function sand({ light, sun, middle, clock, prints, D }) {
     const fine = normalize(vec3(lean.x.add(ripple.x).add(grit.x).negate(), 1, lean.y.add(ripple.y).add(grit.y).negate())).toVar(), H = normalize(L.add(V)).toVar(), sees = max(dot(smooth, V), 0).toVar();
 
     // The strong contrast: height counts for little, and the light is full long before a slope faces the sun.
-    const sunny = reached.mul(all.w).toVar(), lit = clamp(fine.x.mul(L.x).add(fine.z.mul(L.z)).add(fine.y.mul(L.y).mul(.42)).mul(2.7), 0, 1).mul(sunny).toVar();
+    // Clouds shade the dunes in wide patches that wander over them. Round the fight it always stays bright.
+    const cloudy = texture(N, vec2(along.sub(clock.mul(9)).div(1500), across.div(900))).r.mul(.7).add(texture(N, vec2(along.sub(clock.mul(11)).div(640), across.div(520)).add(.4)).b.mul(.3)), clear = max(smoothstep(.44, .58, cloudy).mul(.86).add(.14), smoothstep(330, 130, P.sub(middle).length())).toVar();
+    const sunny = reached.mul(all.w).mul(clear).toVar(), lit = clamp(fine.x.mul(L.x).add(fine.z.mul(L.z)).add(fine.y.mul(L.y).mul(.42)).mul(2.7), 0, 1).mul(sunny).toVar();
     const tone = mix(vec3(1.06, 1, .93), vec3(.92, .99, 1.08), stain).mul(broad.mul(.22).add(.89)), dark = mix(vec3(1), C.fresh, clamp(mark.z.mul(-1.1), 0, 1).mul(.8)).toVar();
     const shade = C.shade.add(C.sky.mul(smooth.y.mul(.6).add(.4))).mul(open.mul(.75).add(.25)), base = mix(shade, C.sun, lit).mul(tone).mul(dark).toVar();
     // The rim sets crests off from what lies behind them. The shine is that of the sea at sunset. They are one effect, so the stronger one counts.
@@ -136,7 +138,7 @@ export function sand({ light, sun, middle, clock, prints, D }) {
     base.addAssign(C.spark.mul(sparks).mul(sunny).mul(smoothstep(.36, .60, broad).mul(.85).add(.15)).mul(smoothstep(1500, 500, far)));
 
     // Sand that the wind drives along close to the ground: pale streaks that run over the crests. They take the light of the slope below them, and looked at along the wind they would stand there like beams, so there they fade.
-    const gust = texture(N, vec2(along.sub(clock.mul(13)).div(620), across.div(230))).r, veil = texture(N, vec2(along.sub(clock.mul(21)).div(300), across.add(gust.mul(26)).div(170))).b, blown = smoothstep(.50, .72, veil).mul(smoothstep(.44, .60, gust)).mul(smoothstep(40, 160, far)).mul(smoothstep(.10, .55, abs(dot(normalize(V.xz), vec2(WIND.x, WIND.y))).oneMinus())).mul(.24); base.assign(mix(base, base.add(mix(C.shade.mul(.8), C.sun.mul(.55), lit)).min(C.sun.mul(1.05)), blown));
+    const blows = wind.at(P).toVar(), gust = texture(N, vec2(along.sub(wind.blown.mul(.95)).div(620), across.div(230))).r, veil = texture(N, vec2(along.sub(wind.blown.mul(1.5)).div(300), across.add(gust.mul(26)).div(170))).b, blown = smoothstep(blows.mul(-.16).add(.50), .72, veil).mul(smoothstep(blows.mul(-.24).add(.44), .60, gust)).mul(smoothstep(40, 160, far)).mul(smoothstep(.10, .55, abs(dot(normalize(V.xz), vec2(WIND.x, WIND.y))).oneMinus())).mul(blows.mul(.52).add(.24)); base.assign(mix(base, base.add(mix(C.shade.mul(.8), C.sun.mul(.55), lit)).min(C.sun.mul(1.05)), blown));
     return base;
   });
   const mesh = new THREE.Mesh(patch(D.cell, D.cells), material); mesh.receiveShadow = true; mesh.castShadow = false; mesh.frustumCulled = false; return mesh;

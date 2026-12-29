@@ -30,3 +30,13 @@ export const BUILDINGS = [], SOLIDS = [], EDGE = null, LIMIT = OPEN - 20, inside
 export const SINK = .9;
 // The ground for the physics engine (ragdoll.js): the same height, in squares of so many metres. It reaches further than anybody can get.
 export const HILLS = { level, size: 560, grid: 8 };
+
+// ---- The wind. It always blows a little. Now and then a gust comes: a front that crosses the arena, lifts sand from the dunes and carries it along, and dies down again.
+// When it comes depends only on the second of the fight, so a replay shows the same gusts. It moves nobody.
+const EVERY = 36, FIRST = 9;                                    // seconds between two gusts, more or less, and before the first
+export const FRONT = { speed: 75, from: -330 };                 // metres a second, and how far from the fight, along the wind, the front begins
+const chance = n => { const v = sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); }, soften = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+// The gust of a moment: how long ago it began, how long it lasts, and how strong it is, 0 to 1.
+export function gustAt(t) { const k = Math.max(0, Math.floor((t - FIRST) / EVERY)); return { age: t - FIRST - k * EVERY - chance(k) * 9, long: 11 + chance(k + 50) * 5, strong: .72 + chance(k + 90) * .28 }; }
+// How much of it there is where the fight is.
+export const windAt = t => { const { age, long, strong } = gustAt(t), a = age + FRONT.from / FRONT.speed; return soften(0, 2, a) * soften(long, long - 6, a) * strong; };

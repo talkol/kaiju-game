@@ -198,7 +198,7 @@ export class Stage {
   draw() {
     const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.arena?.tread?.(this.fighters); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace);
     if (O) { O.draw(); this.scene.updateMatrixWorld(); this.film.seen = null; meter.rests(); hear(this); return; }      // footprints, steam and sounds still need to know where everything is. The first picture of the arena afterwards is a cut, in which nothing smears
-    this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
+    this.film.before(dt, { fighters: this.#where(), strong: (B.shafts || 0) * (1 + 1.6 * (this.arena?.windy ?? 0)), key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
     const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
     this.pipeline.render(); this.film.after(); if (this.eye === 'cinema') meter.rests(); else meter.drew(this); hear(this);
