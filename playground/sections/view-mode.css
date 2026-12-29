@@ -3,11 +3,13 @@
 .wk-pad button { border: 1px solid var(--edge); background: rgba(17, 21, 24, .58); border-radius: 6px; display: grid; place-items: center; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .wk-pad svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .wk-pad .held { background: rgba(255, 181, 71, .24); border-color: var(--amber); color: var(--amber); } .wk-pad .run { background: var(--amber); color: #14181b; }
+/* Where nobody plays: a button for the health of each fighter, in the place of the arrows. */
+.wk-pad.wk-who { grid-template: "jaeger kaiju" 64px / 64px 64px; touch-action: manipulation; } .wk-who svg { width: 36px; height: 36px; stroke-width: 1.7; }
 .wk-side { position: fixed; z-index: 1; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: grid; gap: 6px; justify-items: stretch; }
 .wk-side button { min-height: 48px; min-width: 124px; padding: 6px 16px; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .wk-side #out { min-height: 64px; border-color: #ff7a5c; font-weight: 600; font-size: 17px; } .wk-side #out:active { background: #ff7a5c; color: #14181b; } .wk-side #out:disabled { border-color: var(--edge); color: var(--soft); }
 .wk-side #take { min-height: 64px; border-color: var(--amber); color: var(--amber); font-weight: 600; font-size: 17px; } .wk-side #take:active { background: var(--amber); color: #14181b; } .wk-side #take:disabled { border-color: var(--edge); color: var(--soft); }
-.wk-side #replay:disabled { color: var(--soft); }
+.wk-side #replay:disabled { color: var(--soft); } .wk-side #cinema[aria-pressed=true] { background: var(--amber); border-color: var(--amber); color: #14181b; }
 /* A replay: nothing over the picture but the X, the settings and one button, with a line that shows how much of it is left. */
 [data-replay] :is(.wk-pad, .wk-end, .wk-side button:not(#skip)), main:not([data-replay]) #skip { display: none; } #skip { position: relative; overflow: hidden; } #skip::after { content: ""; position: absolute; inset: auto 0 0 0; height: 4px; background: var(--cyan); transform-origin: left; transform: scaleX(var(--share, 0)); }
 /* The end of a fight. */
@@ -18,5 +20,5 @@
 @keyframes wk-blink { 0%, 58% { opacity: 1; } 66%, 92% { opacity: .08; } 100% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .wk-tired { animation: none; } }
 .wk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 371px) { .wk-side { left: 20px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 146px); grid-auto-flow: column; grid-auto-columns: 1fr; } .wk-side button { min-width: 0; padding: 6px 4px; } .wk-side :is(#out, #take) { min-height: 48px; font-size: 15px; } [data-replay] .wk-side { left: auto; bottom: max(20px, env(safe-area-inset-bottom)); } .wk-side #skip { min-width: 124px; } }      /* a narrow phone: one row above the pad */
+@media (max-width: 371px) { .wk-pad:not(.wk-who) ~ .wk-side { left: 20px; bottom: calc(max(20px, env(safe-area-inset-bottom)) + 146px); grid-auto-flow: column; grid-auto-columns: 1fr; } .wk-side button { min-width: 0; padding: 6px 4px; } .wk-side :is(#out, #take) { min-height: 48px; font-size: 15px; } [data-replay] .wk-side { left: auto; bottom: max(20px, env(safe-area-inset-bottom)); } .wk-side #skip { min-width: 124px; } }      /* a narrow phone: one row above the pad */
 @media (max-height: 420px) { .wk-pad { grid-template: "tl ahead tr" 56px "left back right" 56px / 60px 60px 60px; bottom: max(12px, env(safe-area-inset-bottom)); } .wk-end { top: max(12px, env(safe-area-inset-top)); width: 312px; padding: 10px 12px; gap: 4px 8px; grid-template-columns: 1fr 1fr; } .wk-end :is(h2, p) { grid-column: 1 / -1; } .wk-end h2 { font-size: 22px; } .wk-end #whole { font-size: 16px; padding: 4px; } .wk-side { bottom: max(12px, env(safe-area-inset-bottom)); } .wk-side :is(#out, #take) { min-height: 56px; } }

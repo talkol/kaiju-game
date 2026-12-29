@@ -33,7 +33,7 @@ export class Skeleton {
     const local = add(fixed, scale(add(scale(Y, Math.cos(b)), scale(Z, Math.sin(b))), -low));
     const along = unit(local), ahead = scale(cross(along, X), L.sign), A = unit(sub(ahead, scale(along, dot(ahead, along)))), way = unit(t), k = sub(knee, scale(way, dot(knee, way))), K = len(k) > 1e-6 ? unit(k) : unit(cross(way, [1, 0, 0]));
     const from3 = qbasis(along, A, cross(along, A)), to3 = qbasis(way, K, cross(way, K)), quat = qmul(to3, qinv(from3));
-    return { [L.top]: qnorm(qmul(qinv(parent), quat)), [L.mid]: qmul(S, turnX(L.sign * deg)), bend: deg, upper: quat, miss: abs(len(local) - far) };
+    return { [L.top]: qnorm(qmul(qinv(parent), quat)), [L.mid]: qmul(S, turnX(L.sign * deg)), bend: deg, upper: quat, miss: abs(len(local) - far), folded: len(local) > far };
   }
 
   // The turns of an arm whose upper half points along `way` and whose elbow points to `elbow`, both in the axes of the chest.

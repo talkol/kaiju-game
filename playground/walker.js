@@ -99,6 +99,8 @@ export class Walker {
   height(part = 1) { return part >= 1 || this.mode === 'gone' ? this.base : blend(this.lay ?? this.base, this.base, part); }
 
   // ---- Walking and running
+  // Whether he is so fast that he falls when he runs into something. The last step from a walk, which brings his feet together, is never a run, though it carries his body on that fast for a moment.
+  get running() { return this.speed > RULES.crash && this.stride?.kind !== 'close'; }
   #pace(way, run) { return this.facts[(run ? 'run-' : 'walk-') + way].speed; }
   #plan(s) {
     // The rest of this stride: how fast he goes at its end, how long it takes and how far it brings him.
@@ -191,7 +193,7 @@ export class Walker {
     if (!D.holding) D.hold(this.now); D.lead(pose, was, dt); this.bodily = true; this.then = () => {
     const out = D.follow(pose); if (!close && !D.leg && D.off < .002) D.sleep();
     // At a run an arm between him and a wall does not save him. While he kicks the other fighter pushes his arms aside, so that the foot gets there first.
-    if (this.speed > RULES.crash) { const parts = this.#parts(ARMS, this.S.world(out.turns, out.pelvis)); this.crushed = near.find(w => !(w.of && D.leg) && nearest(parts, w)[0] < -RULES.crush) || null; } else this.crushed = null; this.now = out; after(); };
+    if (this.running) { const parts = this.#parts(ARMS, this.S.world(out.turns, out.pelvis)); this.crushed = near.find(w => !(w.of && D.leg) && nearest(parts, w)[0] < -RULES.crush) || null; } else this.crushed = null; this.now = out; after(); };
   }
   // The other fighters are walls to him that move: a box round each part, as high as that part. On his feet the arms do not count, because arms give way.
   meet(all) {
@@ -218,12 +220,12 @@ export class Walker {
         if (left) { const d = this.#dir(s.way), by = this.#behind(F) - this.tall * RULES.kick.behind; F.at = [F.at[0] + d[0] * by, F.at[1] + d[1] * by]; F.lift = max(F.lift, min(5, (F.up = (F.up || 0) + dt) * 6)); F.pitch = max(F.pitch, 35 * ease(F.up / .4)); continue; } F.up = 0;
         if (F.swing) { const c = this.facts[F.curve].along, m0 = F.from ??= min(.9, c(side, own)  / (c(side, 1) || 1)), m = (c(side, own) / (c(side, 1) || 1) - m0) / (1 - m0), done = mine && s.u >= 1 ? 1 : within(max(F.done, m), 0, .999), goal = mine ? this.#landing(s, side) : this.#landing(s, side, add2(s.goal, s.dir, s.v1 * s.takes), s.face1 + s.rate1 * s.takes), part = (done - F.done) / (1 - F.done || 1); F.face = blend(F.face, this.#toes(s, mine ? 0 : 1), part); F.at = this.#tread([0, 1].map(i => blend(F.at[i], goal[i], part)), side, F.face); F.done = done; } else F.lift = max(0, L[0] * fade);
       }
-      if (s.u >= 1) { const F = this.feet[s.foot]; F.face = this.#toes(s); const at = F.was, to = this.#tread(this.#landing(s, s.foot), s.foot, F.face); if (this.speed > RULES.crash && hypot(to[0] - at[0], to[1] - at[1]) > RULES.stub) return this.#crash({}); F.at = to; F.swing = false; F.done = 0; F.lift = 0; this.on('step', { x: F.at[0], z: F.at[1], power: s.kind === 'close' ? .15 : blend(.3, 1, s.gait) }); if (this.ground.inside(...F.at) < -3) { this.now = this.#pose(dt); return this.#fall('edge'); } this.#decide(s.foot); if (this.mode === 'feet' && this.stride && this.late > 1e-6) this.#walk(this.late, true); if (this.mode === 'skid') return this.#sliding(this.late, dt); if (this.mode !== 'feet') return; }
+      if (s.u >= 1) { const F = this.feet[s.foot]; F.face = this.#toes(s); const at = F.was, to = this.#tread(this.#landing(s, s.foot), s.foot, F.face); if (this.running && hypot(to[0] - at[0], to[1] - at[1]) > RULES.stub) return this.#crash({}); F.at = to; F.swing = false; F.done = 0; F.lift = 0; this.on('step', { x: F.at[0], z: F.at[1], power: s.kind === 'close' ? .15 : blend(.3, 1, s.gait) }); if (this.ground.inside(...F.at) < -3) { this.now = this.#pose(dt); return this.#fall('edge'); } this.#decide(s.foot); if (this.mode === 'feet' && this.stride && this.late > 1e-6) this.#walk(this.late, true); if (this.mode === 'skid') return this.#sliding(this.late, dt); if (this.mode !== 'feet') return; }
     } else { this.push = [0, 0]; this.phase = 0; this.mixed = { idle: 1 }; }
     if (this.mode !== 'feet' || rest) return; if (this.queue && !this.stride) return this.#act(this.queue); const k = this.stride === s && s?.kick; let p = this.#along(k ? this.#kicking(k, dt) : this.#pose(dt), dt); this.#lend(k);
     // His body meets a building: running he falls, walking he stops.
     const wall = s?.kind === 'go' && this.stride === s && this.#against(p); if (wall && !s.wedged) {
-      if (this.speed > RULES.crash) return this.#crash(wall); if (k) { this.root = start; this.go = [0, 0]; s.goal = start; s.end = [0, 0]; s.from = { u: s.u, at: [...start], go: [0, 0], face: this.face, rate: this.rate }; } else {
+      if (this.running) return this.#crash(wall); if (k) { this.root = start; this.go = [0, 0]; s.goal = start; s.end = [0, 0]; s.from = { u: s.u, at: [...start], go: [0, 0], face: this.face, rate: this.rate }; } else {
       this.root = start; this.go = [0, 0]; this.on('hit', { x: start[0], z: start[1], power: .8, way: s.dir }); this.#stagger(s.dir, -4); this.keep = { pose: this.now, time: .45, left: .45 }; this.#stop(s); p = this.#along(this.#pose(0), 0); }
     } this.#feel(p, dt, () => { if (this.crushed) this.#crash(this.crushed); });
   }
@@ -360,8 +362,8 @@ export class Walker {
     this.#feel(p, dt, () => { if (t < 1 || this.shift !== X) return; const { pos } = X.feet[X.foot].to; this.on('step', { x: pos[0], z: pos[2], power: .5 }); if (this.ground.inside(pos[0], pos[2]) < -3) return this.#fall('edge');
       const next = this.queue; if (X.m) this.#act(X.m); else this.#act({ turns: { ...X.to.turns, ...Object.fromEntries([...CARRY].map(j => [j, p.turns[j]])) }, off: [p.pelvis[0] - this.root[0], p.pelvis[1], p.pelvis[2] - this.root[1]], joints: new Set(), legs: X.legs, speed: X.speed, landed: true }); this.queue = next; });
   }
-  // Bends his legs so that his feet are where `at` says, with the knees as in `M`, and lowers his hips if a leg is too short.
-  #footed(turns, pelvis, at, M) { const S = this.S; for (let i = 0; i < 6; i++) { let miss = 0; for (const s of SIDES) { const l = S.bend('hip' + s, turns.pelvis, add(pelvis, qrot(turns.pelvis, S.rest['hip' + s].pos)), at[s].pos, add(sub(M['knee' + s].pos, scale(add(M['hip' + s].pos, M['ankle' + s].pos), .5)), qrot(turns.pelvis, [0, 0, 2]))); turns['hip' + s] = l['hip' + s]; turns['knee' + s] = l['knee' + s]; turns['ankle' + s] = qnorm(qmul(qinv(qmul(l.upper, l['knee' + s])), at[s].quat)); miss = max(miss, l.miss); } if (miss < .05) break; pelvis[1] -= miss; } }
+  // Bends his legs so that his feet are where `at` says, with the knees as in `M`, and lowers his hips if a leg is too short, or raises them if it cannot fold that far.
+  #footed(turns, pelvis, at, M) { const S = this.S; for (let i = 0; i < 6; i++) { let miss = 0, up = false; for (const s of SIDES) { const l = S.bend('hip' + s, turns.pelvis, add(pelvis, qrot(turns.pelvis, S.rest['hip' + s].pos)), at[s].pos, add(sub(M['knee' + s].pos, scale(add(M['hip' + s].pos, M['ankle' + s].pos), .5)), qrot(turns.pelvis, [0, 0, 2]))); turns['hip' + s] = l['hip' + s]; turns['knee' + s] = l['knee' + s]; turns['ankle' + s] = qnorm(qmul(qinv(qmul(l.upper, l['knee' + s])), at[s].quat)); if (l.miss > miss) { miss = l.miss; up = l.folded; } } if (miss < .05) break; pelvis[1] += up ? miss : -miss; } }
 
   // ---- A move of the legs in the middle of a stride. He does not stop for it: it begins from the way he goes.
   // How far a foot is behind him, the way he goes.

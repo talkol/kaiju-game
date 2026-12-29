@@ -4,4 +4,4 @@
 import { stands } from '../ring.js';
 import { openView } from './view-mode.js';
 
-export const open = main => openView(main, { name: 'Practice', handle: 'practice', control: true, cast: (c, plan) => [{ id: c.jaeger, start: plan.FACING[0] }, { id: c.kaiju, start: plan.FACING[1], each: stands }] });
+export const open = main => openView(main, { name: 'Practice', handle: 'practice', control: true, cast: (c, plan) => [{ id: c.jaeger, start: plan.FACING[0] }, { id: c.kaiju, start: plan.FACING[1], each: m => stands(m.W) }] });

@@ -66,6 +66,8 @@ export const moves = async id => kept(new URL(`${await folder(id)}/moves.json`, 
 
 // Where he is hard and soft, sharp and blunt, and what can come off: the labels (labels.js), for a fight with damage.
 export const labels = async id => kept(new URL(`${await folder(id)}/labels.json`, HOME), 'json');
+// What the computer knows about his strikes when it plays him (brain.js), made by tools/learn.mjs.
+export const strikes = async id => kept(new URL(`${await folder(id)}/strikes.json`, HOME), 'json');
 
 export async function load(id, tier) {
   const info = await about(id), url = new URL(`${await folder(id)}/${info.files[tier]}`, HOME), bytes = await kept(url, 'arrayBuffer');

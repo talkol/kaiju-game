@@ -95,7 +95,7 @@ export class Ring {
   // Falls, houses, his own limbs, and what lies about. Steps do not count, and neither does what he does slowly.
   #knock(m, one, two) {
     const W = one || two, mine = one ? m.A : m.B, other = one ? m.B : m.A, fast = this.#fast(m, one, two); if (this.houses && W && !other && W.mode !== 'gone') this.#smash(m, W, !!one); if (!W?.health || W.mode === 'gone') return;
-    if (other?.loose) { if (W.mode === 'feet' && W.speed > RULES.crash && other.loose.mass > HARM.trip && /^(hip|knee|ankle)/.test(mine.part)) { W.on('trip', { x: m.at[0], z: m.at[2] }); W.struck(); } return; }
+    if (other?.loose) { if (W.mode === 'feet' && W.running && other.loose.mass > HARM.trip && /^(hip|knee|ankle)/.test(mine.part)) { W.on('trip', { x: m.at[0], z: m.at[2] }); W.struck(); } return; }
     if (one && two) { if (fast > HARM.self && this.clock - (W.hitAt ?? -9) > HARM.after && !this.#soon(this.all.indexOf(W) + mine.part + 'on' + other.part)) { const energy = this.#over(this.#both(m), fast, HARM.self) * HARM.own; this.#harm(W, m.A.part, W, m.B.part, m, W.mode === 'body' ? energy : min(energy, HARM.mine), true); } return; }
     const down = W.mode === 'body', house = abs(m.n[1]) < .7, from = down && W.state === 'rising' ? HARM.rise : HARM.fall; if (fast < from || !down && !W.strikes) return; if (this.#soon(this.all.indexOf(W) + mine.part + (house ? 'house' : 'ground'))) return;
     this.#harm(one || (house ? 'house' : 'ground'), mine.part, two || (house ? 'house' : 'ground'), mine.part, m, this.#over(one ? m.ma : m.mb, fast, from), true);
