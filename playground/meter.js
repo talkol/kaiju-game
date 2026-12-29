@@ -1,5 +1,5 @@
 // Measures how smoothly a fight runs, in the background. app.js starts it with every mode that shows two fighters and reads it at the end; every Stage reports its pictures here.
-// It counts the time between two pictures only while one follows the other. A mode that rests because nothing moves, a page in the background, loading, control mode, and the first pictures after a change of tier do not count.
+// It counts the time between two pictures only while one follows the other. A mode that rests because nothing moves, a page in the background, loading, control mode, replays, and the first pictures after a change of tier do not count.
 const WARM = 20, WINDOW = 500, PAUSE = 1000;      // pictures left out after a change; the length of a moment in ms; a longer gap is not a slow picture but a pause
 let going = null;
 
@@ -12,7 +12,7 @@ const share = (list, p) => { const a = [...list].sort((x, y) => x - y); return a
 
 export const meter = {
   begin() { this.end(); going = { run: fresh(), last: performance.now(), drew: false, any: false, rest: 0, id: requestAnimationFrame(tick) }; },
-  // Called by Stage for every picture that does not count, such as those of control mode. The first ones after it do not count either.
+  // Called by Stage for every picture that does not count, such as those of control mode and of replays. The first ones after it do not count either.
   rests() { if (going) going.rest = WARM; },
   // Called by Stage for every other picture.
   drew(stage) { const G = going; if (!G) return; G.any = true; if (stage.tierId !== G.run.tier) { G.run = fresh(); G.run.tier = stage.tierId; } if (stage.frames <= WARM || G.rest-- > 0) return; G.run.screen = stage.screen; G.drew = { cost: stage.gpu ?? stage.wait }; },

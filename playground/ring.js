@@ -30,8 +30,8 @@ export const HEAVY = { up: 3.5, rises: 9, away: 10, ground: .6 };
 export const SMASH = { run: .17, walk: 90, skid: 160, least: 6, again: .35, through: .5 };
 
 export class Ring {
-  // `ground`: the rim, the solid boxes and inside(x, z), and with `houses` (houses.js) those boxes can break. `broke(what, who)` then hears of it.
-  constructor(J, ground) { this.houses = ground.houses || null; if (this.houses) ground = { ...ground, solids: this.houses.solids }; this.smashed = []; this.broke = () => {}; this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.landed = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.world.all = !!this.houses; this.all = []; this.loose = []; this.again = Infinity; }      // `again`: so many seconds after his end a new fighter stands in his place
+  // `ground`: the rim, the solid boxes and inside(x, z), and with `houses` (houses.js) those boxes can break. `broke(what, who)` then hears of it, and `felt(what)` of every blow against a house, also of those that leave nothing to see.
+  constructor(J, ground) { this.houses = ground.houses || null; if (this.houses) ground = { ...ground, solids: this.houses.solids }; this.smashed = []; this.broke = this.felt = () => {}; this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.landed = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.world.all = !!this.houses; this.all = []; this.loose = []; this.again = Infinity; this.waits = false; }      // `again`: so many seconds after his end a new fighter stands in his place. `waits`: nobody does until anew() is called
   // Another fighter, at his own start. `on` hears what happens to him, as in walker.js, and with `labels` also `hurt`, `cut` and `dead`. Without them nothing hurts him.
   add(skeleton, body, start, on, labels = null) {
     const own = { ...body, hull: { ...body.hull }, mass: { ...body.mass }, solids: { ...body.solids } }, W = new Walker(this.J, skeleton, own, { ...this.ground, start, world: this.world, group: this.all.length }, (what, d = {}) => { if (this.houses && !d.other && (what === 'hit' || what === 'push')) this.#runs(W, d); on(what, d); }); W.home = start; W.whole = body; W.labels = labels; this.all.push(W); if (labels) { W.health = W.doll.health = new Health(labels, skeleton); this.world.all = true; } return W;
@@ -56,7 +56,7 @@ export class Ring {
   // What was hit in this step gives way: other boxes in the physics, other walls for everybody.
   #ruin() {
     for (const h of this.smashed.splice(0)) {
-      const e = this.houses.strike(h); if (!e) continue; if (e.gone.length || e.come.length) { for (const b of e.gone) this.world.raze(b); for (const b of e.come) this.world.build(b); for (const W of this.all) W.rebuilt(); for (const L of this.loose) L.wake(); }
+      const e = this.houses.strike(h); if (!e) continue; this.felt(e); if (e.gone.length || e.come.length) { for (const b of e.gone) this.world.raze(b); for (const b of e.come) this.world.build(b); for (const W of this.all) W.rebuilt(); for (const L of this.loose) L.wake(); }
       if (h.part && e.fell.length && !h.by.doll.holding && !h.by.doll.asleep) h.by.doll.push(h.part, scale(h.way, h.mass * h.fast * SMASH.through * max(.3, 1 - e.used / e.energy) / RULES.tick)); if (e.hole || e.fell.length) this.broke(e, h.by);
     }
   }
@@ -112,12 +112,14 @@ export class Ring {
   kill(W, cause, by = null) { W.ended = cause; W.endedAt = this.clock; W.health.dead ??= cause; W.on('dead', { cause, by }); if (W.mode !== 'gone') { W.knockOut(); W.asleep = Infinity; } }
   // After every step: he is as strong and as fast as his joints are, and goes down when his legs do not carry him any more.
   #suffer(W) {
-    const H = W.health; if (W.mode === 'gone') { if (!W.ended) this.kill(W, 'chasm'); return; } if (W.ended && (W.ended === 'chasm' || this.clock - W.endedAt > this.again)) { this.renew(W); return; } if (H.whole) return; W.doll.narrow(); W.gait = H.gait; W.lame = H.lame; if (H.lame && !W.ended && W.mode !== 'body') W.struck();
+    const H = W.health; if (W.mode === 'gone') { if (!W.ended) this.kill(W, 'chasm'); if (this.waits) W.wait = Infinity; return; } if (W.ended && !this.waits && (W.ended === 'chasm' || this.clock - W.endedAt > this.again)) { this.renew(W); return; } if (H.whole) return; W.doll.narrow(); W.gait = H.gait; W.lame = H.lame; if (H.lame && !W.ended && W.mode !== 'body') W.struck();
   }
   // A new fighter in his place, whole again. What was cut off the old one goes with him.
-  renew(W) {
-    for (const L of this.loose) if (L.of === W) L.end(); this.loose = this.loose.filter(L => !L.over); W.doll.end(); Object.assign(W.body, { hull: { ...W.whole.hull }, mass: { ...W.whole.mass }, solids: { ...W.whole.solids } }); this.#free(W); W.asleep = 0; W.ended = null; W.lame = false; W.gait = 1; W.energy = RULES.full; W.place(); W.doll = new Ragdoll(this.world, W.S, W.body, W.now, this.all.indexOf(W)); if (W.labels) W.health = W.doll.health = new Health(W.labels, W.S); W.on('renewed');
+  renew(W, start = null) {
+    for (const L of this.loose) if (L.of === W) L.end(); this.loose = this.loose.filter(L => !L.over); W.doll.end(); Object.assign(W.body, { hull: { ...W.whole.hull }, mass: { ...W.whole.mass }, solids: { ...W.whole.solids } }); if (start) W.ground.start = start; else this.#free(W); W.asleep = 0; W.ended = null; W.lame = false; W.gait = 1; W.energy = RULES.full; W.place(); W.doll = new Ragdoll(this.world, W.S, W.body, W.now, this.all.indexOf(W)); if (W.labels) W.health = W.doll.health = new Health(W.labels, W.S); W.on('renewed');
   }
+  // A new fight: everybody is whole and rested, and stands where he began. Houses stay as they are.
+  anew() { for (const W of this.all) { W.letGo(); W.place(W.home); this.renew(W, W.home); } this.struck.clear(); this.landed.clear(); }
   end() { for (const L of this.loose) L.end(); for (const W of this.all) W.end(); this.world.end(); }
 }
 

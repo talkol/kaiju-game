@@ -282,6 +282,9 @@ const facing = (at, wide, tall) => { const away = cameraPosition.sub(at), f = no
 const upright = (at, wide, tall, lean) => { const away = cameraPosition.sub(at), right = normalize(cross(vec3(0, 1, 0), vec3(away.x, 0, away.z))); return at.add(right.mul(positionGeometry.x.mul(wide))).add(vec3(0, positionGeometry.y.add(.5).mul(tall), 0)).add(lean.mul(positionGeometry.y.add(.5).pow(1.5))); };
 
 const BLOWS = 8, SLIDES = 24;      // how many blows against houses, and how many small clouds of a trail along one, can be seen at the same time
+// What has become of a house, as a text: the same text looks the same. Empty while it is whole.
+const ruined = H => (H.broken ? JSON.stringify([H.parts.map(P => [...P.top]), H.holes.map(h => [h.r, ...h.at])]) : '');
+
 export class Arena {
   // `flashes`: the light of sparks (flashes.js), which also falls on the dust.
   constructor(flashes) { this.flashes = flashes; this.group = new THREE.Group(); const sky = new THREE.DirectionalLight(0xa9bbe0, 1.5); sky.position.set(-.45, .8, -.75); this.group.add(sky, sky.target);      // the bright sky opposite the sun, so that he is not black from behind
@@ -295,7 +298,7 @@ export class Arena {
   // Everything that depends on the tier.
   set(id, T, camera) {
     this.clear(); const D = this.detail = T.arena, N = makeNoise(), glows = []; camera.layers.enable(1);
-    const S = new Shape(); this.runs = BUILDINGS.map((b, k) => { const from = S.many; building(S, b, k, D.fine); return [from, S.many - from]; }); streetThings(S, D, glows); this.wrecks = new Map(); this.city = this.add(S.geometry(), this.stone = this.#solid(N), { cast: D.fine > 0, receive: true });
+    const S = new Shape(); this.runs = BUILDINGS.map((b, k) => { const from = S.many; building(S, b, k, D.fine); return [from, S.many - from]; }); streetThings(S, D, glows); this.wrecks = new Map(); this.drawn = new Map(); this.city = this.add(S.geometry(), this.stone = this.#solid(N), { cast: D.fine > 0, receive: true });
     if (!D.fine) {      // Low: plain blocks that nobody sees throw the shadows, since its shadow map is too coarse for piers and window bands
       this.shade = this.add(this.#blocks(), new THREE.MeshBasicNodeMaterial({ colorWrite: false, depthWrite: false }), { cast: true });
     } else this.shade = null;
@@ -309,6 +312,7 @@ export class Arena {
   }
   // One house, as it is now. Whole houses are one mesh together with the street; a broken one leaves it and gets its own.
   #redraw(k, shade = true) {
+    this.drawn.set(k, ruined(this.houses.all[k]));
     const [from, n] = this.runs[k], M = this.wrecks.get(k), S = new Shape(); building(S, BUILDINGS[k], k, this.detail.fine, this.houses.all[k], this.born[k]); const g = S.geometry();
     if (M) { M.geometry.dispose(); M.geometry = g; } else { const I = this.city.geometry.index; I.array.fill(0, from, from + n); I.addUpdateRange(from, n); I.needsUpdate = true; this.wrecks.set(k, this.add(g, this.stone, { cast: this.detail.fine > 0, receive: true })); }
     if (shade && this.shade) { this.shade.geometry.dispose(); this.shade.geometry = this.#blocks(); } if (BUILDINGS[k].fire) { const [x, y] = this.hearth, P = this.houses.all[k].parts[0], a = Math.min(P.nx - 1, Math.floor((x - P.x + P.w / 2) / P.w * P.nx)); this.sunk = Houses.high(P, P.top[a]) < y + 6; }
@@ -320,6 +324,13 @@ export class Arena {
     const all = e.fell.reduce((s, f) => s + f[3] - f[2], 0), room = Math.floor(this.pieces * .6); for (const f of e.fell) this.#pieces(f, Math.max(3, Math.round(room * (f[3] - f[2]) / all)), e, B);
     const big = Math.min(1, all / 160), mid = [0, 1, 2].map(k => e.fell.reduce((s, f) => s + (f[k * 2] + f[k * 2 + 1]) / 2, 0) / e.fell.length); this.dusty?.([mid[0], Math.max(4, mid[1] * .5), mid[2]], [e.way[0] * .5, .9, e.way[2] * .5], 1 + big * 2); this.dusty?.([x, y, z], [out[0], .3, out[2]], .8 + big); this.broke?.([x, y + 4, z], [out[0], 0, out[2]], 1 + big); this.thump(mid[0], mid[2], 1.2 + big * 1.8); this.flying = this.now + 14; this.falling.push({ at: this.now + 1.5, x: mid[0], z: mid[2], power: 1.5 + big * 2 }); return big;
   }
+  // Shows the houses as `houses` has them, at once and with nothing in the air: for a replay, which begins with the houses as they were, and for the way back from one. What is drawn like that already is left alone.
+  show(houses) {
+    this.houses = houses; this.born ||= {}; let some = false;
+    for (const H of houses.all) if ((this.drawn.get(H.k) ?? '') !== ruined(H)) { this.born[H.k] = H.parts.map(P => Array.from(P.top, () => -99)); this.#redraw(H.k, false); some = true; } if (some && this.shade) { this.shade.geometry.dispose(); this.shade.geometry = this.#blocks(); } if (!this.sunk && this.embers) this.embers.value = 1;
+  }
+  // Nothing flies, falls or rolls any more: dust, crumbs, pieces of houses and ripples are gone.
+  still() { for (const v of [...this.hits, ...this.spots]) v.w = -99; this.falling = []; this.flying = this.calm = 0; const { from } = this.bits; for (let i = 3; i < from.array.length; i += 4) from.array[i] = -999; from.needsUpdate = true; }
   // The pieces of one column that falls: a floor for every storey, and the wall at its outer sides. Each falls as fast as things fall, turns over so that it lies flat when it lands, and crumbles after a few seconds.
   #pieces([x0, x1, y0, y1, z0, z1], many, e, B) {
     const { from, go, size, turn } = this.bits, r = Math.random, w = x1 - x0, d = z1 - z0; for (let k = 0; k < many; k++) {

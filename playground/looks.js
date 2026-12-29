@@ -12,7 +12,7 @@ export const LOOKS = {
 // Everything of a level in words, for the Details in Fighter. `T` is the tier: it can switch a costly effect off.
 const strength = v => v ? v === LOOKS.high.grain || v === LOOKS.high.bend ? 'Full' : 'Subtle' : 'Off';
 export const EFFECTS = [
-  { name: 'Depth of field', say: (L, T) => L.focus === 'never' ? 'Off' : !T.film ? 'Off in this tier' : `${L.focus === 'always' ? 'Always' : 'In cinematic pictures'}, ${T.film.focus} samples` },
+  { name: 'Depth of field', say: (L, T) => L.focus === 'never' ? 'Off' : !T.film ? 'Off in this tier' : `${L.focus === 'always' ? 'Always' : 'In replays'}, ${T.film.focus} samples` },
   { name: 'Motion blur', say: (L, T) => T.film ? `1/${Math.round(1 / L.shutter)} s, ${T.film.motion} samples` : 'Off in this tier' },
   { name: 'Lens flares', say: (L, T) => !L.flare ? 'Off' : !T.film ? 'Off in this tier' : `${L.flare < 1 ? 'Faint' : 'Full'}, ${T.film.flares} reflections` },
   { name: 'Film grain', say: L => strength(L.grain) },

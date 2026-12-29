@@ -47,7 +47,7 @@ export class Walker {
   random() { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; }
 
   // Back at the start, rested.
-  place({ x, z, face } = this.ground.start) { this.#ease(); this.doll?.sleep(); this.clip = null; this.tries = 0; this.mode = 'feet'; this.tired = null; this.stride = null; this.skid = null; this.root = [x, z]; this.face = face; this.rate = 0; this.tap = 0; this.speed = 0; this.go = [0, 0]; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; this.phase = 0; this.keep = null; this.feet = {}; for (const s of SIDES) this.feet[s] = { at: this.#to(this.root, this.#neutral(s)), face: this.face, weight: 0, lift: 0, pitch: 0, swing: false, done: 0 }; this.now = this.before = this.#pose(0); }
+  place({ x, z, face } = this.ground.start) { this.#ease(); this.#ended(); this.doll?.sleep(); this.clip = null; this.tries = 0; this.mode = 'feet'; this.tired = null; this.stride = null; this.skid = null; this.root = [x, z]; this.face = face; this.rate = 0; this.tap = 0; this.speed = 0; this.go = [0, 0]; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; this.phase = 0; this.keep = null; this.feet = {}; for (const s of SIDES) this.feet[s] = { at: this.#to(this.root, this.#neutral(s)), face: this.face, weight: 0, lift: 0, pitch: 0, swing: false, done: 0 }; this.now = this.before = this.#pose(0); }
   #neutral(s) { return sample(this.body.clips.idle, 0)['foot' + s]; }
   #to([x, z], [left, ahead], face = this.face) { const c = cos(face * RAD), s = sin(face * RAD); return [x + left * c + ahead * s, z - left * s + ahead * c]; }
   #dir(way, face) { return this.#to([0, 0], WAYS[way], face); }

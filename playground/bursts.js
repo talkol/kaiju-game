@@ -44,7 +44,7 @@ export class Bursts {
     const K = KINDS[kind], i = this.next, l = Math.hypot(...out) || 1; this.next = (i + 1) % SLOTS; const force = Math.min(1.5, .55 + power * .4), c = colour || K.colour;
     this.at[i].set(...at, this.now); this.out[i].set(out[0] / l, out[1] / l, out[2] / l, power); this.hue[i].set(...c, K.glow ?? 0); this.how[i].set(K.cone, K.speed[0] * force, K.speed[1] * force, K.over); this.body[i].set(K.wide * Math.min(1.6, .75 + power * .25), K.life, K.long ?? 0, K.steam ? 2 : K.shard ? 1 : K.milk ? -2 : K.lands ? -1 : 0); this.until = Math.max(this.until, this.now + K.over + K.life);
   }
-  clear() { this.until = 0; }
+  clear() { this.until = 0; for (const a of this.at) a.w = -99; }
   get busy() { return this.now < this.until; }
 
   // Moves the time on, in short steps, so that a pause does not make everything jump.

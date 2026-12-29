@@ -35,6 +35,9 @@ export function tumble(at, power, lands = false) {
   if (lands) { add(0, 'boom', .3 + .5 * power, .85 - .12 * power); add(70, 'rubble', .4 + .4 * power, .7); if (power > .4) add(420, 'rubble', .2 + .3 * power, .85); } else { add(0, 'crash', .3 + .5 * power, .95 - .15 * power); add(260, 'rubble', .3 + .4 * power, .8); if (power > .3) add(760, 'rubble', .2 + .4 * power, .68); }
 }
 
+// The picture jumps to another moment, as a replay does: nobody is heard for having moved there, and what was still to be heard is not.
+export function skip() { for (const who of all) who.ears?.forget(); blows.length = ruins.length = 0; }
+
 // Called with every picture.
 export function hear(stage) {
   const there = stage.fighters; if (!on || !ctx || !there.length) return; if (all.length !== there.length || all.some((w, i) => w.f !== there[i] || w.backdrop !== stage.backdrop)) { mixer.hush(ctx.currentTime); all = []; all.push(...there.map(f => meet(f, stage))); all.place = null; } const now = performance.now(), dt = (now - last) / 1000; last = now; if (ctx.state !== 'running' && !document.hidden && now - asked > 400) { asked = now; ctx.resume().catch(() => {}); }      // it slept, or a phone call or the lock screen took the sound away
