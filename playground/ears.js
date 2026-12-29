@@ -18,7 +18,7 @@ const JUMP = 14, LONG = .3;                     // he was put somewhere else if 
 export class Ears {
   // `shape` is his moves.json, `standing` his standing pose, `solids` the houses as in arena-plan.js, `ground(x, z)` says whether there is ground.
   constructor(shape, standing, { solids = [], ground = () => true } = {}) {
-    Object.assign(this, { shape, solids: solids.filter(s => s[4] > 7), ground }); this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); this.parts = {};
+    Object.assign(this, { shape, solids, ground }); this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); this.parts = {};
     // A foot has two parts that land one after the other: the heel and the toes.
     const S = new Skeleton(standing); for (const j of ORDER) { const all = shape.hull[j]; if (!j.startsWith('ankle')) { this.parts[j] = { j, points: all, mass: shape.mass[j] }; continue; }
       const up = all.map(p => add(S.at[j].pos, qrot(S.at[j].quat, p))), z = up.map(p => p[2]), mid = (max(...z) + min(...z)) / 2, side = j.slice(-2); for (const [k, on] of [['heel', p => p[2] <= mid], ['toes', p => p[2] > mid]]) this.parts[k + side] = { j, points: all.filter((_, i) => on(up[i])), mass: this.mass * .5 }; }

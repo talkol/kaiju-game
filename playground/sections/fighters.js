@@ -18,7 +18,7 @@ const VIEWS = { picture: 'Picture', front: 'Front', left: 'His left', back: 'Bac
 const ORBIT = { front: [0, 38], left: [90, 38], back: [180, 38], right: [-90, 38], fight: [205, 60, 300, 43, 37], head: [24, 74, 62, 73] };
 const PLACES = { dawn: 'City', arena: 'Ruined city', studio: 'Plain' }, SPOT = { x: 40, z: 16, face: 70 }, NEARER = .72;      // where he stands in the ruined city, and how much nearer the camera comes there: no house gets between him and any of the views
 // What the player can set off to look at it: a burst from one of his joints, or something heavy that hits the ground of the ruined city.
-const PLAY = { ...Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name])), thump: 'Shockwave' }, FROM = { sparks: ['elbow_l', 1.2], steam: ['shoulder_r', 1], spray: ['knee_l', .9], fluid: ['shoulder_l', 1.4], drip: ['elbow_l', 1.2], fire: ['shoulder_l', 1.2], smoke: ['shoulder_r', 1], scrap: ['shoulder_l', 1.2], glass: [null, 1.6] };
+const PLAY = { ...Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name])), thump: 'Shockwave' }, FROM = { sparks: ['elbow_l', 1.2], steam: ['shoulder_r', 1], spray: ['knee_l', .9], fluid: ['shoulder_l', 1.4], drip: ['elbow_l', 1.2], fire: ['shoulder_l', 1.2], smoke: ['shoulder_r', 1], scrap: ['shoulder_l', 1.2], dust: [null, 1.6], glass: [null, 1.6] };
 const options = o => Object.entries(o).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 const whole = n => Math.round(n).toLocaleString('en-US');
 

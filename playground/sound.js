@@ -17,7 +17,7 @@ for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) a
 function meet(f, stage) {
   const mine = { f, backdrop: stage.backdrop, ears: null }; (async () => {
     const { kind, folder } = await kindOf(f.id), [shape] = await Promise.all([json(new URL(`${folder}/moves.json`, HOME)), stage.backdrop === 'arena' && !plan ? import('./arena-plan.js').then(m => { plan = m; }) : 0]); if (!all.includes(mine)) return;
-    const city = stage.backdrop === 'arena' ? { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0 } : {}; mine.kind = kind; mine.cast = kind === 'kaiju' ? new Beast() : new Machine(); mine.cast.mix = kept(kind); mine.ears = new Ears(shape, f.info.poses.standing, city); bank?.load('shared', kind).catch(e => { failed = e; console.error(e); });
+    const city = stage.backdrop === 'arena' ? { solids: stage.houses?.solids || plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0 } : {}; mine.kind = kind; mine.cast = kind === 'kaiju' ? new Beast() : new Machine(); mine.cast.mix = kept(kind); mine.ears = new Ears(shape, f.info.poses.standing, city); bank?.load('shared', kind).catch(e => { failed = e; console.error(e); });
   })().catch(e => { failed = e; console.error(e); }); return mine;
 }
 // The player's settings (tune.js) for one who is heard. tune() is what the Sounds mode calls for every change: it is heard at once, and in every mode from then on.
@@ -28,12 +28,19 @@ const place = m => { const e = m.elements, v = i => unit([e[i], e[i + 1], e[i + 
 const blows = [];
 export function struck(f, { part, at, power }) { if (on && ctx) blows.push({ f, part: /^(ankle)/.test(part) ? 'shin' : part, on: 'body', power, speed: power * 13, at }); }
 
+// A house gives way at `at`, or what came down reaches the ground (`lands`). `power`: up to 1, how much of it. Made of the recordings that a crash into a house has, only deeper and more of them.
+const ruins = [];
+export function tumble(at, power, lands = false) {
+  if (!on || !ctx) return; const t = performance.now(), add = (after, sound, loud, pace) => ruins.push({ due: t + after, sound, loud: Math.min(1, loud), pace: pace * (.95 + Math.random() * .1), at });
+  if (lands) { add(0, 'boom', .3 + .5 * power, .85 - .12 * power); add(70, 'rubble', .4 + .4 * power, .7); if (power > .4) add(420, 'rubble', .2 + .3 * power, .85); } else { add(0, 'crash', .3 + .5 * power, .95 - .15 * power); add(260, 'rubble', .3 + .4 * power, .8); if (power > .3) add(760, 'rubble', .2 + .4 * power, .68); }
+}
+
 // Called with every picture.
 export function hear(stage) {
   const there = stage.fighters; if (!on || !ctx || !there.length) return; if (all.length !== there.length || all.some((w, i) => w.f !== there[i] || w.backdrop !== stage.backdrop)) { mixer.hush(ctx.currentTime); all = []; all.push(...there.map(f => meet(f, stage))); all.place = null; } const now = performance.now(), dt = (now - last) / 1000; last = now; if (ctx.state !== 'running' && !document.hidden && now - asked > 400) { asked = now; ctx.resume().catch(() => {}); }      // it slept, or a phone call or the lock screen took the sound away
   if (!all.some(w => w.ears) || ctx.state !== 'running') return;
   const c = stage.camera.matrixWorld.elements, P = PLACES[stage.sounds ?? stage.backdrop] ?? PLACES.dawn, when = ctx.currentTime + .005; mixer.listen([c[12], c[13], c[14]], unit([c[0], c[1], c[2]])); if (all.place !== P) { all.place = P; mixer.echo.gain.setTargetAtTime(P.echo, when, .2); }
-  all.forEach((who, i) => { if (!who.ears) return; const at = {}; for (const j of ORDER) at[j] = place(who.f.joints[j].matrixWorld); const heard = who.ears.listen(at, dt); heard.hits.push(...blows.filter(b => b.f === who.f)); const out = who.cast.react(heard, at, Math.min(dt, .1)); mixer.apply(out, who.kind, when, i ? i + ':' : ''); who.heard = heard; who.out = out; }); blows.length = 0; mixer.wind(P.wind, when);
+  all.forEach((who, i) => { if (!who.ears) return; const at = {}; for (const j of ORDER) at[j] = place(who.f.joints[j].matrixWorld); const heard = who.ears.listen(at, dt); heard.hits.push(...blows.filter(b => b.f === who.f)); const out = who.cast.react(heard, at, Math.min(dt, .1)); if (!i) for (let k = ruins.length; k--;) if (ruins[k].due <= now) { const { sound, loud, pace, at } = ruins.splice(k, 1)[0]; out.plays.push({ sound, loud, pace, at, dull: 0, bus: 'hits' }); } mixer.apply(out, who.kind, when, i ? i + ':' : ''); who.heard = heard; who.out = out; }); blows.length = 0; mixer.wind(P.wind, when);
 }
 // When no more pictures come, because the page rests or the mode was closed, it falls silent, and a little later the sound system sleeps too.
 setInterval(() => { if (!ctx || ctx.state !== 'running') return; const quiet = performance.now() - last; if (quiet > 350) mixer.hush(ctx.currentTime); if (quiet > 5000 || document.hidden && quiet > 800) ctx.suspend().catch(() => {}); }, 200);

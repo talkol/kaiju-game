@@ -6,6 +6,9 @@ import { RAD, abs, add, cos, floor, max, min, qrot, sin } from './turns.js';
 
 const ROUND = 72, SINES = Float32Array.from({ length: ROUND }, (_, i) => sin(i * 360 / ROUND * RAD)), COSINES = Float32Array.from({ length: ROUND }, (_, i) => cos(i * 360 / ROUND * RAD)), RINGS = Array.from({ length: ROUND }, (_, i) => [sin(i * 360 / ROUND * RAD), cos(i * 360 / ROUND * RAD)]), WAYS = RINGS.filter((_, i) => i % 3 === 0);      // directions as [x, z], from +z towards +x
 
+// The heights for which a walker works out in advance how much room he needs: those of other fighters' parts, and of what is left of a broken house.
+export const ROOFS = [10, 20, 32, 45, 60, 90];
+
 // The points of a part that lie below a roof, and where its edges go through the height of the roof.
 export function below(points, roof) {
   const low = points.filter(p => p[1] <= roof); if (!low.length || low.length === points.length) return low; const out = [...low];

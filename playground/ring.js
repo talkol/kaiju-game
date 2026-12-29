@@ -21,18 +21,40 @@ export const HARM = { fall: 6, rise: 12, self: 15, own: .35, bump: 6, trip: 120,
 // `rises`: the same for one who is getting up, which he does by his own strength.
 export const HEAVY = { up: 3.5, rises: 9, away: 10, ground: .6 };
 
+// What breaks a house (houses.js). `run`: so much of what a running fighter carries goes into the house he runs into. `walk` and `skid`: what one who walks or slides into it does, in megajoules, so that a wall gives way to somebody who keeps pushing.
+// `least`: slower than this, in m/s, a part of him that lands on a house does nothing to it. `again`: seconds until the same part can break something again. `through`: a part that broke what was in its way keeps this share of its speed.
+export const SMASH = { run: .17, walk: 90, skid: 160, least: 6, again: .35, through: .5 };
+
 export class Ring {
-  constructor(J, ground) { this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.all = []; this.loose = []; this.again = Infinity; }      // `again`: so many seconds after his end a new fighter stands in his place
+  // `ground`: the rim, the solid boxes and inside(x, z), and with `houses` (houses.js) those boxes can break. `broke(what, who)` then hears of it.
+  constructor(J, ground) { this.houses = ground.houses || null; if (this.houses) ground = { ...ground, solids: this.houses.solids }; this.smashed = []; this.broke = () => {}; this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.world.all = !!this.houses; this.all = []; this.loose = []; this.again = Infinity; }      // `again`: so many seconds after his end a new fighter stands in his place
   // Another fighter, at his own start. `on` hears what happens to him, as in walker.js, and with `labels` also `hurt`, `cut` and `dead`. Without them nothing hurts him.
   add(skeleton, body, start, on, labels = null) {
-    const own = { ...body, hull: { ...body.hull }, mass: { ...body.mass }, solids: { ...body.solids } }, W = new Walker(this.J, skeleton, own, { ...this.ground, start, world: this.world, group: this.all.length }, on); W.home = start; W.whole = body; W.labels = labels; this.all.push(W); if (labels) { W.health = W.doll.health = new Health(labels, skeleton); this.world.all = true; } return W;
+    const own = { ...body, hull: { ...body.hull }, mass: { ...body.mass }, solids: { ...body.solids } }, W = new Walker(this.J, skeleton, own, { ...this.ground, start, world: this.world, group: this.all.length }, (what, d = {}) => { if (this.houses && !d.other && (what === 'hit' || what === 'push')) this.#runs(W, d); on(what, d); }); W.home = start; W.whole = body; W.labels = labels; this.all.push(W); if (labels) { W.health = W.doll.health = new Health(labels, skeleton); this.world.all = true; } return W;
   }
   // Who comes back from the chasm stands where he began, or, if someone is there, where another one began.
   #free(W) { const from = S => Math.min(...this.all.filter(o => o !== W && o.mode !== 'gone').map(o => Math.hypot(o.root[0] - S.x, o.root[1] - S.z))); if (this.all.length > 1 && from(W.home) < 75) W.ground.start = this.all.map(o => o.home).reduce((a, b) => from(b) > from(a) ? b : a); else W.ground.start = W.home; }
   // One step of the simulation for all of them: what each one wants, one step of the physics, and what came of it.
   step() {
     for (const W of this.all) { if (W.mode === 'gone') this.#free(W); W.meet(this.all); if (W.health && !W.company) W.company = W.health.hanging.length > 0 || this.loose.some(L => hypot(L.at[0] - W.root[0], L.at[2] - W.root[1]) < 60); this.#watch(W); } for (const W of this.all) W.start(); this.clock += RULES.tick; this.world.met.length = 0;
-    if (this.all.some(W => W.bodily) || this.loose.some(L => L.awake)) { this.world.step(RULES.tick); for (const W of this.all) this.#weigh(W); } this.#blows(); for (const W of this.all) W.finish(); for (const W of this.all) if (W.health) this.#suffer(W); for (const L of this.loose) L.step(RULES.tick); if (this.loose.some(L => L.over)) this.loose = this.loose.filter(L => !L.over);
+    if (this.all.some(W => W.bodily) || this.loose.some(L => L.awake)) { this.world.step(RULES.tick); for (const W of this.all) this.#weigh(W); } this.#blows(); for (const W of this.all) W.finish(); for (const W of this.all) if (W.health) this.#suffer(W); for (const L of this.loose) L.step(RULES.tick); if (this.loose.some(L => L.over)) this.loose = this.loose.filter(L => !L.over); if (this.smashed.length) this.#ruin();
+  }
+  // He runs, slides or walks into a house, with the wall that is ahead of him.
+  #runs(W, { way, power = 0, speed = 0 }) {
+    const from = [W.root[0], 8, W.root[1]], l = way ? hypot(...way) : 0, ahead = l > .01 ? add(from, [way[0] / l * 14, 0, way[1] / l * 14]) : from, wall = this.houses.nearest(ahead, 45); if (!wall) return; const go = l > .01 ? [way[0] / l, 0, way[1] / l] : sub(wall.at, from);
+    this.smashed.push({ at: wall.at, way: go, energy: speed ? SMASH.run * W.doll.mass * speed * speed / 2000 : power >= 2 ? SMASH.skid : SMASH.walk, by: W });
+  }
+  // A part of him meets a wall or a roof: a strike, or a fall. On his feet his arms only feel their way along a wall.
+  #smash(m, W, first) {
+    const { at, n, speed } = m, part = (first ? m.A : m.B).part, fast = abs(speed), strikes = W.strikes; if (fast < SMASH.least || at[1] < 1.5 && abs(n[1]) > .7 || !strikes && W.mode !== 'body' || !this.houses.nearest(at, 3)) return; const key = this.all.indexOf(W) + part + 'smashes'; if (this.clock - (this.struck.get(key) ?? -9) < SMASH.again) return; this.struck.set(key, this.clock);
+    const behind = first ? m.ma : m.mb, mass = strikes ? min(W.body.mass[part], behind * BLOWS.arm) : behind, way = scale(n, first ? 1 : -1); this.smashed.push({ at, way, energy: (strikes ? BLOWS.share : 1) * mass * fast * fast / 2000, by: W, part, fast, mass });
+  }
+  // What was hit in this step gives way: other boxes in the physics, other walls for everybody.
+  #ruin() {
+    for (const h of this.smashed.splice(0)) {
+      const e = this.houses.strike(h); if (!e) continue; if (e.gone.length || e.come.length) { for (const b of e.gone) this.world.raze(b); for (const b of e.come) this.world.build(b); for (const W of this.all) W.rebuilt(); for (const L of this.loose) L.wake(); }
+      if (h.part && e.fell.length && !h.by.doll.holding && !h.by.doll.asleep) h.by.doll.push(h.part, scale(h.way, h.mass * h.fast * SMASH.through * max(.3, 1 - e.used / e.energy) / RULES.tick)); if (e.hole || e.fell.length) this.broke(e, h.by);
+    }
   }
   // Keeps his whole weight from being thrown about (HEAVY). All of him loses the same speed, so his pose and his turning stay as they are.
   #weigh(W) {
@@ -62,7 +84,7 @@ export class Ring {
   }
   // Falls, houses, his own limbs, and what lies about. Steps do not count, and neither does what he does slowly.
   #knock(m, one, two) {
-    const W = one || two, mine = one ? m.A : m.B, other = one ? m.B : m.A, fast = abs(m.speed); if (!W?.health || W.mode === 'gone') return;
+    const W = one || two, mine = one ? m.A : m.B, other = one ? m.B : m.A, fast = abs(m.speed); if (this.houses && W && !other && W.mode !== 'gone') this.#smash(m, W, !!one); if (!W?.health || W.mode === 'gone') return;
     if (other?.loose) { if (W.mode === 'feet' && W.speed > RULES.crash && other.loose.mass > HARM.trip && /^(hip|knee|ankle)/.test(mine.part)) { W.on('trip', { x: m.at[0], z: m.at[2] }); W.struck(); } return; }
     if (one && two) { if (fast > HARM.self && this.clock - (W.hitAt ?? -9) > HARM.after && !this.#soon(this.all.indexOf(W) + mine.part + 'on' + other.part)) this.#harm(W, m.A.part, W, m.B.part, m, this.#over(this.#both(m), fast, HARM.self) * HARM.own, true); return; }
     const down = W.mode === 'body', house = abs(m.n[1]) < .7, from = down && W.state === 'rising' ? HARM.rise : HARM.fall; if (fast < from || !down && !house && mine.part.startsWith('ankle') || !down && !W.strikes) return; if (this.#soon(this.all.indexOf(W) + mine.part + (house ? 'house' : 'ground'))) return;

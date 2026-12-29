@@ -4,7 +4,7 @@
 // On his feet he goes stride by stride. A stride ends when a foot lands, and only then the next one is decided. The clips from moves.json give the pose,
 // but where the feet stand is decided here: a foot on the ground stays where it landed until it lifts. When he falls, a body in the physics engine takes
 // over (ragdoll.js), and getting up is that body's own work (balance.js).
-import { ARMS, Ragdoll, World } from './ragdoll.js'; import { Room, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, surge, swung } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach } from './puppet.js'; import { SIDES } from './skeleton.js';
+import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, surge, swung } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach } from './puppet.js'; import { SIDES } from './skeleton.js';
 import { RAD, abs, add, atan2, blend, cos, dot, ease, exp, floor, heading, hypot, max, min, qexp, qinv, qmix, qmul, qnorm, qrot, scale, sin, sub, turnY, within } from './turns.js';
 
 export const WAYS = { ahead: [0, 1], back: [0, -1], left: [1, 0], right: [-1, 0] };
@@ -16,7 +16,7 @@ export const RULES = {
   quicken: 14, slow: 6,                                   // how fast he picks up speed and drops back to a walk, m/s²
   grip: [.56, .92],                                       // how hard his feet brake when he stops from a run, against what would tip him over. Differs every time
   turn: { walk: 14, run: 9, spot: 15, gather: 22, tap: 10 },      // how fast he turns while he walks, runs and stands (degrees a second), how fast he picks that up (degrees a second, every second), and how far a tap turns him (degrees)
-  crash: 15, room: .8, deep: .6, crush: 1, stub: 4,        // from this speed he falls when he hits a building; how much room he leaves beside one, how deep his body may be in a wall before it stops him, how deep an arm at a run, and how far from where it comes down a wall may push his foot at a run, in metres
+  crash: 15, room: .8, deep: .6, crush: 1, stub: 4, push: 1.6,        // from this speed he falls when he hits a building; how much room he leaves beside one, how deep his body may be in a wall before it stops him, how deep an arm at a run, how far from where it comes down a wall may push his foot at a run, in metres, and how many seconds apart he pushes against a house that he keeps walking into
   tread: .32,                                             // half the width of a foot, as a share of its length
   off: 8, aside: 18,                                       // how far he moves off in a stride where he has less room than that, and at most in his last stride or where he turns, in metres
   feel: 7,                                                // from this distance his arms feel a wall, in metres
@@ -27,8 +27,6 @@ export const RULES = {
   gone: -75, back: 3,                                     // below this height he has fallen into the chasm; and after how long he stands at the start again
 };
 
-// How high the parts of another fighter count, in steps, because the room he needs is worked out for each height of roof.
-const ROOFS = [10, 20, 32, 45, 60, 90];
 // What of him needs room beside a wall, and what must not go into one. His arms feel walls by themselves.
 const TRUNK = ORDER.filter(j => !j.startsWith('elbow')), BODY = ORDER.filter(j => !ARMS.includes(j));
 
@@ -43,6 +41,8 @@ export class Walker {
     const roofs = [...new Set([...this.walls.map(w => w[4]), ...(ground.world ? ROOFS : [])])]; this.ahead = ['run', 'pass', 'walk'].flatMap(kind => ['right', 'left', 'back', 'ahead'].map(way => [kind, way])).concat([['idle', 'ahead']]).flatMap(([kind, way]) => [...roofs.map(r => () => this.#room(kind, way).reach(r)), () => this.#room(kind, way)]);
     this.doll = new Ragdoll(this.world, skeleton, body, this.now, ground.group);
   }
+  // A house has changed (houses.js). What he is in already does not count as something he walks into.
+  rebuilt() { this.houses = this.ground.solids.filter(s => s[4] > 7); this.walls = [...this.houses, ...this.walls.filter(w => w.of)]; this.crushed = null; if (this.mode !== 'body' && this.mode !== 'gone') this.deep = this.#depths(this.now); }
   end() { this.doll.sleep(); if (!this.ground.world) this.world.end(); }
   random() { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; }
 
@@ -112,7 +112,7 @@ export class Walker {
 
   #begin(want, foot) {
     const s = { kind: 'go', way: want.way, run: false, u: 0, foot, first: !this.stride || this.stride.kind === 'close', mixed: this.mixed, weights: { _l: this.feet._l.weight, _r: this.feet._r.weight } }; if (want.run) { if (this.#pay()) s.run = true; else this.#tire(); } this.#plan(s);
-    if (this.#blocked(s)) { if (this.stride?.kind === 'go') return this.#close(foot); this.stride = null; this.pending = null; this.speed = 0; this.go = [0, 0]; if (this.turning || abs(this.rate) > 1 || this.#tight()) return this.#close(foot); if (this.clock - this.nudged > 1.5) this.#stagger(s.dir, -3); this.nudged = this.clock; return; }
+    if (this.#blocked(s)) { if (this.stride?.kind === 'go') return this.#close(foot); this.stride = null; this.pending = null; this.speed = 0; this.go = [0, 0]; if (this.turning || abs(this.rate) > 1 || this.#tight()) return this.#close(foot); if (this.clock - this.nudged > 1.5) { this.#stagger(s.dir, -3); this.pushed = this.clock - 9; } if (this.clock - (this.pushed ?? -9) > RULES.push) { this.pushed = this.clock; this.on('push', { x: this.root[0], z: this.root[1], way: s.dir }); } this.nudged = this.clock; return; }
     this.stride = s; if (this.pending === want) this.pending = null;
   }
   // The last stride: the other foot comes up beside the one that stands. Turning where he stands is one such stride after the other.
@@ -200,11 +200,11 @@ export class Walker {
     // His body meets a building: running he falls, walking he stops.
     const wall = s?.kind === 'go' && this.stride === s && this.#against(p); if (wall && !s.wedged) {
       if (this.speed > RULES.crash) return this.#crash(wall);
-      this.root = start; this.go = [0, 0]; this.on('hit', { x: start[0], z: start[1], power: .8 }); this.#stagger(s.dir, -4); this.keep = { pose: this.now, time: .45, left: .45 }; this.#stop(s); p = this.#along(this.#pose(0), 0);
+      this.root = start; this.go = [0, 0]; this.on('hit', { x: start[0], z: start[1], power: .8, way: s.dir }); this.#stagger(s.dir, -4); this.keep = { pose: this.now, time: .45, left: .45 }; this.#stop(s); p = this.#along(this.#pose(0), 0);
     } this.#feel(p, dt, () => { if (this.crushed) this.#crash(this.crushed); });
   }
   // He runs into a house, or into the other fighter, whom it throws down too: from there on both are bodies, and how they meet is up to the physics.
-  #crash(wall) { const other = wall.of; this.crushed = null; this.on(other ? 'clash' : 'hit', { x: this.root[0], z: this.root[1], power: 2.5, other }); this.#fall('crash'); other?.struck(); }
+  #crash(wall) { const other = wall.of; this.crushed = null; this.on(other ? 'clash' : 'hit', { x: this.root[0], z: this.root[1], power: 2.5, other, way: [...this.go], speed: this.speed }); this.#fall('crash'); other?.struck(); }
   struck() { if (this.mode !== 'body' && this.mode !== 'gone') this.#fall('struck'); }
   // He runs into something at walking speed: the foot comes down where it is, and he stands.
   #stop(s) { const F = this.feet[s.foot], other = s.foot === '_l' ? '_r' : '_l'; this.speed = 0; if (F.swing) { F.swing = false; F.done = 0; this.#close(s.foot); this.stride.u = .3; } else this.#close(s.foot); const o = this.feet[other]; o.swing = false; o.done = 0; }

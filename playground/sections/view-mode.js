@@ -11,7 +11,8 @@ import { WalkView } from './walking-view.js';
 import { Cinema } from '../cinema.js';
 import { Knocks } from '../knocks.js';
 import { talking } from '../dialog.js';
-import { struck } from '../sound.js';
+import { struck, tumble } from '../sound.js';
+import { Houses } from '../houses.js';
 import { Wounds } from '../wounds.js';
 import { DIALOG, controlMode } from './control-mode.js';
 
@@ -38,7 +39,7 @@ const page = mode => `
 export async function openView(main, mode) {
   main.innerHTML = page(mode) + (mode.control ? DIALOG : ''); const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; if (!TIERS[S.tier]) S.tier = 'high';
   const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); }, tell = text => { if ($('say').textContent !== text) $('say').textContent = text; };
-  const canvas = $('picture'), stage = new Stage(canvas), view = new WalkView(plan.SOLIDS), cinema = new Cinema(view.camera, plan.SOLIDS); const cast = mode.cast(S).map(m => ({ ...m, W: null, K: null, shown: null })), me = cast[0]; let film = false, closed = false, W = null, ring = null, until = 0, last = 0, spare = 0, seen = null, control = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
+  const canvas = $('picture'), stage = new Stage(canvas), houses = stage.houses = new Houses(plan.BUILDINGS), view = new WalkView(houses.solids), cinema = new Cinema(view.camera, houses.solids); const cast = mode.cast(S).map(m => ({ ...m, W: null, K: null, shown: null })), me = cast[0]; let film = false, closed = false, W = null, ring = null, until = 0, last = 0, spare = 0, seen = null, control = null; const wake = (ms = 20000) => { until = Math.max(until, performance.now() + ms); };
   const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
 
   // ---- What the player does
@@ -109,6 +110,11 @@ export async function openView(main, mode) {
     const at = [x, y, z], back = way.map(v => -v), power = within(Math.sqrt(energy / 300), .15, 2.2); if (b.steel && (a.steel || !mode.harm)) stage.burst('sparks', { at, out: back, power: power * (mode.harm ? .5 : .8) }); if (power > .7 && !mode.harm) for (const kind of b.shown.info.loses || []) if (kind !== 'sparks') stage.burst(kind, { at, out: back, power: power * .5, colour: kind === 'fluid' ? b.shown.info.blood : undefined });
     struck(a.shown, { part, at, power }); struck(b.shown, { part: on, at, power }); view.thump(power * .6); if (film) cinema.thump(power * .6); if (a === me) tell(out ? `${b.name} is knocked out` : `He hits ${b.name}`); else if (b === me) tell(`${a.name} hits him`);
   };
+  // A house gives way: a hole, or a part of it comes down (houses.js). `by` is the walker who did it.
+  const wreck = (e, by) => {
+    const big = stage.arena?.wreck(houses, e) ?? 0, near = W ? within(1.2 - Math.hypot(e.at[0] - W.root[0], e.at[2] - W.root[1]) / 300, .15, 1) : 1, power = e.fell.length ? .5 + big : .2; tumble(e.at, e.fell.length ? .35 + big * .65 : .12); view.thump(power * near); if (film) cinema.thump(power * near); wake(9000);
+    if (e.fell.length) tell(`${by === W ? 'He' : cast.find(m => m.W === by)?.name ?? 'He'} ${stands(e.house) ? 'breaks a part of a house down' : 'brings a house down'}`);
+  }, stands = k => houses.all[k].parts.some(P => P.top.some(t => t > 0));
   const state = () => { if (!W) return ''; if (W.mode === 'gone') return 'Fallen into the chasm'; if (W.mode === 'skid') return W.skid.step > 0 ? 'Catching himself' : 'Sliding'; if (W.mode === 'body') return W.asleep > 0 ? 'Knocked out' : W.state === 'rising' ? 'Getting up' : W.down ? 'Down: press a step' : 'Falling'; if (W.mode === 'act' || W.mode === 'shift') return W.moves ? 'Moving' : 'Holding a pose'; return !W.stride ? 'Standing' : W.stride.kind === 'close' && Math.abs(W.rate) > 2 ? 'Turning' : W.speed > W.facts['walk-ahead'].speed * 1.25 ? 'Running' : 'Walking'; };
   // His opponent, for the cameras.
   const foe = () => { const o = cast[1]?.W; return o && o.mode !== 'gone' ? { at: [o.now.pelvis[0], o.now.pelvis[2]], top: o.mode === 'body' ? within(o.now.pelvis[1] * 1.9, 24, o.tall * HEAD) : o.tall * HEAD } : null; };
@@ -135,12 +141,12 @@ export async function openView(main, mode) {
   try {
     const people = await Fighter.list(); for (const m of cast) { const p = people.find(p => p.id === m.id && p.ready) || people.find(p => p.ready); Object.assign(m, { id: p.id, name: p.name, steel: p.kind === 'jaeger' }); } say(`Preparing ${TIERS[S.tier].name}`);
     const [{ Ring }, { load }, { Skeleton }, { readLabels }] = await Promise.all([import('../ring.js'), import('../ragdoll.js'), import('../skeleton.js'), import('../labels.js')]), [J] = await Promise.all([load(), ...cast.map(async m => { [m.shown, m.moves, m.labels] = await Promise.all([Fighter.load(m.id, S.tier), Fighter.moves(m.id), mode.harm ? Fighter.labels(m.id) : null]); if (closed) m.shown.dispose(); else { shut.push(() => m.shown.dispose()); m.shown.pose('standing'); } })]); if (closed) return close;
-    ring = new Ring(J, { rim: plan.EDGE, solids: plan.SOLIDS, inside: plan.inside }); if (mode.harm) ring.again = mode.harm; shut.push(() => { const r = ring; W = ring = null; for (const m of cast) m.W = null; r.end(); });
-    for (const m of cast) { m.W = ring.add(new Skeleton(m.shown.info.poses.standing), m.moves, m.start, heard(m), m.labels && readLabels(m.labels)); if (m.labels) { m.wounds = new Wounds(m.shown, m.steel); shut.push(() => m.wounds.dispose()); } m.K = new Knocks(m.W.body, m.shown.info.poses.standing, { solids: plan.SOLIDS, ground: (x, z) => plan.inside(x, z) > 0, steel: m.steel }); } W = me.W;
-    await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); }); if (closed) return close; stage.show(...cast.map(m => m.shown)); stage.set({ tier: S.tier, backdrop: 'arena', camera: view.camera, look: S.look }); fit(); view.foe = cinema.foe = foe(); view.jump(eye(), W.face); const unseen = cast.filter(m => m.wounds).map(m => m.wounds.warm()); for (const u of unseen) stage.scene.add(u.group);
+    ring = new Ring(J, { rim: plan.EDGE, houses, inside: plan.inside }); ring.broke = wreck; if (mode.harm) ring.again = mode.harm; shut.push(() => { const r = ring; W = ring = null; for (const m of cast) m.W = null; r.end(); });
+    for (const m of cast) { m.W = ring.add(new Skeleton(m.shown.info.poses.standing), m.moves, m.start, heard(m), m.labels && readLabels(m.labels)); if (m.labels) { m.wounds = new Wounds(m.shown, m.steel); shut.push(() => m.wounds.dispose()); } m.K = new Knocks(m.W.body, m.shown.info.poses.standing, { solids: houses.solids, ground: (x, z) => plan.inside(x, z) > 0, steel: m.steel }); } W = me.W;
+    await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); }); if (closed) return close; stage.show(...cast.map(m => m.shown)); stage.set({ tier: S.tier, backdrop: 'arena', camera: view.camera, look: S.look }); stage.arena.landed = f => { tumble([f.x, 2, f.z], within(f.power / 3.5, 0, 1), true); const near = within(1.2 - Math.hypot(f.x - W.root[0], f.z - W.root[1]) / 300, .15, 1); view.thump(f.power * .4 * near); if (film) cinema.thump(f.power * .4 * near); }; fit(); view.foe = cinema.foe = foe(); view.jump(eye(), W.face); const unseen = cast.filter(m => m.wounds).map(m => m.wounds.warm()); for (const u of unseen) stage.scene.add(u.group);
     if (mode.control) { control = await controlMode(main, { stage, me, foe: cast[1], wear, closed: back, tell }); shut.push(() => control.dispose()); if (closed) return close; await control.warm(); if (closed) return close; $('take').hidden = false; } draw(TICK); await stage.finish(); for (const u of unseen) u.off(); say(''); if (closed) return close;
   } catch (e) { console.error(e); say(`${mode.name} did not load. ${e.message}`, true); return close; }
   const watch = new ResizeObserver(() => { fit(); wake(); }); watch.observe(canvas); shut.push(() => watch.disconnect()); const clock = setInterval(() => { if (W?.mode === 'body') tell(state()); }, 150); shut.push(() => clearInterval(clock)); wake(); stage.renderer.setAnimationLoop(frame);
-  window[mode.handle] = { stage, view, cinema, roll, S, W, K: me.K, cast, ring, control, take, share: () => spare, advance, draw, state, heard: heard(me), wake, stop: () => stage.renderer.setAnimationLoop(null), go: () => stage.renderer.setAnimationLoop(frame) }; shut.push(() => delete window[mode.handle]);      // for tools and the console
+  window[mode.handle] = { stage, houses, view, cinema, roll, S, W, K: me.K, cast, ring, control, take, share: () => spare, advance, draw, state, heard: heard(me), wake, stop: () => stage.renderer.setAnimationLoop(null), go: () => stage.renderer.setAnimationLoop(frame) }; shut.push(() => delete window[mode.handle]);      // for tools and the console
   return close;
 }

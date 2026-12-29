@@ -18,6 +18,7 @@ export const KINDS = {
   drip:   { name: 'Dripping blood',  cone: .30, speed: [.4, 3.5], over: 2.2, life: 9,  wide: 1.1, long: .11, share: 1,   colour: [.05, .42, 3.0], tone: .12, glow: .4, lands: true },
   fire:   { name: 'Explosion',       cone: 1.5, speed: [8, 34],  over: .14, life: 2.1, wide: 3.9, steam: true, share: .35, colour: [.060, .056, .052], glow: 1, light: { colour: [1, .50, .16], power: 1900, reach: 100, lasts: .40, off: 7 } },
   smoke:  { name: 'Smoke',           cone: .55, speed: [3, 13],  over: 2.4, life: 5.6, wide: 2.9, steam: true, share: .35, colour: [.050, .048, .047] },
+  dust:   { name: 'Dust',            cone: 1.5, speed: [5, 30],  over: .55, life: 6.5, wide: 4.6, steam: true, share: .35, colour: [.235, .205, .175] },
   scrap:  { name: 'Scrap metal',     cone: 1.1, speed: [6, 26],  over: .12, life: 6,   wide: .80, long: 0,   share: 1,   colour: [.17, .16, .15], glow: 0, shard: true },
   glass:  { name: 'Glass',           cone: .95, speed: [3, 15],  over: .22, life: 5.5, wide: .95, long: 0,   share: 1,   colour: [.34, .42, .48], glow: 0, shard: true },
 };

@@ -18,6 +18,8 @@ export class Loose {
     this.read(); this.before = this.now;
   }
   get awake() { return !this.over && this.off.some(o => o.body.IsActive()); }
+  // What it lies on may be gone.
+  wake() { if (!this.over) for (const o of this.off) this.world.bodies.ActivateBody(o.body.GetID()); }
   get big() { return this.mass > 120; }
   // The place and turn of each part, for the drawing: { joint: { pos, quat } }.
   read() { this.now = Object.fromEntries(this.off.map(o => { const p = o.body.GetPosition(), q = o.body.GetRotation(); return [o.j, { pos: [p.GetX(), p.GetY(), p.GetZ()], quat: [q.GetX(), q.GetY(), q.GetZ(), q.GetW()] }]; })); return this; }
