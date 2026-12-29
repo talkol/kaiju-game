@@ -1,6 +1,6 @@
 # Kaiju game
 
-The game, served by GitHub Pages at https://jaegervskaiju.com/. There is nothing to play yet.
+The game, served by GitHub Pages at https://jaegervskaiju.com/. There is no finished game yet, so the front page opens the playground.
 
 The playground, where the game's mechanics are tried one by one, is at https://jaegervskaiju.com/playground/.
 
