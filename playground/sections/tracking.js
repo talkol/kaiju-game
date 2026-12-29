@@ -41,6 +41,9 @@ export class Tracking {
   #still(a, b) { return ORDER.every(j => a[j].quat.every((v, i) => abs(v - b[j].quat[i]) < 1.5e-4)) && a.pelvis.pos.every((v, i) => abs(v - b.pelvis.pos[i]) < .004); }
   #differ(pose) { const R = this.real.take(pose), P = this.C.puppet; return new Set(ORDER.filter(j => apart(P.s[j], R.s[j]) > SAME || j === 'pelvis' && abs(round(P.face - R.face)) * 57.3 > SAME)); }
 
+  // The player has said how all of him should be, so nothing follows any more.
+  all() { if (!this.limbs) this.moving = new Set(ORDER); }
+
   // The player has moved him in the Joints mode; `was` is the state before. What he has turned back to where it is in the fight follows again.
   moved(was) {
     const P = this.C.puppet, legs = CARRY.has(P.by) || !this.goes(); this.real.back(was); this.real.clamp(); was = this.real.mark();      // that his joints now keep to their limits is not the player's doing

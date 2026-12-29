@@ -42,3 +42,7 @@ export const HANDLES = {
     ['ankle' + s]: { name: side + ' ankle', joint: 'ankle' + s, move: 'twist', pull: ['ankle' + s, 'ankle' + s] },
   })),
 };
+
+// Standing upright with straight limbs, arms and legs a little out: how every joint is turned against the one before it. `arms` and `legs`: how far out, in degrees. The soles are flat on the ground.
+export const APOSE = { arms: 35, legs: 8 };
+export function upright(arms = APOSE.arms, legs = APOSE.legs) { const about = deg => [0, 0, Math.sin(deg * Math.PI / 360), Math.cos(deg * Math.PI / 360)], out = Object.fromEntries(ORDER.map(j => [j, [0, 0, 0, 1]])); for (const [s, way] of [['_l', 1], ['_r', -1]]) { out['shoulder' + s] = about(arms * way); out['hip' + s] = about(legs * way); out['ankle' + s] = about(-legs * way); } return out; }

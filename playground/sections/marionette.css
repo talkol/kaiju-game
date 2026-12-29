@@ -24,7 +24,7 @@
 .mr > * { pointer-events: auto; } .mr-room { grid-area: room; pointer-events: none; }
 .mr button, .mr-pad, .mr-panel { border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; }
 .mr-switch { grid-area: switch; justify-self: end; display: grid; grid-template-columns: 1fr 1fr; width: 200px; } .mr-switch button { padding: 0 6px; } .mr-switch button:first-child { border-radius: 3px 0 0 3px; } .mr-switch button:last-child { border-radius: 0 3px 3px 0; margin-left: -1px; } .mr-switch button[aria-checked=true] { position: relative; }
-.mr-tools { grid-area: tools; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .mr-tools button { padding: 4px; } .mr-tools button:disabled { color: var(--soft); opacity: .6; }
+.mr-tools { grid-area: tools; display: grid; grid-template-columns: repeat(4, auto); gap: 6px; } .mr-tools button { padding: 4px; } .mr-tools button:disabled { color: var(--soft); opacity: .6; }
 /* All points of him as a list, for the keyboard and for screen readers. It only shows while the keyboard is on it. */
 .mr-list { grid-area: free; align-self: end; display: flex; gap: 10px; align-items: center; padding: 6px 12px; border: 1px solid var(--edge); background: #1b2024; border-radius: 3px; } .mr-list select { flex: 1; min-width: 0; min-height: 32px; background: none; border: 0; } .mr-list select option { color: #14181b; } .mr-list:not(:focus-within) { opacity: 0; pointer-events: none; }
 

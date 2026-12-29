@@ -6,7 +6,7 @@
 // standing feet in place, and otherwise stays as close as possible to the pose in which the pull began (damped least squares). A joint that
 // would go past its limit is stopped right there and the sum is done again, so that the next joint gives way instead.
 // Two parts that are about to go through each other are stopped in the same way where they touch, and can still slide along each other.
-import { JOINTS, ORDER } from './rig.js';
+import { APOSE, JOINTS, ORDER, upright } from './rig.js';
 import { nearest } from './solids.js';
 
 // ---- Vectors [x, y, z] and turns [x, y, z, w]
@@ -57,6 +57,13 @@ export class Puppet {
     this.pos = [...this.rest.pelvis.pos]; this.face = 0; this.s = {};
     for (const j of ORDER) this.s[j] = JOINTS[j].kind === 'hinge' ? { bend: this.bent[j], twist: 0 } : { q: [0, 0, 0, 1] };
     this.place(); this.sole = Object.fromEntries(FEET.map(f => [f, this.at[f].pos[1]])); this.#free(); this.plant(); return this;
+  }
+
+  // Stands him upright in an A pose, both feet flat on the ground, facing `face` (radians). Arms and legs go as far out as it takes for no part to touch another, or a long blade the ground. He stays where he is: a foot that stands alone keeps its place, and two feet their middle.
+  upright(face = this.face) {
+    const on = FEET.filter(f => this.at[f].pos[1] < this.sole[f] + .9), stood = (on.length ? on : FEET).map(f => [f, this.at[f].pos]), set = (arms, legs) => { const turns = upright(arms, legs), pose = Object.fromEntries(ORDER.map(j => [j, { pos: this.rest[j].pos, quat: turns[j] }])); pose.pelvis = { pos: [...this.rest.pelvis.pos], quat: qexp([0, face, 0]) }; this.take(pose); this.pos = [this.pos[0], this.pos[1] + max(...FEET.map(f => this.sole[f] - this.at[f].pos[1])), this.pos[2]]; this.place(); return this.overlap() + ['_l', '_r'].reduce((s, f) => s + max(0, ...(this.hull['elbow' + f] || []).map(p => 1 - this.point('elbow' + f, p)[1])), 0); };
+    let { arms, legs } = APOSE, least = set(arms, legs); while (least > .05 && legs < 24 && arms < 75) { const a = set(arms + 3, legs), b = set(arms, legs + 2); if (b < a) legs += 2; else arms += 3; least = min(a, b); } set(arms, legs);
+    const off = [0, 2].map(k => stood.reduce((s, [f, p]) => s + p[k] - this.at[f].pos[k], 0) / stood.length); this.pos = [this.pos[0] + off[0], this.pos[1], this.pos[2] + off[1]]; this.place(); this.#free(); this.plant(); this.by = 'pelvis'; return this;
   }
 
   // Takes over a pose given as places and turns against the parent. `exactly`: also where it goes a little beyond what his joints allow, as his walk and run do.

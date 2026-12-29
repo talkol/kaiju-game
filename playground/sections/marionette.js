@@ -18,6 +18,6 @@ export async function open(main) {
     stage.show(f); stage.set({ tier, backdrop: 'studio', camera: P.view.camera, look: want.look, eye: 'work' }); stage.scene.add(grid()); P.take(f); say('');
   } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); return close; }
   stage.renderer.setAnimationLoop(now => P.frame(now));
-  window.marionette = { S: P.S, view: P.view, poser: P.poser, puppet: P.puppet, stage, shapes: P.shapes, look: P.look, pick: P.pick, change: P.change, wake: P.wake, get shape() { return P.shape; } };      // for the tests and the console. `S.shapes = true` draws the simple shapes with which his parts feel each other
+  window.marionette = { upright: P.upright, S: P.S, view: P.view, poser: P.poser, puppet: P.puppet, stage, shapes: P.shapes, look: P.look, pick: P.pick, change: P.change, wake: P.wake, get shape() { return P.shape; } };      // for the tests and the console. `S.shapes = true` draws the simple shapes with which his parts feel each other
   return close;
 }

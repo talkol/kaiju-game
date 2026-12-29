@@ -1,7 +1,7 @@
 // Control mode, as section 6 of the brief describes it: time slows down, the view goes out of focus, and the player makes the next pose of his fighter. Making it works
 // as in Marionette (posing.js). Around the next pose, which wears the fighter's own skin, the fight goes on: how he stands right now, in white, and dots for his opponent.
 // Execute carries the pose out at one of four speeds and goes back to view mode. Brake stops what is going on. The energy bar shows what he has and what the moves still cost, and without
-// enough of it Execute is off. The health bar is what is left of his core (damage.js); of his opponent nothing is told. What he has lost cannot be taken hold of any more.
+// enough of it Execute is off. The health bar is what is left of his core (damage.js); of his opponent only the health view tells something, which opens from that bar (Tal, 29 December 2026). What he has lost cannot be taken hold of any more.
 import * as THREE from 'three';
 import { Cloud, ghost } from '../ghost.js';
 import { choice, part as label } from '../choice.js';
@@ -32,13 +32,13 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   // His energy, and striped at the end of it what is still to be paid: for the move that Execute would start right now, and for those that are going on. If that is more than he has, the bar blinks and Execute is off.
   const power = box.querySelector('#cm-energy'), full = power.querySelector('b'), price = power.querySelector('u'), go = box.querySelector('#cm-execute'), order = () => ({ pose: made(), ...core.track.wants, speed }); let bill = { have: 100, cost: 0, poor: false }, shown = '';
   function count() {
-    const wants = core.track.wants, one = wants.joints.length ? me.W.price({ pose: made(), ...wants, speed }, me.W.pose(part)) : 0, have = me.W.energy, cost = one + me.W.owed, poor = one > 0 && !me.W.affords(one); bill = { have, cost, poor }; const now = [have, Math.min(cost, have)].map(v => v.toFixed(1)).join() + poor; if (now === shown) return; shown = now;
+    const wants = core.track.wants, one = wants.joints.length ? me.W.price({ pose: made(), ...wants, speed }, me.W.pose(part)) : 0, have = me.W.energy, cost = one + me.W.owed, poor = one > 0 && !me.W.affords(one); bill = { have, cost, poor }; const now = [have, Math.min(cost, have)].map(v => v.toFixed(1)).join() + poor; power.classList.toggle('filling', have < 99.9 && !(me.W.asleep > 0) && !poor); if (now === shown) return; shown = now;
     full.style.width = `${have}%`; price.style.right = `${100 - have}%`; price.style.width = `${Math.min(cost, have)}%`; power.classList.toggle('poor', poor); go.disabled = poor; power.setAttribute('aria-valuenow', Math.round(have)); power.setAttribute('aria-valuetext', `${Math.round(have)}${cost >= .5 ? `, ${one ? 'this move costs' : 'still to be paid'} ${Math.round(cost)}` : ''}${poor ? ': not enough' : ''}`);
   }
   // What is left of his core.
   const life = box.querySelector('#cm-health'), left = life.querySelector('b'); let was = 1; function health() { const now = me.W.health?.share ?? 1; if (now === was) return; was = now; left.style.width = `${now * 100}%`; life.setAttribute('aria-valuenow', percent(now)); }
   // A tap on the bar shows the health of every limb and joint.
-  const parts = box.querySelector('#cm-parts'), whole = healthView(main, { me, closed: from => (from === parts && parts.matches(':focus-visible') ? parts : hold).focus({ preventScroll: true }) }); parts.hidden = !me.W.health; parts.addEventListener('click', () => { if (open && !core.S.act) whole.open(); });
+  const parts = box.querySelector('#cm-parts'), whole = healthView(main, { me, foe, closed: from => (from === parts && parts.matches(':focus-visible') ? parts : hold).focus({ preventScroll: true }) }); parts.hidden = !me.W.health; parts.addEventListener('click', () => { if (open && !core.S.act) whole.open(); });
   // One of the two has lost a limb, or is whole again.
   function lose() { const cuts = o => (o.W.health?.snapped ?? []).filter(s => s.y !== undefined && s.up); core.lose(cuts(me)); if (foe?.wounds) cloud?.lose((o, bone, p) => foe.wounds.lost(o, bone, p)); if (open) { core.track.begin(); core.wake(); } }
   // With nothing moved there is no move, and he goes on as he is.
@@ -49,7 +49,7 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   // Everything that is going on stops where it is, and the next pose starts from there.
   function brake() { if (!open || !me.W.moves) return; me.W.brake(); core.quiet(); core.track.begin(); core.wake(); brakes.hidden = true; hold.focus({ preventScroll: true }); tell('He brakes'); }
 
-  const core = posing(box, { canvas: hold, scene: over.scene, views: VIEWS, draw: () => stage.draw(), active: () => open, escape: () => close(), track: C => new Tracking(C, live, () => me.W.mode === 'feet' && !!me.W.stride) }); over.main.camera = core.view.camera;
+  const core = posing(box, { canvas: hold, scene: over.scene, views: VIEWS, draw: () => stage.draw(), active: () => open, escape: () => close(), zoom: 'control', faces: () => me.W.face - face, track: C => new Tracking(C, live, () => me.W.mode === 'feet' && !!me.W.stride) }); over.main.camera = core.view.camera;
   const doll = me.shown.twin(), white = ghost(me.shown), cloud = foe && new Cloud(foe.shown), ground = grid([.3, .34, .36]); white.group.matrixAutoUpdate = false; over.scene.add(ground, doll.group, white.group); if (cloud) over.scene.add(cloud.group); core.take(doll); me.wounds?.figures.push(doll); box.querySelector('#cm-close').addEventListener('click', () => close());
   go.addEventListener('click', execute); brakes.addEventListener('click', brake); speeds.addEventListener('click', e => { if (e.detail) hold.focus({ preventScroll: true }); });
   const enter = e => { if (e.key !== 'Enter' || e.repeat || !open || talking() || e.target.closest?.('button:not([role=radio]), select, input')) return; e.preventDefault(); execute(); }; document.addEventListener('keydown', enter);
@@ -57,8 +57,10 @@ export async function controlMode(main, { stage, me, foe, wear, closed, tell = (
   // Where everything of the fight is, seen from him.
   function around() {
     const [x, z] = me.W.spot(part); frame.makeRotationY(-face * RAD).multiply(shift.makeTranslation(-x, 0, -z)); white.group.matrix.copy(frame); white.group.matrixWorldNeedsUpdate = true; wear({ shown: white, W: me.W }, me.W.pose(part));
-    at.set(x - from[0], 0, z - from[1]).applyAxisAngle(Y, -face * RAD); ground.from.value.set(at.x, at.z); if (cloud) { const o = foe.W.now.pelvis; cloud.update(frame, core.view.camera.position, foe.W.mode === 'gone' ? Infinity : Math.hypot(o[0] - x, o[2] - z)); }
+    at.set(x - from[0], 0, z - from[1]).applyAxisAngle(Y, -face * RAD); ground.from.value.set(at.x, at.z); if (cloud) { const o = foe.W.now.pelvis; cloud.update(frame, core.view.camera.position, foe.W.mode === 'gone' ? Infinity : Math.hypot(o[0] - x, o[2] - z), shapes()); }
   }
+  // His parts in the next pose, as simple shapes (solids.js) in the place where they are. The dots of the opponent that one of them touches turn red.
+  const shapes = () => core.puppet.solids.map(s => ({ p: core.puppet.point(s.j, s.a), q: core.puppet.point(s.j, s.b), r: s.r }));
   function begin() { open = true; brakes.hidden = !me.W.moves; part = 1; face = me.W.face; from = me.W.spot(); box.hidden = false; document.body.dataset.control = ''; over.on = true; core.track.begin(); core.quiet(); core.fresh(); around(); hold.focus({ preventScroll: true }); }
   function close() { if (!open) return; core.quiet(); open = false; box.hidden = true; delete document.body.dataset.control; over.rest(); closed?.(); }
   return { core, over, white, cloud, whole, live, made, begin, close, execute, brake, lose, get speed() { return speed; }, get bill() { return bill; }, get open() { return open; },

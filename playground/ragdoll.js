@@ -8,6 +8,7 @@ import { JOINTS, ORDER } from './rig.js';
 import { RAD, add, atan2, cos, cross, dot, len, max, min, mix3, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sin, sub } from './turns.js';
 
 export const ARMS = ['shoulder_l', 'elbow_l', 'shoulder_r', 'elbow_r'];
+const LED = { push: 1, turn: .08 };      // while the animation leads his arms: how much speed, in m/s and radians a second, an arm that is held up gets back in one step of the simulation
 const STILL = 0, MOVING = 1;      // the two layers: what never moves, and his parts
 let engine; export const load = () => engine ||= start({ locateFile: f => (typeof process === 'object' && process.versions?.node ? decodeURIComponent(new URL('./lib/jolt/' + f, import.meta.url).pathname) : new URL('./lib/jolt/' + f, import.meta.url).href) });
 
@@ -95,7 +96,7 @@ export class Ragdoll {
 
   // On his feet the animation moves him and only his arms are real bodies: they follow it, and what is in their way pushes them aside.
   hold(pose, before) {
-    this.wake(pose, before); this.limp(0); const hang = this.health?.hanging ?? []; this.hangs = new Set(this.live.filter(j => { for (let k = j; k; k = JOINTS[k].parent) if (hang.includes(k)) return true; return false; })); for (const j of this.live) this.#held(j); this.#head(false); this.held = null; this.holding = true;
+    this.wake(pose, before); this.limp(0); const hang = this.health?.hanging ?? []; this.hangs = new Set(this.live.filter(j => { for (let k = j; k; k = JOINTS[k].parent) if (hang.includes(k)) return true; return false; })); for (const j of this.live) this.#held(j); this.#head(false); this.held = null; this.led = {}; this.holding = true;
   }
   // What hangs on a dead joint only has its weight, and nobody leads it.
   #held(j) { const J = this.J, id = this.part[j].GetID(), free = this.hangs.has(j), arm = free || ARMS.includes(j); this.B.SetMotionType(id, arm ? J.EMotionType_Dynamic : J.EMotionType_Kinematic, J.EActivation_Activate); if (arm) { this.B.SetGravityFactor(id, free ? 1 : 0); this.B.SetFriction(id, 0); this.B.SetMotionQuality(id, J.EMotionQuality_Discrete); if (free) for (const a of this.joint[j].axes) this.joint[j].joint.SetMaxFriction(a, this.torque(j) * .004); } }
@@ -109,16 +110,22 @@ export class Ragdoll {
     const S = this.S, now = S.world(to.turns, to.pelvis), was = S.world(from.turns, from.pelvis), rate = (a, b) => scale(qlog(qmul(a, qinv(b))), 1 / dt), home = (a, b) => { const e = scale(qlog(qmul(a, qinv(b))), back), l = len(e); return l > fast ? scale(e, fast / l) : e; };
     for (const j of this.live) if (!ARMS.includes(j) && !this.hangs.has(j)) this.B.MoveKinematic(this.part[j].GetID(), this.#place(now[j].pos), this.#turn(qnorm(now[j].quat)), dt);
     for (const s of ['_l', '_r']) {
-      const top = 'shoulder' + s, low = 'elbow' + s; if (this.hangs.has(top)) continue; const a = this.at[top].quat, b = this.at[low].quat, go = scale(sub(now[top].pos, was[top].pos), 1 / dt), w = add(rate(now[top].quat, was[top].quat), home(was[top].quat, a)); this.#swing(top, a, go, w); if (this.hangs.has(low) || !this.live.includes(low)) continue;
-      const old = qmul(a, from.turns[low]), next = qmul(qmul(qexp(scale(w, dt)), a), to.turns[low]); this.#swing(low, b, add(go, cross(w, qrot(a, S.rest[low].pos))), add(rate(next, old), home(old, b)));
+      const top = 'shoulder' + s, low = 'elbow' + s; if (this.hangs.has(top)) continue; const a = this.at[top].quat, b = this.at[low].quat, go = scale(sub(now[top].pos, was[top].pos), 1 / dt), w = add(rate(now[top].quat, was[top].quat), home(was[top].quat, a)); this.#lead(top, a, go, w); if (this.hangs.has(low) || !this.live.includes(low)) continue;
+      const old = qmul(a, from.turns[low]), next = qmul(qmul(qexp(scale(w, dt)), a), to.turns[low]); this.#lead(low, b, add(go, cross(w, qrot(a, S.rest[low].pos))), add(rate(next, old), home(old, b)));
     }
   }
   follow(to) {
     this.read(); const waist = this.S.world(to.turns, to.pelvis).waist.quat, turns = { ...to.turns }; for (const s of ['_l', '_r']) { turns['shoulder' + s] = qnorm(qmul(qinv(waist), this.at['shoulder' + s].quat)); turns['elbow' + s] = qnorm(qmul(qinv(this.at['shoulder' + s].quat), this.at['elbow' + s].quat)); } if (this.hangs.has('neck')) turns.neck = qnorm(qmul(qinv(waist), this.at.neck.quat));
     this.off = max(...ARMS.map(j => len(qlog(qmul(turns[j], qinv(to.turns[j])))))); return { ...to, turns };
   }
-  // Gives a part a speed at its joint and a turn.
-  #swing(j, quat, go, w) { const c = this.part[j].GetShape().GetCenterOfMass(), v = add(go, cross(w, qrot(quat, [c.GetX(), c.GetY(), c.GetZ()]))); this.v.Set(...v); this.w.Set(...w); this.B.SetLinearAndAngularVelocity(this.part[j].GetID(), this.v, this.w); }
+  // Leads a part: gives it a speed at its joint and a turn. What somebody in its way has taken from both it only gets back bit by bit (LED), so that he pushes with the strength of an arm and not with that of the whole animation.
+  #lead(j, quat, go, w) {
+    const b = this.part[j].GetID(), v = this.#middle(j, quat, go, w), old = this.led[j]; this.led[j] = { v, w }; if (old) { const a = this.B.GetLinearVelocity(b), lost = [old.v[0] - a.GetX(), old.v[1] - a.GetY(), old.v[2] - a.GetZ()], c = this.B.GetAngularVelocity(b), slow = [old.w[0] - c.GetX(), old.w[1] - c.GetY(), old.w[2] - c.GetZ()], rest = (x, most) => { const l = len(x); return l > most ? scale(x, 1 - most / l) : [0, 0, 0]; };
+      this.v.Set(...sub(v, rest(lost, LED.push))); this.w.Set(...sub(w, rest(slow, LED.turn))); } else { this.v.Set(...v); this.w.Set(...w); } this.B.SetLinearAndAngularVelocity(b, this.v, this.w);
+  }
+  // The speed of its middle, when its joint goes `go` and it turns `w`.
+  #middle(j, quat, go, w) { const c = this.part[j].GetShape().GetCenterOfMass(); return add(go, cross(w, qrot(quat, [c.GetX(), c.GetY(), c.GetZ()]))); }
+  #swing(j, quat, go, w) { this.v.Set(...this.#middle(j, quat, go, w)); this.w.Set(...w); this.B.SetLinearAndAngularVelocity(this.part[j].GetID(), this.v, this.w); }
 
   // Every joint pulls towards a pose. `strength` (0 to 1, one for all or one each) scales the torque it may use, `pace` how fast it closes in, in rounds a second, `damping` how little it swings past; both also one for all or one each.
   drive(turns, { strength = 1, pace = 1.2, damping = 1 } = {}) {

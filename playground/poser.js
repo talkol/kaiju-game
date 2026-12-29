@@ -130,13 +130,13 @@ export class Poser {
   #adopt(k) {
     const W = this.want, { of } = PARTS[k], w = W[k]; if (of && !W[of].set) w.along = true; w.set = true; this.#gather(of); if (W.body.set) Object.assign(W.body, this.chest()); if (W.head.set) Object.assign(W.head, this.gaze()); this.#remember();
   }
-  // What arms and legs can say about the pose he is in. `of` is an arm that counts, although nobody has put it anywhere yet.
-  #gather(of) {
+  // What arms and legs can say about the pose he is in. `of` is an arm that counts, although nobody has put it anywhere yet, and `legs` says that both legs were put where they are.
+  #gather(of, legs = false) {
     const P = this.puppet, W = this.want;
     for (const s of SIDES) {
       const a = 'arm_' + s, l = 'leg_' + s, K = W['knee_' + s], n = W[l], foot = P.feet['ankle_' + s], L = this.limb[l]; if (a === of || W[a].set) this.#keep(a); if (!foot) { this.#keep(l); n.up = true; continue; }
       const m = this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend), ahead = qrot(foot.quat, Z), at = this.spot(l); K.round = K.set ? m.round : 0; K.sink = K.set ? min(SINK, m.bend) : 0; K.toe = !K.set ? 0 : clip(wrap(atan2(ahead[0], ahead[2]) / RAD - this.facing() - this.home[l].yaw), -48, 48);
-      if (n.up || hypot(foot.pos[0] - at[0], foot.pos[2] - at[2]) > .5 || n.set) { n.out = 1; this.step(l, foot.pos[0], foot.pos[2]); } n.set = (n.set && !K.along) || hypot(foot.pos[0] - at[0], foot.pos[2] - at[2]) > .5;
+      if (legs || n.up || hypot(foot.pos[0] - at[0], foot.pos[2] - at[2]) > .5 || n.set) { n.out = 1; this.step(l, foot.pos[0], foot.pos[2]); } n.set = legs || (n.set && !K.along) || hypot(foot.pos[0] - at[0], foot.pos[2] - at[2]) > .5;
     }
   }
 
@@ -153,11 +153,13 @@ export class Poser {
     const round = feet.filter(f => P.feet[f] && was.feet[f]).map(f => wrap(yaw(P.feet[f].quat) - yaw(was.feet[f].quat))); this.heading += round.length ? round.reduce((a, b) => (abs(b) < abs(a) ? b : a)) : wrap((P.face - was.face) / RAD);      // he faces where his feet do, and one foot alone may be turned out
     const put = (k, ...js) => (mine ? mine.has(k) : other(...js)); if (mine) for (const k in W) W[k].set = false;
     if (put('body', 'pelvis', 'waist')) W.body.set = true; if (put('head', 'neck')) W.head.set = true; for (const s of SIDES) { const a = W['arm_' + s]; if (put('arm_' + s, 'shoulder_' + s, 'elbow_' + s)) a.set = true; if (!a.set) a.way = turnY(this.home['arm_' + s].way, this.heading); }
-    for (const s of SIDES) for (const [l, k] of [['arm_' + s, 'elbow_' + s], ['leg_' + s, 'knee_' + s]]) { const L = this.limb[l]; if (put(l, L.root, L.mid) && abs(this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend).round) > 8) W[k].set = true; } this.#gather(); if (mine) for (const s of SIDES) if (!mine.has('leg_' + s)) W['leg_' + s].set = false;      // an elbow or a knee that is not where it would go by itself was put there too
+    for (const s of SIDES) for (const [l, k] of [['arm_' + s, 'elbow_' + s], ['leg_' + s, 'knee_' + s]]) { const L = this.limb[l]; if (put(l, L.root, L.mid) && abs(this.#measure(l, qmul(P.rest[L.root].quat, P.s[L.root].q), P.s[L.mid].bend).round) > 8) W[k].set = true; } this.#gather(null, !!mine?.has('leg_l') && mine.has('leg_r')); if (mine) for (const s of SIDES) if (!mine.has('leg_' + s)) W['leg_' + s].set = false;      // an elbow or a knee that is not where it would go by itself was put there too
     if (W.body.set) Object.assign(W.body, this.chest()); if (W.head.set) Object.assign(W.head, this.gaze());
     if (abs(P.pos[1] - was.pos[1]) > 1) { W.body.out = 1; this.balance = [0, 0]; this.raised = 0; this.#follow(1, true); this.#follow(1, true); const low = 1 - (this.#guide(NONE).start.pos[1] - P.pos[1]) / (CROUCH * this.limb.leg_l.reach(0)); W.body.out = low > .96 ? 1 : max(0, low); }      // how far he crouches, so that the slider begins there
     this.#follow(1, true); this.#follow(1, true); if (W.body.set) W.body.base = this.#lean(W.body.yaw); this.#remember(); this.fix.whole = true;
   }
+  // He stands upright in an A pose, as if the player had put every part of him there. `now`: as for `pause`. `face`: which way, in degrees.
+  upright(now, face = this.heading) { const was = this.pause(now); this.puppet.upright(face * RAD); this.carry(was, new Set(Object.keys(PARTS))); }
   // For a fight, where he goes on moving by himself while the player poses him: what the player has put somewhere stays, and every other part takes over how it is in `pose`.
   follow(pose) {
     const W = this.want, set = Object.keys(PARTS).filter(k => W[k].set); if (!set.length) { this.reset(); const was = this.puppet.mark(); this.puppet.take(pose, true); this.carry(was, new Set()); this.calm = 6; return; }      // he simply is as he is there

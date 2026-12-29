@@ -15,7 +15,7 @@ export const HOLD = {
   sway: 1, rise: 2, turn: 1.2,    // how fast his weight comes back above his feet, and the height and the turn of his hips to what they should be, in rounds a second times 2 pi
   climb: 3, spin: 1.5,              // the most that his hips pick up speed, upwards (m/s²) and turning (radians/s²)
   pace: 1.5, firm: 2.5, soft: 1.2, leg: .5,      // how fast his joints close in, in rounds a second: during a move, and once he holds the pose, but softly in the legs that stand, or he rocks himself over. Strength of those legs, as a share
-  arm: 3, might: 1.5, damp: 2, trunk: 3,      // so many times faster his arms close in, because a heavy fist or sword hangs on them, and so many times stronger they are; and how much more arms and trunk are damped, or they swing past the goal
+  arm: 3, might: 2.2, damp: 2, trunk: 3,      // so many times faster his arms close in, because a heavy fist or sword hangs on them, and so many times stronger they are; and how much more arms and trunk are damped, or they swing past the goal
   late: .3,                         // so many seconds after hips and waist his arms begin: a punch comes from the hips. Else the fist is ahead of his body, swings out wide and goes past what it is aimed at
   chest: 3, core: 1.5,              // so many times faster his waist closes in, and so many times stronger it is. Else the swing holds his chest back, and at Hail Mary the fist only grazes what it is aimed at
   coast: { arm: [.25, 1], leg: [.25, 1] },       // an arm or a kick that hits nothing swings on past the pose: so many seconds until it stands still, and so many to come back. Braking harder than that throws him over
@@ -37,8 +37,8 @@ export const HOLD = {
 
 // The four speeds of a move: how fast the joint that has the longest way turns on average, in degrees a second, and how fast the joints close in, in rounds a second, how fast a foot goes
 // to another place, and how fast it is when a kick arrives, in m/s. Arms and kicks are twice as fast as their average when they arrive.
-export const SPEEDS = { slow: { name: 'Slow', turn: 36, pace: 1.2, step: 8, kick: 31 }, normal: { name: 'Normal', turn: 60, pace: 1.5, step: 11, kick: 42 }, fast: { name: 'Fast', turn: 88, pace: 1.8, step: 14, kick: 53 }, hail: { name: 'Hail Mary', turn: 170, pace: 2.3, step: 18, kick: 64 } };
-export const span = (from, to, speed, joints = ORDER) => within(max(...joints.map(j => len(qlog(qnorm(qmul(qinv(from[j]), to[j])))) * 57.3)) / SPEEDS[speed].turn, .5, 6);      // how many seconds a move takes
+export const SPEEDS = { slow: { name: 'Slow', turn: 50, pace: 1.35, step: 11, kick: 42 }, normal: { name: 'Normal', turn: 80, pace: 1.7, step: 14.5, kick: 52 }, fast: { name: 'Fast', turn: 112, pace: 2, step: 17.5, kick: 62 }, hail: { name: 'Hail Mary', turn: 200, pace: 2.5, step: 21, kick: 74 } };
+export const span = (from, to, speed, joints = ORDER) => within(max(...joints.map(j => len(qlog(qnorm(qmul(qinv(from[j]), to[j])))) * 57.3)) / SPEEDS[speed].turn, .44, 6);      // how many seconds a move takes
 
 // How far along a strike is after `t` seconds: 1 is the pose. It picks up speed all the way and is fastest when it gets there. If nothing is there to stop it, it goes on and only
 // then comes back. `there`: when it really got there, which is later than it was told to, because it is heavy. Until then it is told to go on as fast.

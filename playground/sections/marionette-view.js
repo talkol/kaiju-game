@@ -1,7 +1,8 @@
 // The camera of the marionette: turn, move and zoom, always with the fighter in the part of the picture that no panel covers.
 import * as THREE from 'three';
 
-const RAD = Math.PI / 180, FOV = 24, MOST = 3, vec = a => new THREE.Vector3(...a);
+const RAD = Math.PI / 180, FOV = 24, vec = a => new THREE.Vector3(...a);
+export const ZOOM = { least: .5, most: 3 };      // 1 is the distance from which all of him just fits
 // Degrees round him from his front towards his left, and degrees up.
 export const VIEWS = { three: { yaw: 35, pitch: 13 }, front: { yaw: 0, pitch: 5 }, side: { yaw: 90, pitch: 5 }, back: { yaw: 180, pitch: 8 } };      // in the order of the button
 
@@ -11,6 +12,7 @@ export class View {
   // The size of the picture, and the free part of it.
   frame(w, h, room) { this.w = w; this.h = h; this.room = room; const c = this.camera; c.aspect = w / h; c.setViewOffset(w, h, w / 2 - room.x - room.w / 2, h / 2 - room.y - room.h / 2, w, h); this.place(); }
 
+  static bounded(zoom) { return Math.min(ZOOM.most, Math.max(ZOOM.least, +zoom || 1)); }
   static back(yaw, pitch) { const a = yaw * RAD, b = pitch * RAD; return new THREE.Vector3(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)); }
   axes(yaw = this.yaw, pitch = this.pitch) { const back = View.back(yaw, pitch), right = new THREE.Vector3(Math.cos(yaw * RAD), 0, -Math.sin(yaw * RAD)); return { back, right, up: back.clone().cross(right) }; }
   get distance() { return this.far / this.zoom; }
@@ -44,7 +46,7 @@ export class View {
   turn(dx, dy) { this.trip = null; this.yaw -= dx * .4; this.pitch = Math.min(89.5, Math.max(1.5, this.pitch + dy * .4)); this.place(); }
   move(dx, dy, box) { this.trip = null; const { right, up } = this.axes(), s = this.metres(this.distance); this.target.addScaledVector(right, -dx * s).addScaledVector(up, dy * s); box.clampPoint(this.target, this.target); this.place(); }
   // Zooms towards a point of the picture.
-  zoomBy(f, x, y, box) { const was = this.metres(this.distance); this.trip = null; this.zoom = Math.min(MOST, Math.max(1, this.zoom * f)); const s = was - this.metres(this.distance), { right, up } = this.axes(); this.target.addScaledVector(right, (x - this.room.x - this.room.w / 2) * s).addScaledVector(up, -(y - this.room.y - this.room.h / 2) * s); box.clampPoint(this.target, this.target); this.place(); }
+  zoomBy(f, x, y, box) { const was = this.metres(this.distance); this.trip = null; this.zoom = View.bounded(this.zoom * f); const s = was - this.metres(this.distance), { right, up } = this.axes(); this.target.addScaledVector(right, (x - this.room.x - this.room.w / 2) * s).addScaledVector(up, -(y - this.room.y - this.room.h / 2) * s); box.clampPoint(this.target, this.target); this.place(); }
 
   // How many metres one point of the page is, that far from the camera.
   metres(distance) { return 2 * Math.tan(FOV / 2 * RAD) * distance / this.h; }

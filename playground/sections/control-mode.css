@@ -10,9 +10,11 @@ body[data-control] :is(#leave, .wk-pad, .wk-side, .wk-tired) { visibility: hidde
 .cm-bar { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 14px; line-height: 1; text-shadow: 0 1px 2px #14181b; }
 .cm-bar i { position: relative; height: 10px; border: 1px solid #14181b; background: rgba(17, 21, 24, .6); border-radius: 2px; overflow: hidden; } .cm-bar b { display: block; height: 100%; width: 100%; background: #e2604a; transform-origin: left; } #cm-energy b { background: #ffe21f; }
 .cm-bar u { position: absolute; right: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(-45deg, #14181b 0 3px, #ffe21f 3px 5px); box-shadow: -1px 0 #14181b; }      /* what the moves still cost */
+/* It comes back: a light runs along what he has. */
+#cm-energy.filling b { background: linear-gradient(100deg, #ffe21f 0 40%, #fffbd0 50%, #ffe21f 60% 100%) 100% 0 / 300% 100%; animation: cm-fill 1.6s linear infinite; } @keyframes cm-fill { to { background-position: 0 0; } }
 /* Not enough energy: the bar blinks empty, once a second. */
 .cm-bar.poor :is(b, u) { animation: cm-poor 1s steps(1) infinite; } @keyframes cm-poor { 0% { opacity: 1; } 50% { opacity: 0; } } .cm .mr #cm-execute:disabled { background: none; border-color: var(--edge); color: var(--soft); }
-@media (prefers-reduced-motion: reduce) { .cm-bar.poor :is(b, u) { animation: none; opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .cm-bar.poor :is(b, u) { animation: none; opacity: .35; } #cm-energy.filling b { animation: none; background: #ffe21f; } }
 /* The four speeds and Execute, and Brake above them for as long as something is going on. */
 .cm-speed { grid-area: speed; display: grid; grid-template-columns: repeat(3, 1fr) 1.25fr; } .cm-speed button { padding: 0 4px; border-radius: 0; line-height: 1.05; touch-action: manipulation; } .cm-speed button + button { margin-left: -1px; } .cm-speed button:first-child { border-radius: 3px 0 0 3px; } .cm-speed button:last-child { border-radius: 0 3px 3px 0; }
 .cm-speed [aria-checked=true] { position: relative; border-color: var(--amber); color: var(--amber); font-weight: 600; }

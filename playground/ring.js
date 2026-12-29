@@ -8,13 +8,18 @@ import { RULES, Walker } from './walker.js';
 import { abs, add, cross, dot, hypot, max, min, qrot, scale, sub, unit } from './turns.js';
 
 // Blows. `least`: slower than this, in m/s, a touch is no blow. `weight`: how much of him is behind a blow, in weights of the part that strikes. `again`: seconds until
-// the same part can strike again. `head`: from this energy, in megajoules, a blunt blow to the head knocks out. `near`: who strikes within this many metres makes the other look out. `arm`: his arm pushes on
+// the same part can strike again. `share`: only so much of the energy of a blow does harm; the rest is lost in what gives way. This is what decides how many blows a fight lasts. `head`: from this energy, in megajoules, a blunt blow to the head knocks out. `near`: who strikes within this many metres makes the other look out. `arm`: his arm pushes on
 // behind the part that strikes, so so many times the weight counts that is really behind the place where it lands, but never more than the whole part. At the tip of a long sword that is much less than at a fist.
-export const BLOWS = { least: 5, weight: 1.7, again: .6, head: 1150, near: 115, arm: 2.5 };
+export const BLOWS = { least: 5, weight: 1.25, share: .72, again: .6, head: 1150, near: 115, arm: 2.5 };
 // Everything else that hurts. `fall`: from this speed, in m/s, meeting the ground or a house does, `rise`: while he gets up, `self`: against a part of his own, and `own`: only this share of such a blow counts, because he holds back, `bump`: against the other one, when neither strikes.
 // `after`: so many seconds after a blow his own limbs do not hurt him, because the blow that threw them has already counted.
 // `trip`: what has been cut off throws over who runs into it, from this weight in tonnes.
 export const HARM = { fall: 6, rise: 12, self: 15, own: .35, bump: 6, trip: 120, after: 1 };
+
+// He is heavy. `up`: whatever hits or pushes him, his weight never goes up faster than this, in m/s, and once nothing of him is on the ground it only gets slower, as gravity wants. `away`: along the ground nothing makes
+// him faster than this. Without it a blade that got caught under him threw him 100 m into the air, because the arms of someone who walks push as hard as they have to.
+// `rises`: the same for one who is getting up, which he does by his own strength.
+export const HEAVY = { up: 3.5, rises: 9, away: 10, ground: .6 };
 
 export class Ring {
   constructor(J, ground) { this.J = J; this.ground = ground; this.clock = 0; this.struck = new Map(); this.world = new World(J, { rim: ground.rim, solids: ground.solids }); this.all = []; this.loose = []; this.again = Infinity; }      // `again`: so many seconds after his end a new fighter stands in his place
@@ -27,7 +32,12 @@ export class Ring {
   // One step of the simulation for all of them: what each one wants, one step of the physics, and what came of it.
   step() {
     for (const W of this.all) { if (W.mode === 'gone') this.#free(W); W.meet(this.all); if (W.health && !W.company) W.company = W.health.hanging.length > 0 || this.loose.some(L => hypot(L.at[0] - W.root[0], L.at[2] - W.root[1]) < 60); this.#watch(W); } for (const W of this.all) W.start(); this.clock += RULES.tick; this.world.met.length = 0;
-    if (this.all.some(W => W.bodily) || this.loose.some(L => L.awake)) this.world.step(RULES.tick); this.#blows(); for (const W of this.all) W.finish(); for (const W of this.all) if (W.health) this.#suffer(W); for (const L of this.loose) L.step(RULES.tick); if (this.loose.some(L => L.over)) this.loose = this.loose.filter(L => !L.over);
+    if (this.all.some(W => W.bodily) || this.loose.some(L => L.awake)) { this.world.step(RULES.tick); for (const W of this.all) this.#weigh(W); } this.#blows(); for (const W of this.all) W.finish(); for (const W of this.all) if (W.health) this.#suffer(W); for (const L of this.loose) L.step(RULES.tick); if (this.loose.some(L => L.over)) this.loose = this.loose.filter(L => !L.over);
+  }
+  // Keeps his whole weight from being thrown about (HEAVY). All of him loses the same speed, so his pose and his turning stay as they are.
+  #weigh(W) {
+    const D = W.doll; if (!W.bodily || D.asleep || D.holding) { W.went = null; return; } D.read(); const [x, y, z] = D.go, was = W.went || D.go, fast = hypot(x, z), most = max(HEAVY.away, hypot(was[0], was[2])), k = fast > most ? most / fast - 1 : 0, high = D.live.every(j => D.at[j].pos[1] > 25 || D.low(j) > HEAVY.ground), top = W.mode === 'body' && W.state === 'rising' ? HEAVY.rises : HEAVY.up, up = high ? min(top, max(0, was[1] - 8 * RULES.tick)) : top, down = y > up ? up - y : 0;
+    if (k || down) { D.kick([x * k, down, z * k]); D.read(); } W.went = D.go;
   }
   // Who has somebody striking near him keeps his own balance from then on, and can lose it.
   #watch(W) { if (this.all.some(o => o !== W && o.strikes && hypot(o.root[0] - W.root[0], o.root[1] - W.root[1]) < BLOWS.near)) W.brace(); else W.relax(); }
@@ -38,7 +48,7 @@ export class Ring {
     for (const m of this.world.met.splice(0)) {
       const { A, B, at, n, speed, va, vb, ma, mb } = m, one = A?.doll && this.all.find(W => W.doll === A.doll), two = B?.doll && this.all.find(W => W.doll === B.doll); if (!one || !two || one === two) { this.#knock(m, one, two); continue; } const first = one.strikes && (!two.strikes || abs(dot(va, n)) >= abs(dot(vb, n))), [by, of, part, on, v] = first ? [one, two, A.part, B.part, sub(va, vb)] : [two, one, B.part, A.part, sub(vb, va)], fast = abs(speed);
       if (!by.strikes || fast < BLOWS.least || of.mode === 'gone') { if (fast > HARM.bump && !by.strikes && !this.#soon(this.all.indexOf(one) + A.part + 'on' + B.part)) this.#harm(one, A.part, two, B.part, m, this.#over(this.#both(m), fast, HARM.bump)); continue; } if (this.#soon(by.doll.shape.mass[part] + part + this.all.indexOf(by))) continue;
-      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = min(by.body.mass[part], ((first ? ma : mb) ?? Infinity) * BLOWS.arm), push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), energy = mass * fast * fast / 2000, hurt = by.health && of.health ? this.#judge(by, part, of, on, m, energy, !first) : [], sharp = hurt[1] ? hurt[1].type !== 'blunt' : by.body.blade === part; of.hitAt = this.clock; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
+      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = min(by.body.mass[part], ((first ? ma : mb) ?? Infinity) * BLOWS.arm), push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), energy = BLOWS.share * mass * fast * fast / 2000, hurt = by.health && of.health ? this.#judge(by, part, of, on, m, energy, !first) : [], sharp = hurt[1] ? hurt[1].type !== 'blunt' : by.body.blade === part; of.hitAt = this.clock; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
       const out = on === 'neck' && !sharp && energy > BLOWS.head && !(of.asleep > 0) && !hurt[1]?.dead; by.on('blow', { x: at[0], y: at[1], z: at[2], way, energy, fast, part, on, out, other: of, type: hurt[1]?.type ?? (sharp ? 'slash' : 'blunt') }); if (out) of.knockOut([way[0], way[2]]); this.#tell(by, hurt[0], m, of, first ? 1 : -1, null, true); this.#tell(of, hurt[1], m, by, first ? -1 : 1, hurt[2]);
     }
   }
