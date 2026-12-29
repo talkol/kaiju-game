@@ -56,6 +56,13 @@ export const LIMBS = { trunk: ['waist', 'neck'], ...Object.fromEntries(SIDES.fla
 // The underside of a foot: how high it is, and the points that would touch the ground first. `shape` as below, `at` as from Skeleton.world().
 export function sole(shape, at, s) { const { pos, quat } = at['ankle' + s], p = shape.hull['ankle' + s].map(v => add(pos, qrot(quat, v))), y = min(...p.map(v => v[1])); return { y, points: p.filter(v => v[1] < y + .8) }; }
 
+// A leg that kicks bends until its foot is `high` metres above the ground, on its whole way. Straight from one pose into the other the foot would drag along the ground and push him over.
+// `M`: where everything is (Skeleton.world()) with these `turns`, which it changes. Returns whether it had to.
+export function tuck(S, shape, turns, M, s, high) {
+  const low = high - sole(shape, M, s).y; if (low <= 0) return false; const hip = M['hip' + s], knee = M['knee' + s], foot = M['ankle' + s], l = S.bend('hip' + s, M.pelvis.quat, hip.pos, add(foot.pos, [0, low, 0]), add(sub(knee.pos, scale(add(hip.pos, foot.pos), .5)), qrot(M.pelvis.quat, [0, 0, 2])));
+  turns['hip' + s] = l['hip' + s]; turns['knee' + s] = l['knee' + s]; turns['ankle' + s] = qnorm(qmul(qinv(qmul(l.upper, l['knee' + s])), foot.quat)); return true;
+}
+
 export class Stance {
   // `D` is his body, awake. `shape` is his entry in moves.json.
   constructor(D, skeleton, shape, rules = {}) {
@@ -91,11 +98,6 @@ export class Stance {
     }
     return out;
   }
-  // A leg that kicks bends until its foot is `high` metres above the ground, on its whole way. Straight from one pose into the other the foot would drag along the ground and push him over.
-  #tuck(now, M, s, high) {
-    const { S } = this, low = high - this.#sole(M, s).y; if (low <= 0) return false; const hip = M['hip' + s], knee = M['knee' + s], foot = M['ankle' + s], l = S.bend('hip' + s, M.pelvis.quat, hip.pos, add(foot.pos, [0, low, 0]), add(sub(knee.pos, scale(add(hip.pos, foot.pos), .5)), qrot(M.pelvis.quat, [0, 0, 2])));
-    now.turns['hip' + s] = l['hip' + s]; now.turns['knee' + s] = l['knee' + s]; now.turns['ankle' + s] = qnorm(qmul(qinv(qmul(l.upper, l['knee' + s])), foot.quat)); return true;
-  }
   // No joint pulls towards the goal any more. He keeps what he has reached.
   brake() { const p = this.D.pose(); this.go(p, .01, p, 0); }
 
@@ -106,7 +108,7 @@ export class Stance {
     if (swing.length === 1 && this.lift === null) { const c = this.#middle(stand); if (hypot(...[0, 2].map(k => D.mid[k] + D.go[k] / sway - c[k])) < R.off || this.clock > R.wait) this.lift = this.clock; }
     const t = swing.length ? (this.lift === null ? 0 : this.clock - this.lift) : this.clock, u = ease(min(1, t / this.takes)), next = ease(min(1, (t + .05) / this.takes)), strikes = this.#strike(dt, !swing.length || this.lift !== null); this.clock += dt; if (t >= max(this.takes + this.late, ...Object.values(this.limbs).map(L => L.takes))) { this.done = true; this.held += dt; }
     const mix = k => ({ turns: Object.fromEntries(ORDER.map(j => [j, strikes[j] || qmix(this.from.turns[j], this.goal.turns[j], k)])), pos: add(this.from.pelvis, scale(sub(this.goal.pelvis, this.from.pelvis), k)) }), now = mix(u), then = mix(next); let M = S.world(now.turns, now.pos);
-    for (const s of SIDES) if (this.feet[s].up && this.limbs['leg' + s].time > 0 && this.#tuck(now, M, s, min(this.#sole(this.B, s).y, R.clear) * min(1, this.limbs['leg' + s].time / R.pick))) M = S.world(now.turns, now.pos);
+    for (const s of SIDES) if (this.feet[s].up && this.limbs['leg' + s].time > 0 && tuck(S, this.shape, now.turns, M, s, min(this.#sole(this.B, s).y, R.clear) * min(1, this.limbs['leg' + s].time / R.pick))) M = S.world(now.turns, now.pos);
     const on = SIDES.filter(s => !(this.feet[s].swing && this.lift !== null)), touch = on.filter(s => this.#sole(D.at, s).y < .45), over = this.#middle(swing.length === 1 ? stand : on.length ? on : SIDES); { const w = this.#weight(M), d = [0, 2].map(k => w[k] - over[k]), q = min(1, R.room / max(1e-6, hypot(...d))); over[0] += d[0] * q; over[2] += d[1] * q; }
     this.climb += within(4 * (now.pos[1] - this.high) - 4 * this.climb, -R.climb, R.climb) * dt; this.high += this.climb * dt;
     // The push he needs from the ground, and the one he gets.

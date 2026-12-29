@@ -8,6 +8,7 @@ import { JOINTS, ORDER } from './rig.js';
 import { RAD, add, atan2, cos, cross, dot, len, max, min, mix3, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sin, sub } from './turns.js';
 
 export const ARMS = ['shoulder_l', 'elbow_l', 'shoulder_r', 'elbow_r'];
+const CHAINS = [['shoulder_l', 'elbow_l'], ['shoulder_r', 'elbow_r']];      // what the animation leads by its speed, and what is in the way pushes aside
 const LED = { turn: .08 };      // while the animation leads his arms: how much speed, in radians a second, an arm that is held up gets back in one step of the simulation
 const STILL = 0, MOVING = 1;      // the two layers: what never moves, and his parts
 let engine; export const load = () => engine ||= start({ locateFile: f => (typeof process === 'object' && process.versions?.node ? decodeURIComponent(new URL('./lib/jolt/' + f, import.meta.url).pathname) : new URL('./lib/jolt/' + f, import.meta.url).href) });
@@ -55,7 +56,7 @@ export function trim(points, y, side) {
 export class Ragdoll {
   // Two fighters in one world need a `group` each, or the parts of one would not feel those of the other.
   constructor(world, skeleton, shape, resting, group = 0) {
-    const J = this.J = world.J, S = this.S = skeleton; Object.assign(this, { world, shape, group, part: {}, joint: {}, B: world.bodies, live: [...ORDER], health: null }); this.v = new J.Vec3(); this.w = new J.Vec3(); this.p = new J.RVec3(); this.q = new J.Quat(0, 0, 0, 1);
+    const J = this.J = world.J, S = this.S = skeleton; Object.assign(this, { world, shape, group, part: {}, joint: {}, B: world.bodies, live: [...ORDER], health: null, led: {}, leg: null }); this.v = new J.Vec3(); this.w = new J.Vec3(); this.p = new J.RVec3(); this.q = new J.Quat(0, 0, 0, 1);
     const at = this.at = S.world(resting.turns, resting.pelvis), filter = this.filter = new J.GroupFilterTable(ORDER.length); this.pairs = []; for (let i = 0; i < ORDER.length; i++) for (let k = 0; k < i; k++) if (this.#apart(ORDER[i], ORDER[k], at)) this.pairs.push([i, k]); else filter.DisableCollision(i, k);
     for (const j of ORDER) this.part[j] = this.#body(j, shape.hull[j], shape.mass[j], at[j]);
     this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); for (const j of ORDER) if (JOINTS[j].parent) this.joint[j] = this.#join(j); this.asleep = true;
@@ -100,7 +101,10 @@ export class Ragdoll {
     this.wake(pose, before); this.limp(0); const hang = this.health?.hanging ?? []; this.hangs = new Set(this.live.filter(j => { for (let k = j; k; k = JOINTS[k].parent) if (hang.includes(k)) return true; return false; })); for (const j of this.live) this.#held(j); this.#head(false); this.held = null; this.led = {}; this.holding = true;
   }
   // What hangs on a dead joint only has its weight, and nobody leads it.
-  #held(j) { const J = this.J, id = this.part[j].GetID(), free = this.hangs.has(j), arm = free || ARMS.includes(j); this.B.SetMotionType(id, arm ? J.EMotionType_Dynamic : J.EMotionType_Kinematic, J.EActivation_Activate); if (arm) { this.B.SetGravityFactor(id, free ? 1 : 0); this.B.SetFriction(id, 0); this.B.SetMotionQuality(id, J.EMotionQuality_Discrete); if (free) for (const a of this.joint[j].axes) this.joint[j].joint.SetMaxFriction(a, this.torque(j) * .004); } }
+  #held(j) { const J = this.J, id = this.part[j].GetID(), free = this.hangs.has(j), arm = free || this.leads(j); this.B.SetMotionType(id, arm ? J.EMotionType_Dynamic : J.EMotionType_Kinematic, J.EActivation_Activate); if (arm) { this.B.SetGravityFactor(id, free ? 1 : 0); this.B.SetFriction(id, 0); this.B.SetMotionQuality(id, J.EMotionQuality_Discrete); if (free) for (const a of this.joint[j].axes) this.joint[j].joint.SetMaxFriction(a, this.torque(j) * .004); } }
+  // Whether a part is led and gives way, as his arms always do. A leg that kicks while he walks (`leg`, the joints of it) does so too, so that it strikes with its own weight and strength.
+  leads(j) { return ARMS.includes(j) || !!this.leg?.includes(j); }
+  lend(leg) { const old = this.leg; this.leg = leg; if (this.holding) for (const j of [...old ?? [], ...leg ?? []]) if (this.live.includes(j)) this.#held(j); }
   #let() { if (!this.holding) return; this.holding = false; for (const j of this.live) { const id = this.part[j].GetID(); this.B.SetMotionType(id, this.J.EMotionType_Dynamic, this.J.EActivation_Activate); this.B.SetGravityFactor(id, 1); this.B.SetFriction(id, 1); if (j.startsWith('elbow')) this.B.SetMotionQuality(id, this.J.EMotionQuality_LinearCast); } this.#head(true); }
   // The animations bring the Kaiju's arms a little into his head, so while he is held they do not feel it.
   #head(on) { const n = ORDER.indexOf('neck'); for (const [i, k] of this.pairs) if (i === n && ARMS.includes(ORDER[k]) || k === n && ARMS.includes(ORDER[i])) { if (on) this.filter.EnableCollision(i, k); else this.filter.DisableCollision(i, k); } }
@@ -109,15 +113,18 @@ export class Ragdoll {
   // where they really are.
   lead(to, from, dt, { back = 5, fast = 1.6 } = {}) {
     const S = this.S, now = S.world(to.turns, to.pelvis), was = S.world(from.turns, from.pelvis), rate = (a, b) => scale(qlog(qmul(a, qinv(b))), 1 / dt), home = (a, b) => { const e = scale(qlog(qmul(a, qinv(b))), back), l = len(e); return l > fast ? scale(e, fast / l) : e; };
-    for (const j of this.live) if (!ARMS.includes(j) && !this.hangs.has(j)) this.B.MoveKinematic(this.part[j].GetID(), this.#place(now[j].pos), this.#turn(qnorm(now[j].quat)), dt);
-    for (const s of ['_l', '_r']) {
-      const top = 'shoulder' + s, low = 'elbow' + s; if (this.hangs.has(top)) continue; const a = this.at[top].quat, b = this.at[low].quat, go = scale(sub(now[top].pos, was[top].pos), 1 / dt), w = add(rate(now[top].quat, was[top].quat), home(was[top].quat, a)); const got = this.#lead(top, a, go, w); if (this.hangs.has(low) || !this.live.includes(low)) continue;
-      const old = qmul(a, from.turns[low]), next = qmul(qmul(qexp(scale(got, dt)), a), to.turns[low]); this.#lead(low, b, add(go, cross(got, qrot(a, S.rest[low].pos))), add(rate(next, old), home(old, b)));
+    for (const j of this.live) if (!this.leads(j) && !this.hangs.has(j)) this.B.MoveKinematic(this.part[j].GetID(), this.#place(now[j].pos), this.#turn(qnorm(now[j].quat)), dt);
+    for (const chain of this.#chains()) {
+      let go, got, a; for (const j of chain) {
+        if (this.hangs.has(j) || !this.live.includes(j)) break; const b = this.at[j].quat; if (!a) { go = scale(sub(now[j].pos, was[j].pos), 1 / dt); got = this.#lead(j, b, go, add(rate(now[j].quat, was[j].quat), home(was[j].quat, b))); a = b; continue; }
+        const old = qmul(a, from.turns[j]), next = qmul(qmul(qexp(scale(got, dt)), a), to.turns[j]); go = add(go, cross(got, qrot(a, S.rest[j].pos))); got = this.#lead(j, b, go, add(rate(next, old), home(old, b))); a = b;
+      }
     }
   }
+  #chains() { return this.leg ? [...CHAINS, this.leg] : CHAINS; }
   follow(to) {
-    this.read(); const waist = this.S.world(to.turns, to.pelvis).waist.quat, turns = { ...to.turns }; for (const s of ['_l', '_r']) { turns['shoulder' + s] = qnorm(qmul(qinv(waist), this.at['shoulder' + s].quat)); turns['elbow' + s] = qnorm(qmul(qinv(this.at['shoulder' + s].quat), this.at['elbow' + s].quat)); } if (this.hangs.has('neck')) turns.neck = qnorm(qmul(qinv(waist), this.at.neck.quat));
-    this.off = max(...ARMS.map(j => len(qlog(qmul(turns[j], qinv(to.turns[j])))))); return { ...to, turns };
+    this.read(); const { waist, pelvis } = this.S.world(to.turns, to.pelvis), turns = { ...to.turns }; for (const chain of this.#chains()) { let a = chain === this.leg ? pelvis.quat : waist.quat; for (const j of chain) { turns[j] = qnorm(qmul(qinv(a), this.at[j].quat)); a = this.at[j].quat; } } if (this.hangs.has('neck')) turns.neck = qnorm(qmul(qinv(waist.quat), this.at.neck.quat));
+    this.off = max(...this.#chains().flat().map(j => len(qlog(qmul(turns[j], qinv(to.turns[j])))))); return { ...to, turns };
   }
   // Leads a part: gives it a speed at its joint and a turn, and returns the turn. What somebody in its way has taken from the turn it only gets back bit by bit (LED), so that he pushes with the strength of an arm and not with that of the whole animation.
   // It never turns faster than it should, and what hangs on it goes with the turn that it really has. Otherwise the joint would pull the two apart, faster with every step, until the arm whips loose at hundreds of m/s.

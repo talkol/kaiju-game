@@ -2,7 +2,7 @@
 // With labels (labels.js) they can also be hurt: this file says who hit what, where and how hard, damage.js what that does to him, ragdoll.js how it weakens him, and severed.js what becomes of what is cut off.
 // No interface and no 3D library, so the game and Node can use this file as it is.
 import { Health, collide, into, turned } from './damage.js';
-import { ARMS, Ragdoll, World } from './ragdoll.js';
+import { Ragdoll, World } from './ragdoll.js';
 import { Loose } from './severed.js';
 import { RULES, Walker } from './walker.js';
 import { abs, add, cross, dot, hypot, len, max, min, qrot, scale, sub, unit } from './turns.js';
@@ -72,7 +72,7 @@ export class Ring {
   // How much of a blow counts: all of it, or, shortly after another contact of the same part, what it has more than that one.
   #more(key, whole) { const old = this.landed.get(key), soon = old && this.clock - old.at < BLOWS.again; if (soon && whole < old.whole * BLOWS.harder) return 0; this.landed.set(key, { at: soon ? old.at : this.clock, whole }); return soon ? whole - old.whole : whole; }
   // How fast two parts meet. What the animation moves counts only as fast as he can walk (`gait`).
-  #fast({ A, B, speed, va, vb }, one, two) { const most = (W, part, v) => (W && (W.mode === 'feet' || W.mode === 'skid') && !ARMS.includes(part) ? min(len(v), HARM.gait[0] * W.speed + HARM.gait[1]) : len(v)); return min(abs(speed), most(one, A?.part, va) + most(two, B?.part, vb)); }
+  #fast({ A, B, speed, va, vb }, one, two) { const most = (W, part, v) => (W && (W.mode === 'feet' || W.mode === 'skid') && !W.doll.leads(part) ? min(len(v), HARM.gait[0] * W.speed + HARM.gait[1]) : len(v)); return min(abs(speed), most(one, A?.part, va) + most(two, B?.part, vb)); }
   // What the parts that met did to each other. The physics has already pushed both; what is added here is the weight that he puts behind it.
   #blows() {
     for (const m of this.world.met.splice(0)) {
