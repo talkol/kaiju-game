@@ -97,7 +97,7 @@ export async function openView(main, mode) {
     dead(m, { cause }) {
       if (cause !== 'chasm') { const p = m.W.now.pelvis, at = [p[0], p[1] + 14, p[2]]; if (m.steel) { stage.burst('fire', { at, out: [0, 1, 0], power: 2.4 }); stage.burst('smoke', { at, out: [0, 1, 0], power: 2 }); } else for (const b of m.wounds?.bad.slice(0, 3) ?? []) { const w = whereabouts(m, b); stage.burst('fluid', { at: w.at, out: w.out, power: 1.6, colour: colour(m) }); } } tell(m === me ? 'He is dead' : `${m.name} is dead`); if (m === me) control?.close(); wake((mode.harm + 8) * 1000);
     },
-    renewed(m) { m.wounds?.heal(); m.K?.forget(); m.drawn = null; control?.lose(); if (m === me) view.jump(eye(), W.face); tell(m === me ? 'A new Jaeger' : `A new ${m.name}`); mark(); },
+    renewed(m) { m.wounds?.heal(); m.K?.forget(); m.drawn = null; control?.lose(); if (m === me) view.jump(eye(), W.face); tell(m === me ? 'A new Jaeger' : `${m.name} is back`); mark(); },
   };
   // His worst places go on smoking and throwing sparks, or bleeding, a few seconds apart.
   const suffer = (m, dt) => {
