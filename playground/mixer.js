@@ -12,8 +12,8 @@ export class Bank {
     // Browsers put a different little silence before the sound. The tick at the start shows how much.
     const x = buffer.getChannelData(0); let top = 0, zero = 0; for (let i = 0; i < Math.min(x.length, buffer.sampleRate * .15); i++) if (Math.abs(x[i]) > top) { top = Math.abs(x[i]); zero = i; } this.sets[name] = { buffer, zero: zero / buffer.sampleRate, sounds: F.sounds };
   }
-  // Which sounds there are by a name: his own come before the shared ones, and last those that are only there if the player chose them.
-  find(kind, sound) { for (const s of [kind, 'shared']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
+  // Which sounds there are by a name: his own come before the shared ones, and last those of a single arena.
+  find(kind, sound) { for (const s of [kind, 'shared', 'beach', 'desert']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
 }
 
 // The echo of a city: single slaps from the fronts of houses, then a tail in which the deep notes hang longest.
@@ -46,7 +46,7 @@ export class Mixer {
   // One picture's worth: starts the single sounds and sets the loops, at the moment `when`. `who` tells several fighters apart: each has loops and a mouth of his own.
   apply({ plays, loops }, kind, when, who = '') {
     for (const p of plays) this.play(p, kind, when, who); const mine = new Set(Object.keys(loops).map(k => who + k));
-    for (const [key, L] of Object.entries(loops)) this.#loop(who + key, L, kind, when, who); for (const [key, l] of this.loops) if (l.who === who && !mine.has(key) && key !== 'wind') this.#quiet(key, l, when);
+    for (const [key, L] of Object.entries(loops)) this.#loop(who + key, L, kind, when, who); for (const [key, l] of this.loops) if (l.who === who && !mine.has(key) && l.who !== null) this.#quiet(key, l, when);
   }
   play({ sound, loud, pace, dull, at, bus, over }, kind, when, who = '') {
     const S = this.bank.find(kind, sound); this.ends = this.ends.filter(e => e > when); if (!S || this.ends.length > 26 && loud < .3) return; const last = this.used[sound]; let i = Math.floor(Math.random() * S.at.length); if (i === last) i = (i + 1) % S.at.length; this.used[sound] = i;
@@ -63,5 +63,6 @@ export class Mixer {
   #quiet(key, l, when, now = false) { if (l.quiet === null) { l.quiet = when; l.set = {}; l.g.gain.setTargetAtTime(0, when, .07); } if (now || when - l.quiet > 1.5) { l.src.stop(when + (now ? .4 : 0)); this.loops.delete(key); l.src.onended = () => l.g.disconnect(); } }
   // Everything that goes on stops, and what has begun rings out.
   hush(when) { for (const [key, l] of this.loops) this.#quiet(key, l, when); }
-  wind(loud, when) { if (loud > 0) this.#loop('wind', { sound: 'wind', loud, pace: 1, dull: 0, at: null }, 'shared', when); }
+  // What is heard all around, whoever is there: { wind: { loud, at } … }. Without `at` it comes from everywhere.
+  around(all, when) { for (const [sound, { loud, at = null, dull = 0 }] of Object.entries(all)) if (loud > 0) this.#loop('around-' + sound, { sound, loud, pace: 1, dull, at }, 'shared', when); else { const l = this.loops.get('around-' + sound); if (l) this.#quiet('around-' + sound, l, when); } }
 }
