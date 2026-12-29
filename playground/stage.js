@@ -119,10 +119,10 @@ export class Stage {
     const { 12: mx, 14: mz } = f.joints.pelvis.matrixWorld.elements, out = [best.at[0] - mx, 14, best.at[2] - mz]; for (const kind of f.info.loses) this.burst(kind, { at: [best.at[0], Math.max(2 + this.floor(best.at[0], best.at[2])[0], best.at[1]), best.at[2]], out, power: power * .5, colour: kind === 'fluid' ? f.info.blood : undefined });
   }
   // A machine lets off steam now and then, wherever it stands (`vents` in fighter.json).
-  #breathe() { const now = this.bursts.now; for (const f of this.#all) { const V = f.info.vents; if (!V || !f.group.visible) continue; f.breath ??= now + 2.5; if (now < f.breath) continue; f.breath = now + 4 + 3 * Math.random(); for (const v of V) { const j = f.joints[v.joint], at = new THREE.Vector3(...v.at).applyMatrix4(j.matrixWorld), out = new THREE.Vector3(...v.out).transformDirection(j.matrixWorld); this.burst('steam', { at: at.toArray(), out: out.toArray(), power: .25 }); } } }
+  #breathe() { const now = this.bursts.now, blows = (f, { joint, at, out }) => { const j = f.joints[joint]; j.updateWorldMatrix(true, false); return { at: new THREE.Vector3(...at).applyMatrix4(j.matrixWorld).toArray(), out: new THREE.Vector3(...out).transformDirection(j.matrixWorld).toArray() }; }; for (const f of this.#all) { const V = f.info.vents; if (!V || !f.group.visible) continue; f.breath ??= now + 2.5; if (now < f.breath) continue; f.breath = now + 4 + 3 * Math.random(); for (const v of V) this.burst('steam', { ...blows(f, v), power: .25, on: () => (f.group.visible ? blows(f, v) : null) }); } }
   get #all() { return this.fighters; }
-  // Something flies off: sparks, steam, spray, fluid or glass (bursts.js). `at` and `out` are [x, y, z]. Sparks and glowing fluid also throw light on what is near.
-  burst(kind, how) { this.bursts?.burst(kind, { ...how, floor: this.floor(how.at[0], how.at[2]) }); this.#flash(kind, how); }
+  // Something flies off: sparks, steam, spray, fluid or glass (bursts.js). `at` and `out` are [x, y, z], and `on` tells where that is later, if it moves. Sparks and glowing fluid also throw light on what is near.
+  burst(kind, how) { this.bursts?.burst(kind, { ...how, ground: (x, z) => this.floor(x, z) }); this.#flash(kind, how); }
   #flash(kind, { at, out = [0, 1, 0], power = 1, colour }) { const { light } = KINDS[kind]; if (light) this.flashes.add({ at, out, power, light, colour }); }
   // Nothing flies any more and nothing flashes, because the picture jumps to another moment.
   still() { this.bursts?.clear(); this.flashes?.clear(); this.arena?.still(); }

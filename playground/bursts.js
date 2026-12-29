@@ -1,10 +1,11 @@
 // What flies off a fighter or a house when something hits it: sparks, glass, scrap, fire, smoke, jets of steam, sprays from a hydraulic line and glowing alien blood (section 10 of the brief, "Impact effects").
 // Only for the eye: nothing here collides, and nothing here is part of a fight. Clouds of dust, crumbs and the ripples in puddles belong to the ground of the city and are in arena.js.
 // Up to fourteen bursts at the same time live in two meshes, one for drops and shards and one for steam, smoke and fire. The graphics chip moves them, so they cost nothing while nothing happens.
+// What comes out of a wound or a vent goes on for a while, and he moves meanwhile. So its source goes with him (`on`), and every drop starts where the source is at that moment, with the speed that it has.
 import * as THREE from 'three';
 import { abs, attribute, cameraPosition, cross, dot, float, hash, max, min, mix, mrt, normalize, positionGeometry, select, sin, smoothstep, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 
-const SLOTS = 14, G = 9.81;
+const SLOTS = 14, G = 9.81, FAST = 30, JUMP = 14, DRY = -1e4;      // FAST: the most speed that a source gives what comes out of it, m/s. JUMP: one that is this many metres away in the next picture has been put somewhere else. DRY: the height of the ground for a drop that never comes, because its source has gone
 export const NEAR = 2;      // the layer of what only the picture of depth sees
 // cone: how wide they scatter, as a share of the way they go. speed: slowest and fastest, m/s. over: seconds the source goes on. life: seconds one of them can be seen. wide: metres. long: how much speed stretches it. share: how many, as a part of what the tier allows.
 // light: what it throws on its surroundings (flashes.js): its colour, how strong, how many metres it reaches, seconds in which it fades to a third, and how many metres before the source it hangs.
@@ -30,7 +31,7 @@ export class Bursts {
   constructor(many, flashes) {
     this.flashes = flashes;
     this.group = new THREE.Group(); this.now = 0; this.last = null; this.until = 0; this.next = 0; this.warm = 14; this.clock = uniform(0); this.sun = uniform(new THREE.Vector3(0, 1, 0)); this.light = uniform(new THREE.Color(1, 1, 1));
-    this.at = list(SLOTS, -99); this.out = list(SLOTS); this.hue = list(SLOTS); this.how = list(SLOTS); this.floor = list(SLOTS); this.body = list(SLOTS); this.parts = [this.#drops(many), this.#steam(Math.ceil(many * KINDS.steam.share))]; this.parts.push(this.#depth(), this.#halo()); for (const m of this.parts) { m.frustumCulled = false; this.group.add(m); }
+    this.at = list(SLOTS, -99); this.out = list(SLOTS); this.hue = list(SLOTS); this.how = list(SLOTS); this.body = list(SLOTS); this.sources = []; this.flights = []; this.parts = [this.#drops(many), this.#steam(Math.ceil(many * KINDS.steam.share))]; this.parts.push(this.#depth(), this.#halo()); for (const m of this.parts) { m.frustumCulled = false; this.group.add(m); }
   }
   dispose() { this.group.removeFromParent(); for (const m of this.parts) { m.geometry.dispose(); m.material.dispose(); } }
   // The drops once more, only for the picture of depth, so that the ones in front of a blurred background stay sharp. They do not smear either, since they are streaks already.
@@ -40,30 +41,49 @@ export class Bursts {
   #halo() { const d = this.parts[0], m = Bursts.#material(); m.positionNode = this.rim.at; m.outputNode = this.rim.shows; const M = new THREE.Mesh(d.geometry, m); M.renderOrder = 6.25; return M; }
 
   // `at`: where, `out`: which way, both [x, y, z]. `power`: about .3 for a leak, 1 for a hard blow, 3 for a crash. `colour`: of the fluid, where the fighter has his own.
-  // `floor`: the ground there: how high it is, and how much it rises for each metre along x and z.
-  burst(kind, { at, out = [0, 1, 0], power = 1, colour, floor = [0, 0, 0] }) {
+  // `ground(x, z)`: how high it is there, and how much it rises for each metre along x and z. `on()`: where the source is now, { at, out }, or null once it is not there any more. Without it the source stays where it is.
+  burst(kind, { at, out = [0, 1, 0], power = 1, colour, ground = () => [0, 0, 0], on = null }) {
     const K = KINDS[kind], i = this.next, l = Math.hypot(...out) || 1; this.next = (i + 1) % SLOTS; const force = Math.min(1.5, .55 + power * .4), c = colour || K.colour;
-    this.at[i].set(...at, this.now); this.floor[i].set(...floor, 0); this.out[i].set(out[0] / l, out[1] / l, out[2] / l, power); this.hue[i].set(...c, K.glow ?? 0); this.how[i].set(K.cone, K.speed[0] * force, K.speed[1] * force, K.over); this.body[i].set(K.wide * Math.min(1.6, .75 + power * .25), K.life, K.long ?? 0, K.steam ? 2 : K.shard ? 1 : K.milk ? -2 : K.lands ? -1 : 0); this.until = Math.max(this.until, this.now + K.over + K.life);
+    const way = out.map(v => v / l); this.at[i].set(...at, this.now); this.out[i].set(...way, power); this.sources[i] = { kind, at, way, on, ground, over: K.over, born: this.now, age: 0, fresh: true }; this.#leave(i, -1, 0, { at, way }, { at, way }); this.hue[i].set(...c, K.glow ?? 0); this.how[i].set(K.cone, K.speed[0] * force, K.speed[1] * force, K.over); this.body[i].set(K.wide * Math.min(1.6, .75 + power * .25), K.life, K.long ?? 0, K.steam ? 2 : K.shard ? 1 : K.milk ? -2 : K.lands ? -1 : 0); this.until = Math.max(this.until, this.now + K.over + K.life);
   }
-  clear() { this.until = 0; for (const a of this.at) a.w = -99; }
+  // The drops of the burst `i` that leave after `was` seconds start on the way from `a` to `b`, where the source is after `is` seconds. For those that leave later still that is where they start for now. `b` is null: none comes any more.
+  #leave(i, was, is, a, b, push = [0, 0, 0]) {
+    const { over, ground } = this.sources[i], [h, sx, sz] = b ? ground(b.at[0], b.at[2]) : [DRY, 0, 0], p = a.at, u = a.way; for (const { many, one, starts } of this.flights) {
+      const S = starts.array; for (let n = i * many, o = n * 12; n < (i + 1) * many; n++, o += 12) {
+        const due = one[n * 4 + 3] * over; if (due <= was) continue; if (!b) { S[o + 3] = DRY; continue; } const f = is > was && is > 0 ? Math.min(1, (due - was) / (is - was)) : 1, q = b.at, v = b.way, x = p[0] + (q[0] - p[0]) * f, z = p[2] + (q[2] - p[2]) * f;
+        S[o] = x; S[o + 1] = p[1] + (q[1] - p[1]) * f; S[o + 2] = z; S[o + 3] = h + sx * (x - q[0]) + sz * (z - q[2]); S[o + 7] = sx; S[o + 11] = sz; for (let k = 0; k < 3; k++) { S[o + 4 + k] = u[k] + (v[k] - u[k]) * f; S[o + 8 + k] = push[k]; }
+      }
+      const from = i * many * 12; if (!starts.updateRanges.some(r => r.start === from)) starts.addUpdateRange(from, many * 12); starts.needsUpdate = true;      // while control mode is open nothing is drawn, so what has changed waits: each burst once
+    }
+  }
+  // Every source that goes on is asked where it is now.
+  #follow() {
+    this.sources.forEach((s, i) => {
+      if (!s.on) return; if (s.fresh) this.at[i].w = s.born = this.now;      // how fast it is shows only in the next picture, so nothing leaves before
+      const is = this.now - s.born, was = s.age; if (is <= was && !s.fresh) return; const now = was < s.over ? s.on() : null, far = now && Math.hypot(...now.at.map((v, k) => v - s.at[k])); if (!now || far > JUMP) { s.on = null; this.#leave(i, was, is, s, null); return; }
+      const l = Math.hypot(...now.out) || 1, to = { at: now.at, way: now.out.map(v => v / l) }, k = s.fresh ? 0 : Math.min(1 / (is - was), FAST / (far || 1)); this.#leave(i, s.fresh ? -1 : was, is, s, to, to.at.map((v, q) => (v - s.at[q]) * k)); Object.assign(s, to, { age: is, fresh: false });
+    });
+  }
+  clear() { this.until = 0; for (const a of this.at) a.w = -99; for (const s of this.sources) s.on = null; }
   get busy() { return this.now < this.until; }
 
   // Moves the time on, in short steps, so that a pause does not make everything jump.
-  tick(pace = 1) { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.last = t; this.clock.value = this.now; this.group.visible = this.busy || this.warm-- > 0; }      // seen by the graphics chip in the first pictures too, so that the first burst does not have to wait for its shaders
+  tick(pace = 1) { const t = performance.now() / 1000; this.now += this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.last = t; this.clock.value = this.now; this.#follow(); this.group.visible = this.busy || this.warm-- > 0; }      // seen by the graphics chip in the first pictures too, so that the first burst does not have to wait for its shaders
 
-  // What all of them share: the burst it belongs to, when it left the source, and how it flies.
+  // What all of them share: the burst it belongs to, when it left the source and where that was, and how it flies. `rel`: its speed as seen from the source, `first`: over the ground.
   #flight(many) {
     const g = new THREE.InstancedBufferGeometry(), p = new THREE.PlaneGeometry(1, 1), n = SLOTS * many, one = new Float32Array(n * 4); g.index = p.index; for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, p.attributes[k]); let seed = 17; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647; for (let i = 0; i < n; i++) one.set([Math.floor(i / many), r(), r(), r()], i * 4); g.instanceCount = n; g.setAttribute('one', new THREE.InstancedBufferAttribute(one, 4));
-    const O = attribute('one', 'vec4'), slot = O.x.toInt(), [A, W, C, H, B, F] = [this.at, this.out, this.hue, this.how, this.body, this.floor].map(a => uniformArray(a, 'vec4').element(slot)), luck = hash(O.y.mul(91370).add(O.z.mul(3713))), way = W.xyz, side = normalize(cross(way, select(abs(way.y).greaterThan(.8), vec3(1, 0, 0), vec3(0, 1, 0)))), up = cross(side, way);
+    const starts = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 12), 12); starts.setUsage(THREE.DynamicDrawUsage); ['start', 'way', 'push'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(starts, 4, i * 4))); this.flights.push({ many, one, starts });      // start: the place and the height of the ground there, way and push: the way out and the speed of the source, and with them how the ground rises along x and z
+    const O = attribute('one', 'vec4'), slot = O.x.toInt(), [T, W, C, H, B] = [this.at, this.out, this.hue, this.how, this.body].map(a => uniformArray(a, 'vec4').element(slot)), A = attribute('start', 'vec4'), Q = attribute('way', 'vec4'), V = attribute('push', 'vec4'), F = vec3(A.w, Q.w, V.w), luck = hash(O.y.mul(91370).add(O.z.mul(3713))), way = normalize(Q.xyz), side = normalize(cross(way, select(abs(way.y).greaterThan(.8), vec3(1, 0, 0), vec3(0, 1, 0)))), up = cross(side, way);
     // A liquid leaves in strands: each has its own way and speed, and what follows in it is a little slower.
     const wet = B.w.lessThan(0), stray = hash(O.w.mul(5077).add(O.z.mul(911))).lessThan(.34), strand = O.y.mul(6).floor().add(O.x.mul(31)), s1 = hash(strand.add(1)), s2 = hash(strand.add(977)), s3 = hash(strand.add(4999)), turn = select(wet.and(stray.not()), s1.add(luck.mul(.018)), O.y).mul(Math.PI * 2), wide = select(wet.and(stray.not()), s2.sqrt().mul(.8).add(O.z.mul(.05)), O.z.sqrt()), fast = select(wet.and(stray.not()), s3.mul(.6).add(.4).mul(O.w.mul(-.4).add(1)).add(luck.mul(.03)), luck);
-    const age = this.clock.sub(A.w).sub(O.w.mul(H.w)), first = normalize(way.add(side.mul(sin(turn)).add(up.mul(sin(turn.add(Math.PI / 2)))).mul(H.x).mul(wide))).mul(mix(H.y, H.z, fast)); return { g, O, A, C, B, W, F, below: (x, z) => F.x.add(F.y.mul(x.sub(A.x))).add(F.z.mul(z.sub(A.z))), luck, stray, age, first, on: age.greaterThan(0).and(age.lessThan(B.y)), away: vec3(0, -900, 0) };
+    const age = this.clock.sub(T.w).sub(O.w.mul(H.w)), rel = normalize(way.add(side.mul(sin(turn)).add(up.mul(sin(turn.add(Math.PI / 2)))).mul(H.x).mul(wide))).mul(mix(H.y, H.z, fast)), first = rel.add(V.xyz); return { g, O, A, C, B, W, F, rel, below: (x, z) => F.x.add(F.y.mul(x.sub(A.x))).add(F.z.mul(z.sub(A.z))), luck, stray, age, first, on: age.greaterThan(0).and(age.lessThan(B.y)).and(A.w.greaterThan(DRY / 2)), away: vec3(0, -900, 0) };
   }
   static #material(o) { return new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, ...o }); }      // light is added, and alpha says how much of what lies behind is covered: so one mesh holds sparks and dark oil
 
   #drops(many) {
-    const { g, O, A, C, B, F, below, luck, stray, age, first, on, away } = this.#flight(many), m = Bursts.#material(), rise = first.y, over = rise.sub(first.x.mul(F.y)).sub(first.z.mul(F.z)), land = over.add(over.mul(over).add(A.y.sub(F.x).max(0).mul(2 * G)).sqrt()).div(G), t = min(age, land), lies = age.greaterThan(land), shard = B.w.equal(1), stays = B.w.lessThan(0), milk = B.w.lessThan(-1.5), mine = B.w.lessThan(1.5);
-    const px = A.x.add(first.x.mul(t)), pz = A.z.add(first.z.mul(t)), p = vec3(px, A.y.add(rise.mul(t)).sub(t.mul(t).mul(G / 2)).max(below(px, pz).add(.12)), pz), sheeted = (x, z, y) => vec3(x, below(x, z).add(y), z), now = vec3(first.x, rise.sub(t.mul(G)), first.z), wide = B.x.mul(select(stays, select(stray, luck.mul(.32).add(.14), luck.mul(.5).add(.6).mul(O.w.mul(-.45).add(1))), luck.mul(.9).add(.45))), to = normalize(cameraPosition.sub(p)), line = normalize(now), flat = normalize(cross(line, to)), old = age.sub(land).max(0);
+    const { g, O, A, C, B, F, rel, below, luck, stray, age, first, on, away } = this.#flight(many), m = Bursts.#material(), rise = first.y, over = rise.sub(first.x.mul(F.y)).sub(first.z.mul(F.z)), land = over.add(over.mul(over).add(A.y.sub(F.x).max(0).mul(2 * G)).sqrt()).div(G), t = min(age, land), lies = age.greaterThan(land), shard = B.w.equal(1), stays = B.w.lessThan(0), milk = B.w.lessThan(-1.5), mine = B.w.lessThan(1.5);
+    const px = A.x.add(first.x.mul(t)), pz = A.z.add(first.z.mul(t)), p = vec3(px, A.y.add(rise.mul(t)).sub(t.mul(t).mul(G / 2)).max(below(px, pz).add(.12)), pz), sheeted = (x, z, y) => vec3(x, below(x, z).add(y), z), now = vec3(rel.x, rel.y.sub(t.mul(G)), rel.z), wide = B.x.mul(select(stays, select(stray, luck.mul(.32).add(.14), luck.mul(.5).add(.6).mul(O.w.mul(-.45).add(1))), luck.mul(.9).add(.45))), to = normalize(cameraPosition.sub(p)), line = normalize(now), flat = normalize(cross(line, to)), old = age.sub(land).max(0);
     // Flying: a streak along the way it goes. On the ground: a round spot that spreads. A splinter: a flat triangle that tumbles and then lies there.
     const X = positionGeometry.x, Y = positionGeometry.y, long = wide.add(now.length().mul(B.z)), streak = p.add(line.mul(Y.mul(long))).add(flat.mul(X.mul(wide))), spread = wide.mul(old.mul(3).min(1).mul(2.4).add(1)), spot = sheeted(p.x.add(X.mul(spread)), p.z.add(Y.mul(spread)), luck.mul(.05).add(.08));
     const a = t.mul(luck.mul(9).add(3)).add(O.y.mul(6.28)), b = a.mul(.7).add(O.z.mul(6.28)), e1 = vec3(sin(a.add(1.57)), sin(a).mul(sin(b)), sin(a).mul(sin(b.add(1.57)))), e2 = normalize(cross(e1, vec3(sin(b), .31, sin(b.add(1.57)))));

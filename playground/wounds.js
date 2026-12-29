@@ -41,7 +41,7 @@ const raise = (n, height) => { const a = dFdx(positionView), b = dFdy(positionVi
 export class Wounds {
   // `shown`: the fighter (fighter.js), `steel`: a Jaeger. `figures` are his other figures, which get the torn ends as well: add those of control mode.
   constructor(shown, steel) {
-    Object.assign(this, { shown, steel, figures: [shown], cuts: [], pieces: [], ends: [], gashes: [], hidden: [], bad: [] }); this.many = uniform(0, 'int'); this.heat = uniform(0); this.next = 0; this.clock = 0; this.last = -9; this.skins = []; 
+    Object.assign(this, { shown, steel, figures: [shown], cuts: [], pieces: [], ends: [], gashes: [], hidden: [], bad: [], lives: 0 }); this.many = uniform(0, 'int'); this.heat = uniform(0); this.next = 0; this.clock = 0; this.last = -9; this.skins = []; 
     // Everything the shader is told about cuts and blows is in one list: a graphics chip takes only 12 lists for one material, and his has eight others.
     const all = [], row = (n, ...v) => { const l = Array.from({ length: n }, () => new THREE.Vector4(...v)), from = all.length; all.push(...l); l.element = i => this.all.element(i.add(from)); return l; };
     this.at = row(GASHES); this.plane = row(GASHES, 0, 1, 0, 0); this.fall = row(GASHES, 0, -1, 0, 0); this.lean = row(GASHES, 1, 0, 0, 0); this.depth = row(GASHES, 1, 0, 0, 0); if (steel) this.run = row(GASHES, 0, 0, 1, 0); else { this.press = row(SOFT, 0, 0, 0, 1); this.push = row(SOFT); this.wave = row(SOFT); this.aim = row(SOFT); this.blows = []; this.soft = uniform(0, 'int'); } this.all = uniformArray(all, 'vec4');
@@ -135,14 +135,14 @@ export class Wounds {
     if (blood) this.#mark(s, js, c, 3 + 3 * size, d => [0, 0, 0, (1 - d) * (.45 + .4 * hard)]);
     // Cracks: from the hit outwards, and over the whole bone the nearer it is to breaking.
     if (h.bone > 3) { const worn = 1 - bone; this.#mark(s, [h.joint], c, 5 + 16 * worn, d => [0, (1 - d) * (.10 + .55 * worn) * within(h.bone / 60, .2, 1), 0, 0]); if (worn > .45) this.#crack(h.part, (worn - .45) / .55); }
-    if (h.harm > TEAR || h.type !== 'blunt') this.#remember(h, { ...spot, c: open }, torn); return torn || h.type !== 'blunt' ? this.#place(s, h.joint, open) : null;
+    if (h.harm > TEAR || h.type !== 'blunt') this.#remember(h, { ...spot, c: open }, torn); return torn || h.type !== 'blunt' ? open.clone().applyMatrix4(s.to[h.joint].own) : null;
   }
   // One strike can hit twice within SOON seconds, the second time harder (ring.js). Then the cut that it has just made gets larger, and no other one opens beside it.
   #again(s, js, c) {
     const k = this.gashes.at(-1); if (k === undefined || this.clock - this.last > SOON) return false; const a = this.at[k], q = this.plane[k]; if (c.distanceTo(a) > a.w * 1.2 + 1) return false; a.w = Math.min(a.w * 1.2, 9); q.w = Math.min(q.w * 1.25, 2.2); this.last = -9; this.#mark(s, js, new THREE.Vector3(a.x, a.y, a.z), a.w * 1.25, d => [(1 - d) * .15, 0, this.steel ? 0 : (1 - d) * .2, 0], 1); return true;
   }
-  // Where a place on his skin is in the world now.
-  #place(s, j, c) { return c.clone().applyMatrix4(s.to[j].own).applyMatrix4(this.shown.joints[j].matrixWorld).toArray(); }
+  // What carries a place of his now, `p` as the joint `j` sees it: that joint, or the same one of the piece that was cut off with it.
+  holder(j, p) { return (this.pieces.find(({ snap: c }) => c.gone.includes(j) || (c.joint === j && (p.y - c.y) * c.up > 0)) ?? this.shown).joints[j]; }
   // A cut opens: `long` metres to each side of `c`, `wide` to each side of its middle, `flat` the way across it, `depth` below 1 for a shallow one. When there is no room for one more, the shortest gives way.
   #open(s, js, c, way, flat, long, wide, hard, down, far, depth = 1) {
     let k = this.next; if (this.gashes.length < GASHES) this.next++; else k = this.at.reduce((b, a, i) => (a.w < this.at[b].w ? i : b), 0); if (!this.gashes.includes(k)) this.gashes.push(k); this.at[k].set(c.x, c.y, c.z, long); this.plane[k].set(flat.x, flat.y, flat.z, wide); this.depth[k].x = depth; if (this.steel) { const run = new THREE.Vector3().crossVectors(flat, way).normalize(); this.run[k].set(run.x, run.y, run.z, 0); this.depth[k].set(depth > 1 ? 1 : 0, 1, Math.abs(c.x * .37 + c.y * .61 + c.z * .23) % 1, depth > 1 ? 1.7 : Math.min(1.7, .55 + wide * .9)); } this.many.value = Math.max(this.many.value, k + 1); this.heat.value = 1; this.last = this.clock; this.gashes.push(...this.gashes.splice(this.gashes.indexOf(k), 1));
@@ -236,8 +236,9 @@ export class Wounds {
 
   // Hot metal cools down, and flesh swings back.
   tick(dt) { this.clock += dt; if (this.blows?.length) this.#swing(dt); if (this.steel) for (const k of this.gashes) this.depth[k].y *= Math.exp(-dt / 3.2); if (this.heat.value > .002) this.heat.value *= Math.exp(-dt / 2.4); }
-  // Whole again.
+  // Whole again. `lives` counts it, so that nothing goes on coming out of a wound that has gone.
   heal() {
+    this.lives++;
     for (const m of this.ends) { m.removeFromParent(); m.geometry.dispose(); } for (const L of this.pieces) { L.group.removeFromParent(); for (const g of L.geometries) g.setIndex(null); } for (const o of this.hidden) o.visible = true; Object.assign(this, { ends: [], pieces: [], hidden: [], cuts: [], bad: [], gashes: [], next: 0 }); this.many.value = 0; this.heat.value = 0; if (this.blows) { this.blows = []; this.soft.value = 0; }
     for (const s of this.skins) { s.wound.array.fill(0); s.wound.needsUpdate = true; s.g.index.array.set(s.order); s.g.index.needsUpdate = true; s.kept = s.order.length; s.g.setDrawRange(0, s.kept); const { position: P, normal: N } = s.g.attributes; for (let i = 0; i < P.count; i++) { P.setXYZ(i, s.first[i * 3], s.first[i * 3 + 1], s.first[i * 3 + 2]); N.setXYZ(i, s.out[i * 3], s.out[i * 3 + 1], s.out[i * 3 + 2]); } for (const a of [P, N]) (a.data ?? a).needsUpdate = true; }
   }
