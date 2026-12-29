@@ -61,7 +61,7 @@ export class Health {
 
   // Takes a hit. Returns what it did: how much got through, to the core, the bone and the joints, which joints died of it, whether the bone snapped, and whether it was the end of him.
   take({ energy, type, joint, part, area, rank, p, v = null, much = 1 }) {
-    const R = DAMAGE[type], harm = energy * DAMAGE.soak / (energy + DAMAGE.soak) * DAMAGE.through[rank] * R.bite * much, bone = this.bones[part.id], out = { part, area, rank, type, joint, p, v, energy, harm, core: 0, bone: 0, joints: {}, ruined: [], snapped: null, dead: null }; if (this.dead) return out;
+    const R = DAMAGE[type], harm = energy * DAMAGE.soak / (energy + DAMAGE.soak) * DAMAGE.through[rank] * R.bite * much, bone = this.bones[part.id], out = { part, area, rank, type, joint, p, v, energy, harm, much, core: 0, bone: 0, joints: {}, ruined: [], snapped: null, dead: null }; if (this.dead) return out;
     const rest = harm * (1 - R.core[part.zone]), near = this.ends[joint].filter(([j]) => !this.lost.has(j)).map(([j, at]) => [j, max(0, 1 - len(sub(p, at)) / DAMAGE.reach)]), sum = near.reduce((s, [, w]) => s + w, 0); let mine = rest * R.joints * min(1, sum), own = (rest - mine) * R.bone, core = harm * R.core[part.zone];
     if (bone.stub) { mine += sum ? own : 0; core += sum ? 0 : own; own = 0; }      // a stub does not snap again: his joint has to take it
     for (const [j, w] of near) { const J = this.joints[j], d = sum ? mine * w / sum : 0; if (!d) continue; out.joints[j] = d; const was = J.left; J.left = max(0, J.left - d); if (was > 0 && !J.left) out.ruined.push(j); }
