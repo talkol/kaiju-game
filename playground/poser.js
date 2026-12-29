@@ -76,13 +76,13 @@ export class Poser {
   }
 
   reset() {
-    this.puppet.reset(); this.calmly = false; this.open = new Set(); this.trust = 1; this.went = null; this.heading = 0; this.balance = [0, 0]; this.raised = this.low = this.age = this.late = this.loose = 0; this.tried = 0; this.held = this.fix = this.eased = this.pulled = this.turning = null;
+    this.puppet.reset(); this.calmly = this.as = false; this.open = new Set(); this.trust = 1; this.went = null; this.heading = 0; this.balance = [0, 0]; this.raised = this.low = this.age = this.late = this.loose = 0; this.tried = 0; this.held = this.fix = this.eased = this.pulled = this.turning = null;
     // For every part: whether the player has put it somewhere (`set`), where it points (`way`; an arm in the world, a leg from the way he faces) and how far it is stretched (`out`, 0 to 1).
     this.want = { arm_l: { set: false, ...this.home.arm_l }, arm_r: { set: false, ...this.home.arm_r }, leg_l: { set: false, way: [0, -1, 0], out: 1, up: false }, leg_r: { set: false, way: [0, -1, 0], out: 1, up: false }, body: { set: false, yaw: 0, pitch: 0, out: 1, base: null }, head: { set: false, yaw: 0, pitch: 0 }, ...Object.fromEntries(SIDES.flatMap(s => [['elbow_' + s, { set: false, round: 0, along: false }], ['knee_' + s, { set: false, round: 0, sink: 0, toe: 0, along: false }]])) };      // `round`: how far an elbow or a knee is turned round the line to the hand or foot, away from where it would go by itself. `along`: its arm or leg was only put somewhere because it was pulled
     this.now = null; this.#follow(1, true); return this;
   }
   save() { return JSON.parse(JSON.stringify({ want: this.want, heading: this.heading, fix: this.fix })); }
-  load(kept) { if (this.pulled) this.puppet.drop({ undo: true }); this.pulled = this.turning = null; this.calmly = false; Object.assign(this, JSON.parse(JSON.stringify(kept))); this.held = null; this.open.clear(); const round = 360 * Math.round((this.now.face - this.heading) / 360); this.heading += round; this.want.body.yaw += round; this.want.head.yaw += round; }      // the short way round
+  load(kept) { if (this.pulled) this.puppet.drop({ undo: true }); this.pulled = this.turning = null; this.calmly = this.as = false; Object.assign(this, JSON.parse(JSON.stringify(kept))); this.held = null; this.open.clear(); const round = 360 * Math.round((this.now.face - this.heading) / 360); this.heading += round; this.want.body.yaw += round; this.want.head.yaw += round; }      // the short way round
   // Everything free, facing the way he began.
   again() { for (const k in PARTS) this.free(k); this.fix = null; this.heading = 360 * Math.round(this.now.face / 360); }
 
@@ -122,7 +122,7 @@ export class Poser {
   // Hands and lifted feet that the player put somewhere hold on while a joint near them moves. One that only came along does not.
   #hands() { const P = this.puppet; P.turned = new Set(); P.placed = new Set(SIDES.flatMap(s => [...(this.want['arm_' + s].set && !this.want['elbow_' + s].along ? ['elbow_' + s] : []), ...(P.feet['ankle_' + s] || this.want['knee_' + s].along ? [] : ['ankle_' + s])])); }
   #take() { const P = this.puppet, { k, at } = this.pulled, L = this.limb[PARTS[k].of]; this.#hands(); if (L) P.grab(L.root, P.local(L.root, P.at[L.mid].pos)); else P.grab('neck', at); }
-  #drag(rounds) { const A = this.pulled; if (A.to) A.left = this.puppet.drag(A.to, { depth: A.depth, rounds }); }
+  #drag(rounds) { const A = this.pulled; if (A.to) A.left = this.puppet.drag(A.to, { depth: A.depth, rounds, calm: true }); }
   #drop() { const P = this.puppet, { k, to, was } = this.pulled; this.#drag(8); P.drop(); for (let i = 0; i < 200 && P.land(); i++); this.pulled = null; if (to) this.#adopt(k); else this.want[k].set = was; }
   // Bends an elbow or a knee, as the wheel does in the Joints mode. Until `finish` it always counts from the pose in which it began, so turning back brings everything back.
   #turn() {
@@ -167,7 +167,7 @@ export class Poser {
   upright(now, face = this.heading) { const was = this.pause(now); this.puppet.upright(face * RAD); this.carry(was, new Set(Object.keys(PARTS))); }
   // For a fight, where he goes on moving by himself while the player poses him: what the player has put somewhere stays, and every other part takes over how it is in `pose`.
   follow(pose) {
-    const W = this.want, set = Object.keys(PARTS).filter(k => W[k].set); if (!set.length) { this.reset(); const was = this.puppet.mark(); this.puppet.take(pose, true); this.carry(was, new Set()); this.calm = 6; return; }      // he simply is as he is there
+    const W = this.want, set = Object.keys(PARTS).filter(k => W[k].set); if (!set.length) { this.reset(); const was = this.puppet.mark(); this.puppet.take(pose, true); this.carry(was, new Set()); this.calm = 6; this.as = true; return; }      // he simply is as he is there, and `tick` leaves him so
     // How that pose differs from what the five parts would give, a second one finds out.
     const G = this.second ||= new Poser(...this.made); G.follow(pose); const F = JSON.parse(JSON.stringify(G.fix)), old = this.fix || NONE, own = new Set(set.flatMap(k => (k === 'body' ? ['pelvis', 'waist'] : k === 'head' ? ['neck'] : LIMB[PARTS[k].of || k])));
     for (const j of own) for (const what of ['s', 'feet']) { if (old[what][j]) F[what][j] = old[what][j]; else delete F[what][j]; } if (W.body.set) Object.assign(F, { pos: old.pos, face: old.face, lean: old.lean });
@@ -245,6 +245,7 @@ export class Poser {
 
   // ---- One picture further. Returns whether anything still moves.
   tick(dt) {
+    if (this.as) { if (!this.pulled && !this.turning && !this.held && !Object.keys(PARTS).some(k => this.want[k].set)) { this.calm = 6; return false; } this.as = false; }      // else he would go away from it here and be put back there, one picture after the other
     if (this.pulled || this.turning?.due) {      // an elbow or a knee is pulled or bent: all of him follows the Puppet
       const P = this.puppet, spots = ORDER.map(j => P.at[j].pos), held = this.pulled; if (this.turning?.due) this.#turn(); if (held) { this.#drag(); P.land(); } this.moved = max(...ORDER.map((j, i) => len(sub(P.at[j].pos, spots[i])))); this.calm = this.moved < .004 ? (this.calm || 0) + 1 : 0; return this.calm < 6;
     }

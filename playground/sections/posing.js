@@ -163,13 +163,15 @@ export function posing(main, host) {
 
   // ---- The picture. Nothing is worked out or drawn while nothing changes.
   let warm = 0, was = 0;
+  // Two parts that just touch may part again in the very next picture. What was red stays so for GLOW ms, or it would flicker.
+  const GLOW = 180, lit = new Map(), glow = (list, now) => { for (const t of list) lit.set(t.shapes.join(), { t, now }); for (const [k, v] of lit) if (now - v.now > GLOW || v.now > now) lit.delete(k); return [...lit.values()].map(v => v.t); };
   function frame(now, always = false) {      // `always`: something else in the picture may have moved
     if (closed || !puppet || document.hidden) { was = now; return; } const dt = clip((now - was) / 1000, 1 / 240, 1 / 24); was = now; let busy = view.update(now); if (track?.step(dt)) wake(); if (mode().step(dt)) busy = true;
     if (!always && !C.dirty && !busy && warm <= 0) return; warm = C.dirty || busy ? 14 : warm - 1; C.dirty = busy && S.mode === 'joints';      // the first pictures after a change of shaders can be incomplete
     for (const [j, p] of Object.entries(puppet.pose())) { fighter.joints[j].position.fromArray(p.pos); fighter.joints[j].quaternion.fromArray(p.quat); } fighter.group.updateMatrixWorld(true);
     mode().locate(); if (S.mouse && !S.act) { S.hover = mode().under(...S.mouse, false)?.k || null; canvas.style.cursor = S.hover ? 'grab' : ''; } else if (S.act?.kind === 'pose') canvas.style.cursor = 'grabbing';
     const P = S.act?.kind === 'pose' && mode().held(), J = P && $('panel').getBoundingClientRect(); root.classList.toggle('behind', !!P && P[0] > J.left - 40 && P[0] < J.right + 40 && P[1] > J.top - 40 && P[1] < J.bottom + 40);
-    const moving = mode().moving(), touching = moving || S.shapes ? puppet.touching() : []; shapes.update({ all: S.shapes, red: new Set(touching.flatMap(t => t.shapes)) }); host.draw(); mode().draw(moving ? touching : []);
+    const moving = mode().moving(), touching = moving || S.shapes ? glow(puppet.touching(), now) : []; shapes.update({ all: S.shapes, red: new Set(touching.flatMap(t => t.shapes)) }); host.draw(); mode().draw(moving ? touching : []);
   }
 
   dress(); words();

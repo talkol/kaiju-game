@@ -88,11 +88,11 @@ export function joints(C) {
     pull(x, y) { const A = S.act; A.to = C.plane(x, y, A.p).sub(A.first).add(hit.set(...A.p)).toArray(); },
     fine() { const keep = S.dial; take(point(S.picked)); S.dial = keep; },
     shift(dx, dy) { const A = S.act, { right, up } = view.axes(), s = view.metres(view.depthOf(A.p)) * FINE; A.to = hit.set(...A.p).addScaledVector(right, dx * s).addScaledVector(up, -dy * s).toArray(); },
-    release(back) { if (!back) C.puppet.drag(S.act.to, { depth: C.gaze(S.act.to), rounds: 8 }); C.puppet.drop({ undo: back }); C.done(); C.roomy(); },
+    release(back) { if (!back) C.puppet.drag(S.act.to, { depth: C.gaze(S.act.to), calm: true }); C.puppet.drop({ undo: back }); C.done(); C.roomy(); },
     wheel(d) { if (!S.act) turnBy(-d * WHEEL); }, key() {}, moving: () => S.act?.kind === 'pose' || S.act?.kind === 'dial' || !!S.turning,
     // One picture further. Returns whether anything still moves.
     step() {
-      const A = S.act; let busy = false; if (A?.kind === 'pose' && C.dirty) { const was = A.left; A.left = C.puppet.drag(A.to, { depth: C.gaze(A.to) }); if (Math.abs((was ?? 1e9) - A.left) > .01) busy = true; }
+      const A = S.act; let busy = false; if (A?.kind === 'pose' && C.dirty) { const was = A.left; A.left = C.puppet.drag(A.to, { depth: C.gaze(A.to), calm: true }); if (Math.abs((was ?? 1e9) - A.left) > .01) busy = true; }
       if (S.turning?.due) turn(); if (S.last) { ended(); C.roomy(); busy = true; } return (C.track?.walks ? false : C.puppet.land()) || busy;      // in a fight he may be in the air for a moment
     },
     draw(touching) { marks.draw({ view, touching, moved: C.track?.set, puppet: C.puppet, spots: S.spots, picked: S.picked, hover: S.hover, pulled: S.act?.kind === 'pose', chain: S.act?.chain, coarse: S.touch }); show(); },

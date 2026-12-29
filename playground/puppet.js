@@ -210,8 +210,9 @@ export class Puppet {
 
   // Pulls it nearer to a place in the world. Returns how many metres are left.
   // `depth` is the direction in which the player looks: when the point cannot get there, it rather gives way in depth than on the screen.
-  drag(target, { depth = null, rounds = 8 } = {}) {
-    const P = this.pull, to = [...target]; if (P.foot) { const under = this.point(P.j, P.local)[1] - this.at[P.j].pos[1]; to[1] = max(to[1], this.sole[P.j] + under); } else to[1] = max(to[1], .2);
+  // `calm`: for one picture after the other, so that he does not jump to and fro between two answers.
+  drag(target, { depth = null, rounds = 8, calm = false } = {}) {
+    const P = this.pull, was = calm && { ...this.#now(), spots: ORDER.map(j => this.at[j].pos) }, to = [...target]; if (P.foot) { const under = this.point(P.j, P.local)[1] - this.at[P.j].pos[1]; to[1] = max(to[1], this.sole[P.j] + under); } else to[1] = max(to[1], .2);
     const left = () => len(sub(this.point(P.j, P.local), to));
     for (let i = 0; i < rounds; i++) {
       if (this.swing) this.#along(); const far = left(), hold = max(.08, min(1.6, 2.6 - far * .5));      // what was placed holds on, and lets go little by little when the pull goes further than it can
@@ -219,7 +220,15 @@ export class Puppet {
     }
     for (let i = 0; i < 6 && FEET.some(f => this.#slip(f) > .1); i++) this.step([], { still: true });      // pulled against his own body he may push a foot away: it goes back to its place
     if (P.leg && this.feet[P.leg] && left() > 2.5) { this.feet[P.leg] = null; this.hang = P.leg; }      // a knee that is pulled further than a standing foot allows takes the foot along
-    return left();
+    if (calm) this.#calm(was, to); return left();
+  }
+  // Pressed against his own body there can be several answers that are equally good, and each leads to the next: he would jump through them for ever, one with every picture (Tal, 29 December 2026: "flickering").
+  // Whenever he goes back although the finger does not, each step counts for less, until that stops. A finger that goes far at once always counts.
+  #calm(was, to) {
+    const P = this.pull, way = ORDER.map((j, i) => sub(this.at[j].pos, was.spots[i])), by = P.to ? sub(to, P.to) : [0, 0, 0], turned = P.by && dot(by, P.by) < 0; let same = 0; if (P.went) way.forEach((v, i) => { same += dot(v, P.went[i]); });
+    P.trust = max(min(1, len(by) / 12), same < 0 && !turned ? max(0.03, (P.trust ?? 1) * 0.4) : min(1, (P.trust ?? 1) * 1.1)); P.went = way; P.to = to; if (len(by) > 1e-3) P.by = by; const t = P.trust; if (t >= 1) return; const mix = (a, b) => a + (b - a) * t;
+    this.pos = was.pos.map((v, i) => mix(v, this.pos[i])); this.face = mix(was.face, this.face); for (const j of ORDER) { const a = was.s[j], b = this.s[j]; this.s[j] = b.q ? { q: qmul(a.q, qexp(scale(qlog(qmul(qinv(a.q), b.q)), t))) } : { bend: mix(a.bend, b.bend), twist: mix(a.twist, b.twist) }; } this.clamp(); this.place();
+    for (let i = 0; i < 6 && this.overlap() > .3; i++) this.step([], { still: true, loosen: true });      // half way between two answers his parts can be in each other: they are pushed apart again
   }
 
   // Ends a pull and keeps the pose, or with `undo` goes back to the pose before it.
