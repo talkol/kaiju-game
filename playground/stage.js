@@ -180,7 +180,7 @@ export class Stage {
   // A staged picture, as in a replay, and back. No shader changes, so it can happen at any moment.
   staged(on) { this.eye = on ? 'cinema' : 'game'; if (this.film) this.film.eye = this.eye; }
 
-  // Control mode: a second picture, with a scene, a light and a camera of its own, over the arena, which goes out of focus (overlay.js). It shows while `over.on`.
+  // Control mode: a second picture, with a scene, a light and a camera of its own, in place of the arena (overlay.js). It shows while `over.on`. The arena is not drawn meanwhile, but time goes on in it.
   lay(camera) { return this.over = new Overlay(this, camera, studioSky); }
 
   // One fighter or several. `fighter` is the first of them, the player's own.
@@ -196,10 +196,12 @@ export class Stage {
 
   // `pace`: how fast time runs in the scene, 1 is real time. Smoke and sparks slow down with everything else.
   draw() {
-    const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.arena?.tread?.(this.fighters); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace); this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: O ? O.size() : this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
-    const time = !O && ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
+    const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.arena?.tread?.(this.fighters); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace);
+    if (O) { O.draw(); this.scene.updateMatrixWorld(); this.film.seen = null; meter.rests(); hear(this); return; }      // footprints, steam and sounds still need to know where everything is. The first picture of the arena afterwards is a cut, in which nothing smears
+    this.film.before(dt, { fighters: this.#where(), strong: B.shafts || 0, key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
+    const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
-    if (O) O.draw(() => this.pipeline.render()); else this.pipeline.render(); this.film.after(); if (O || this.eye === 'cinema') meter.rests(); else meter.drew(this); hear(this);
+    this.pipeline.render(); this.film.after(); if (this.eye === 'cinema') meter.rests(); else meter.drew(this); hear(this);
     if (time) { const smooth = (was, ms) => was === null ? ms : was * .8 + ms * .2, from = performance.now(); Promise.all([this.timer.end(), this.renderer.backend.device?.queue.onSubmittedWorkDone().then(() => performance.now() - from)]).then(([t, ms]) => { this.busy = false; if (t && t.delta > 0) this.gpu = smooth(this.gpu, t.delta); if (ms) this.wait = smooth(this.wait, ms); }, () => { this.busy = false; }); }
   }
 }

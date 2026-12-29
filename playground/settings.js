@@ -1,4 +1,4 @@
-// The settings, behind the button beside the X: sound on or off, and the difficulty. They hold in every mode and stay for the next visit. In Spectate the computer plays both fighters, so there is a difficulty for each. The simulation rests while the dialog is open.
+// The settings, behind the button beside the X: sound on or off, and the difficulty. They hold in every mode and stay for the next visit. In Spectate the computer plays both fighters, so there is a difficulty for each, and neither is the player's own. The simulation rests while the dialog is open.
 import { ask } from './dialog.js';
 import { choice, part } from './choice.js';
 import { chosen, choose } from './chosen.js';
@@ -15,6 +15,6 @@ if (button) button.onclick = async () => {
   const both = chosen().mode === 'spectate';
   await ask({ id: 'set', title: 'Settings', yes: 'Done', parts: [
     row('Sound', [['on', 'On'], ['off', 'Off']], audible() ? 'on' : 'off', v => turn(v === 'on')),
-    ...both ? [level('Jaeger difficulty', 'jaegerDifficulty'), level('Kaiju difficulty', 'difficulty')] : [level('Difficulty', 'difficulty')],
+    ...both ? [level('Jaeger difficulty', 'jaegerDifficulty'), level('Kaiju difficulty', 'kaijuDifficulty')] : [level('Difficulty', 'difficulty')],
   ] }); button.focus({ preventScroll: true });
 };
