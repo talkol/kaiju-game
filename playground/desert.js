@@ -56,7 +56,7 @@ const KINDS = { thump: 0, sheet: 1, pour: 2 };      // something heavy lands, so
 export class Desert {
   // `flashes`: the light of sparks (flashes.js), which also falls on the dust. `sun`: the lamp of the stage.
   constructor(flashes, { renderer, sun }) {
-    Object.assign(this, { flashes, renderer, sun }); this.group = new THREE.Group(); this.things = []; this.now = 0; this.last = null; this.middle = wind.middle; this.prints = null; this.parts = new Map(); this.when = null; this.next = 0; this.busy = 0;
+    Object.assign(this, { flashes, renderer, sun }); this.group = new THREE.Group(); this.things = []; this.now = 0; this.last = null; this.middle = wind.middle; this.prints = null; this.parts = new Map(); this.when = null; this.felt = null; this.calm = 1; this.next = 0; this.busy = 0;
     const glow = new THREE.DirectionalLight(0xb88fa8, .55); glow.position.set(-LIGHT.x, .55, -LIGHT.z); this.group.add(glow, glow.target);      // the light that the bright sand on the other side throws back, so that he is not black from behind
     const list = () => Array.from({ length: THROWS }, () => new THREE.Vector4(0, 0, 0, -99)); this.from = list(); this.go = list(); this.how = list();
   }
@@ -92,7 +92,7 @@ export class Desert {
   tread(fighters) { for (const f of fighters) if (f.hull && f.group.visible) for (const j in f.hull) if (f.joints[j]) this.touch(f.id + j + (f.no ?? fighters.indexOf(f)), f.hull[j], f.joints[j].matrixWorld, j.startsWith('ankle') ? { f, j } : null); this.prints?.at(this.time); }
   get time() { return this.when ?? this.now; }
   // How much wind there is, 0 to 1, for its sound and for the shafts of light.
-  get windy() { return windAt(this.time); }
+  get windy() { return windAt(this.felt ?? this.time) * this.calm; }
   // Smooth sand, for a new fight.
   fresh() { this.prints?.clear(); this.parts.clear(); this.still(); }
 
@@ -106,7 +106,9 @@ export class Desert {
     const i = this.next, [x, z] = spot.mid, r = spot.reach; this.next = (i + 1) % THROWS; let ex = 0, ez = 0; if (r) { let best = -1, k = 0; for (let q = 0; q < 4; q++) { const wide = r[q] + r[q + 4]; if (wide > best) { best = wide; k = q; } } const a = k * Math.PI / 4, l = best / 2 * .85; ex = Math.cos(a) * l; ez = Math.sin(a) * l; }      // it comes from all along the longer way of what touches the sand
     this.from[i].set(x, z, kind, this.now); this.go[i].set(vx, vz, power, Math.random() * 40); this.how[i].set(ex, ez, 0, 0); this.busy = this.now + 7;
   }
-  tick(pace = 1) { const t = performance.now() / 1000; const dt = this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.now += dt; const { age, long, strong } = gustAt(this.time), blows = this.windy; this.last = t; clock.value = this.now; wind.gust.value.set(age, long, strong); wind.blown.value += dt * (14 + 46 * blows); const near = age > 0 && age < long + 12; for (const m of this.carried || []) m.visible = near || this.warm > 0; for (const m of this.flying || []) m.visible = this.now < this.busy || this.warm-- > 0; }
+  // `felt`: the second whose wind blows. A replay jumps in time. Then the gust that blows dies down first, and the one of the new time swells, so that nothing comes or goes at once. `calm`: 1, and less while that happens.
+  #feel(dt, real) { const now = this.time; if (this.felt === null || Math.abs(now - this.felt - dt) < .5) { this.felt = now; this.calm = Math.min(1, this.calm + real * 1.5); return; } this.felt += dt; this.calm = Math.max(0, this.calm - real * 1.5); if (!this.calm) this.felt = now; }
+  tick(pace = 1) { const t = performance.now() / 1000; const dt = this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.now += dt; this.#feel(dt, this.last === null ? 0 : Math.min(.1, t - this.last)); const { age, long, strong } = gustAt(this.felt), blows = this.windy; this.last = t; clock.value = this.now; wind.gust.value.set(age, long, strong * this.calm); wind.blown.value += dt * (14 + 46 * blows); const near = age > 0 && age < long + 12; for (const m of this.carried || []) m.visible = near || this.warm > 0; for (const m of this.flying || []) m.visible = this.now < this.busy || this.warm-- > 0; }
 
   // Sand that is thrown up. Three sheets of cards share the same places: dust that rolls out along the ground, sand that goes up and comes down again, and single streaks of it that catch the light.
   #thrown(D) {
