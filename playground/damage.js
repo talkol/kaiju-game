@@ -42,11 +42,11 @@ export function sharpness(labels, part, p, v, n) {
 }
 
 // One collision. `a` and `b` are the two sides: { health, joint, p, n, v }, where he was touched (`p`), the way his surface faces there (`n`) and how he moves against the other one (`v`), all in
-// the axes of the joint; or 'ground' or 'house'. Returns what came of it for each of them, null where nothing can be hurt. `blunt`: nothing about it can be sharp, as when he hits himself.
-export function collide(energy, a, b, blunt = false) {
+// the axes of the joint; or 'ground' or 'house'. Returns what came of it for each of them, null where nothing can be hurt. `blunt`: nothing about it can be sharp, as when he hits himself. `much`: `b` takes so many times the harm.
+export function collide(energy, a, b, blunt = false, much = 1) {
   const look = s => { if (typeof s === 'string') return { hard: DAMAGE[s], type: 'blunt' }; const { part, area, rank } = s.health.labels.at(s.joint, s.p, s.n); return { s, part, area, rank, hard: DAMAGE.hard[rank], type: 'blunt' }; }, A = look(a), B = look(b);
   if (!blunt) for (const [X, Y] of [[A, B], [B, A]]) if (X.s && !X.s.health.blunted.has(X.part.id)) { [X.type, X.edge] = sharpness(X.s.health.labels, X.part, X.s.p, X.s.v, scale(X.s.n, -1)); if (X.type !== 'blunt') X.hard = DAMAGE.edge; }
-  const hurt = (X, Y) => (X.s ? X.s.health.take({ energy: energy * Y.hard / (X.hard + Y.hard), type: Y.type, joint: X.s.joint, p: X.s.p, v: X.s.v, part: X.part, area: X.area, rank: X.rank }) : null); return [hurt(A, B), hurt(B, A), A.edge || B.edge || null];
+  const hurt = (X, Y, much = 1) => (X.s ? X.s.health.take({ much, energy: energy * Y.hard / (X.hard + Y.hard), type: Y.type, joint: X.s.joint, p: X.s.p, v: X.s.v, part: X.part, area: X.area, rank: X.rank }) : null); return [hurt(A, B), hurt(B, A, much), A.edge || B.edge || null];
 }
 
 export class Health {
@@ -60,8 +60,8 @@ export class Health {
   get share() { return this.core / this.full; } bone(id) { const b = this.bones[id]; return b.left / b.full; } joint(j) { const b = this.joints[j]; return b ? b.left / b.full : 1; }
 
   // Takes a hit. Returns what it did: how much got through, to the core, the bone and the joints, which joints died of it, whether the bone snapped, and whether it was the end of him.
-  take({ energy, type, joint, part, area, rank, p, v = null }) {
-    const R = DAMAGE[type], harm = energy * DAMAGE.soak / (energy + DAMAGE.soak) * DAMAGE.through[rank] * R.bite, bone = this.bones[part.id], out = { part, area, rank, type, joint, p, v, energy, harm, core: 0, bone: 0, joints: {}, ruined: [], snapped: null, dead: null }; if (this.dead) return out;
+  take({ energy, type, joint, part, area, rank, p, v = null, much = 1 }) {
+    const R = DAMAGE[type], harm = energy * DAMAGE.soak / (energy + DAMAGE.soak) * DAMAGE.through[rank] * R.bite * much, bone = this.bones[part.id], out = { part, area, rank, type, joint, p, v, energy, harm, core: 0, bone: 0, joints: {}, ruined: [], snapped: null, dead: null }; if (this.dead) return out;
     const rest = harm * (1 - R.core[part.zone]), near = this.ends[joint].filter(([j]) => !this.lost.has(j)).map(([j, at]) => [j, max(0, 1 - len(sub(p, at)) / DAMAGE.reach)]), sum = near.reduce((s, [, w]) => s + w, 0); let mine = rest * R.joints * min(1, sum), own = (rest - mine) * R.bone, core = harm * R.core[part.zone];
     if (bone.stub) { mine += sum ? own : 0; core += sum ? 0 : own; own = 0; }      // a stub does not snap again: his joint has to take it
     for (const [j, w] of near) { const J = this.joints[j], d = sum ? mine * w / sum : 0; if (!d) continue; out.joints[j] = d; const was = J.left; J.left = max(0, J.left - d); if (was > 0 && !J.left) out.ruined.push(j); }
