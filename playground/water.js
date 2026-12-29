@@ -17,6 +17,7 @@ import { mirror } from './mirror.js';
 
 const CLEAR = [.046, .036, .030];                           // how much of red, green and blue is lost on each metre through the water
 const BAY = [.0045, .0140, .0360], DEEP = [.0020, .0070, .0185];    // how much of the light of the sky comes back out of the water itself: over the sand of the bay, and where there is no bottom
+const INLAND = 600;                                           // metres towards the land where the sea is certainly over
 const TOP = 4;                                                // the picture remembers how deep things are up to so many metres over the water
 
 const still = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })(), small = texture(still);      // the small waves, from whichever sea is there now
@@ -48,14 +49,14 @@ export class Water {
   set(id, T, camera) {
     this.clear(); const W = this.detail = T.water, R = this.renderer; this.known.clear(); const keep = t => { this.things.push(t); return t; };
     this.ripples = keep(new Ripples(R, W)); this.caps = keep(new Caps(R, this.ripples, W)); this.rings = keep(new Rings(R, W)); this.field = keep(new Field(R, W)); this.splash = keep(new Splash(W, this.field)); this.surf = new Surf(this.splash); this.hops = keep(new Hops(W, this.field, this.ripples.tiles[0])); small.value = this.ripples.tiles[1].target.texture; this.camera = camera; this.group.add(this.splash.group, this.hops.mesh); this.field.centre(this.middle.value.x, this.middle.value.y);
-    const night = new THREE.MeshBasicNodeMaterial({ fog: true }); night.colorNode = day().mul(vec3(...DEEP)); const floor = new THREE.Mesh(new THREE.CircleGeometry(9400, 48).rotateX(-Math.PI / 2), night); floor.position.y = -195; floor.layers.set(1); floor.frustumCulled = false; floor.renderOrder = 9; this.group.add(floor);      // far down under the bay, so that no sky shows through where there is no bottom
+    const night = new THREE.MeshBasicNodeMaterial({ fog: true }); night.colorNode = day().mul(vec3(...DEEP)); const floor = new THREE.Mesh(new THREE.CircleGeometry(9400, 48, 0, Math.PI).rotateX(-Math.PI / 2), night); floor.position.set(0, -195, INLAND); floor.layers.set(1); floor.frustumCulled = false; floor.renderOrder = 9; this.group.add(floor);      // far down under the bay, so that no sky shows through where there is no bottom. Half a disc: under the land it would be black, and from high up one can look over the end of the land
     const g = this.#net(W), m = this.#surface(T, camera), M = new THREE.Mesh(g, m); M.frustumCulled = false; M.layers.set(1); M.renderOrder = 4; M.receiveShadow = M.userData.tall = true; this.sheet = M; this.group.add(M); this.waves(0);
   }
 
-  // The shape of the surface: a net that is fine round the fight and gets wider and wider towards the horizon.
+  // The shape of the surface: a net that is fine round the fight and gets wider and wider towards the horizon. Far inland there is none.
   #net({ cell, near }) {
-    const line = []; let v = 0; while (v < near) { line.push(v); v += cell; } let w = cell; while (v < 9500) { line.push(v); w *= 1.17; v += w; } const all = [...line.slice(1).reverse().map(v => -v), ...line], n = all.length, at = new Float32Array(n * n * 3), ix = new Uint32Array((n - 1) ** 2 * 6); let k = 0; for (const z of all) for (const x of all) { at[k++] = x; at[k++] = 0; at[k++] = z; }
-    k = 0; for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; if ((i + j) % 2) ix.set([a, c, b, b, c, d], k); else ix.set([a, c, d, a, d, b], k); k += 6; } this.cell = cell; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setIndex(new THREE.BufferAttribute(ix, 1)); return g;
+    const line = []; let v = 0; while (v < near) { line.push(v); v += cell; } let w = cell; while (v < 9500) { line.push(v); w *= 1.17; v += w; } const all = [...line.slice(1).reverse().map(v => -v), ...line], n = all.length, down = all.filter(z => z < INLAND + 200), rows = down.length, at = new Float32Array(n * rows * 3), ix = new Uint32Array((n - 1) * (rows - 1) * 6); let k = 0; for (const z of down) for (const x of all) { at[k++] = x; at[k++] = 0; at[k++] = z; }
+    k = 0; for (let j = 0; j < rows - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; if ((i + j) % 2) ix.set([a, c, b, b, c, d], k); else ix.set([a, c, d, a, d, b], k); k += 6; } this.cell = cell; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setIndex(new THREE.BufferAttribute(ix, 1)); return g;
   }
 
   #surface(T, camera) {
@@ -107,7 +108,8 @@ export class Water {
       if (!plain) { const c3 = this.caps.map.sample(turn(P, .985, .174).div(big.size * .43).add(.37)).toVar(); now.assign(now.max(c3.r.mul(.8))); old.addAssign(c3.g.mul(.36)); streak.assign(smoothstep(.56, .84, noise.sample(vec2(across.add(n2.sub(.5).mul(80)).div(104), down.div(610))).g).mul(smoothstep(.40, .66, n1)).mul(.50)); } old.assign(old.sub(.05).max(0).mul(lots));
       const amount = now.mul(web.mul(.75).add(.20)).add(smoothstep(.80, 1, now).mul(.25)).mul(lots).add(old.mul(patchy.mul(.3).add(.7)).min(.52)).add(streak).min(1).mul(open).mul(lies.mul(-.6).add(1)).toVar();
       amount.addAssign(smoothstep(70, 10, rim).mul(smoothstep(-16, 6, rim)).mul(patchy.mul(.55).add(.1)));      // the line of breakers over the edge
-      const bare = smoothstep(.35, -.25, w.d).toVar(), wetland = bare.oneMinus().toVar(), beach = smoothstep(7.5, .3, w.d).toVar(), edge = smoothstep(.75, .02, thick).mul(smoothstep(-.6, .25, thick)).mul(smoothstep(3, 12, rock)).mul(wetland).toVar();
+      // Far beyond the land it lies where nobody knows how deep it is: there it is the sea in the haze, never dry ground.
+      const bare = smoothstep(.35, -.25, w.d).mul(smoothstep(1500, 1150, dist)).toVar(), wetland = bare.oneMinus().toVar(), beach = smoothstep(7.5, .3, w.d).toVar(), edge = smoothstep(.75, .02, thick).mul(smoothstep(-.6, .25, thick)).mul(smoothstep(3, 12, rock)).mul(wetland).toVar();
       // What tumbles down the front of a breaker is no smooth cream: threads and clots that fall towards the shore, dark holes between them, more of them near its two ends and at its upper edge, and shadow under the lip and between the clots.
       const clots = vec2(1, 1).toVar(); If(w.foam.greaterThan(.02), () => {
         const q = vec2(P.x, P.y.add(P.x.mul(P.x).div(1000))), fall = positionWorld.y.toVar(), t0 = look2(noise, vec2(q.x.div(67), q.y.div(120).add(fall.div(41))), 41).r, t1 = look2(noise, vec2(q.x.div(27), q.y.div(74).add(fall.div(17)).add(clock.mul(.075))), 17).toVar(), t2 = look2(lace, vec2(q.x.div(11), q.y.div(25).add(fall.div(8)).add(clock.mul(.16))), 8).toVar(), lump = t0.sub(.5).mul(.9).add(t1.g.mul(.6)).add(t2.g.mul(.4)).toVar(), lip = smoothstep(.02, .30, facing);

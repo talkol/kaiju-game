@@ -134,9 +134,10 @@ export function plants(D, rock) {
 }
 
 // ---- The land behind: more cliffs along the coast on both sides, one behind the other, and level land on top of them. What lies further inland is lost in the clouds.
+// It begins under the end of the hillside and rises from there, also at the end of the valley. If it began above it, one would look in under it from high up and see the sea there.
 export function country(D) {
   const pos = [], index = [], turns = D.rock < 5 ? 230 : 130, rows = D.rock < 5 ? 38 : 22, coast = x => -470 + .42 * most(0, size(x) - 560) + 150 * rough(x / 620 + 3, 1) + 60 * rough(x / 170, 5, 2), tall = (x, z) => {
-    const far = hypot(x, z), c = z - coast(x), y = (132 + 34 * rough(x / 300, z / 300) + 26 * smooth(-200, 900, c)) * (.55 * smooth(-14, 12, c) + .45 * smooth(12, 120, c)) - 24 * smooth(10, -20, c); return far < 900 ? y - 26 : y; };
+    const far = hypot(x, z), c = z - coast(x), y = (132 + 34 * rough(x / 300, z / 300) + 26 * smooth(-200, 900, c)) * (.55 * smooth(-14, 12, c) + .45 * smooth(12, 120, c)) - 24 * smooth(10, -20, c); const up = -pen(x, z)[0], here = far < 900 ? y - 26 : y; return z < -100 ? here : here + (least(here, stand(x, z) - 9) - here) * smooth(-100, 60, z) * smooth(1500, 640, up); };
   for (let k = 0; k <= rows; k++) for (let i = 0; i <= turns; i++) { const a = (i / turns - .5) * 2 * 2.12, d = 620 * (3000 / 620) ** (k / rows), x = sin(a) * d, z = cos(a) * d + 40; pos.push(x, tall(x, z), z); }
   for (let k = 0; k < rows; k++) for (let i = 0; i < turns; i++) { const a = k * (turns + 1) + i, b = a + turns + 1; index.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals(); return g;
