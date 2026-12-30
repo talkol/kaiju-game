@@ -1,11 +1,11 @@
 // The spray of the surf: what the wind tears off the breakers before the shore, and the water that bursts up where a swell runs against rock. It uses the bits of water of splash.js.
-import { WATER, level, pen, shore } from './beach-plan.js';
-import { STACKS, SWELLS, WIND, crest } from './waves.js';
+import { OUT, STACKS, WATER, level, pen, shore } from './beach-plan.js';
+import { SWELLS, WIND, crest, foot } from './waves.js';
 import { DROPS, MIST, SPRAY } from './splash.js';
 
 const { random: luck, max, min, floor, hypot, sqrt, cos, sin, PI } = Math, LINE = 210;      // LINE: so far to both sides of the fight the breakers throw spray
 // Where rock stands in the sea: along the foot of both headlands, every dozen metres. [x, z, and which way the rock faces]
-const rocks = () => { const list = []; for (const side of [-1, 1]) for (let z = -165; z > -470; z -= 13) { let a = 0, b = 400; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (pen(side * m, z)[0] > 0) a = m; else b = m; } const x = side * (a - 2); if (WATER - level(x, z) > 1.5) list.push({ x: x - side * 2, z, out: [-side, 0] }); } for (const [x, z, r] of STACKS) for (const a of [.6, 1.6, 2.6]) list.push({ x: x + cos(a) * r, z: z + sin(a) * r, out: [cos(a), sin(a)] }); return list; };
+const rocks = () => { const list = []; for (const side of [-1, 1]) for (let z = -165; z > -470 - OUT; z -= 13) { let a = 0, b = 400; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (pen(side * m, z)[0] > 0) a = m; else b = m; } const x = side * (a - 2); if (WATER - level(x, z) > 1.5) list.push({ x: x - side * 2, z, out: [-side, 0] }); } for (const [x, z, r] of STACKS.map(foot)) for (const a of [.6, 1.6, 2.6]) list.push({ x: x + cos(a) * r, z: z + sin(a) * r, out: [cos(a), sin(a)] }); return list; };
 
 export class Surf {
   constructor(splash) { this.splash = splash; this.some = splash.many / 4600; this.rocks = rocks(); this.owed = 0; for (const r of this.rocks) r.no = null; }

@@ -14,12 +14,12 @@ export const smoothstep = (a, b, x) => { const t = clamp(float(x).sub(a).div(flo
 const filtered = (t, wrap = THREE.RepeatWrapping) => { t.wrapS = t.wrapT = wrap; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
 
 // ---- The land as two pictures. Red: height. Green and blue: how much it rises for every metre along x and z. Alpha: how much of the sun gets there past the dunes in front of it.
-// `plan`: level(x, z). A smaller piece of land has more: `reach`, half its width in metres, which is all there is of it, and high(x, z), how high the hills are that throw their shadow on it without being part of it. Returns two ways to ask the pictures about a place.
+// `plan`: level(x, z). A smaller piece of land has more: `reach`, half its width in metres, which is all there is of it, `at`, where its middle is, and high(x, z), how high the hills are that throw their shadow on it without being part of it. Returns two ways to ask the pictures about a place.
 const surveys = new Map(), half = THREE.DataUtils.toHalfFloat;
 export function survey(light, plan) {
-  if (surveys.has(plan.level)) return surveys.get(plan.level); const { level, high: over, reach: near = NEAR } = plan, L = hypot(light.x, light.z), sx = light.x / L, sz = light.z / L, climb = light.y / L;
+  if (surveys.has(plan.level)) return surveys.get(plan.level); const { level, high: over, reach: near = NEAR, at: [mx, mz] = [0, 0] } = plan, L = hypot(light.x, light.z), sx = light.x / L, sz = light.z / L, climb = light.y / L;
   const one = (reach, N) => {
-    const s = 2 * reach / N, h = new Float32Array(N * N), at = i => (i + .5) * s - reach; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = level(at(i), at(j)); const top = over ? h.map((_, k) => over(at(k % N), at(k / N | 0))) : h;
+    const s = 2 * reach / N, h = new Float32Array(N * N), at = i => (i + .5) * s - reach; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = level(mx + at(i), mz + at(j)); const top = over ? h.map((_, k) => over(mx + at(k % N), mz + at(k / N | 0))) : h;
     const H = (i, j) => h[least(N - 1, most(0, j)) * N + least(N - 1, most(0, i))], high = (x, z) => { const u = least(N - 1.001, most(0, (x + reach) / s - .5)), v = least(N - 1.001, most(0, (z + reach) / s - .5)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * N + i; return (top[k] * (1 - f) + top[k + 1] * f) * (1 - g) + (top[k + N] * (1 - f) + top[k + N + 1] * f) * g; };
     const a = new Uint16Array(N * N * 4); for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) {
       // The edge of a shadow gets softer with the distance to the crest that throws it, as with the real sun, only more so.
@@ -28,7 +28,7 @@ export function survey(light, plan) {
     }
     return filtered(new THREE.DataTexture(a, N, N, THREE.RGBAFormat, THREE.HalfFloatType), THREE.ClampToEdgeWrapping);
   };
-  const lands = { near: one(near, FINE), far: plan.reach ? null : one(BEYOND, COARSE) }, asked = plan.reach ? { land: q => texture(lands.near, within(q, near)).level(0), seen: q => texture(lands.near, within(q, near)) } : {
+  const lands = { near: one(near, FINE), far: plan.reach ? null : one(BEYOND, COARSE) }, own = q => within(q.sub(vec2(mx, mz)), near), asked = plan.reach ? { land: q => texture(lands.near, own(q)).level(0), seen: q => texture(lands.near, own(q)) } : {
     // `land` is for the corners of a shape and for dust that keeps close to the ground, where nobody knows how large a pixel is.
     land: q => mix(texture(lands.near, within(q, NEAR)).level(0), texture(lands.far, within(q, BEYOND)).level(0), outer(q)),
     seen: q => mix(texture(lands.near, within(q, NEAR)), texture(lands.far, within(q, BEYOND)), outer(q)),

@@ -12,15 +12,17 @@ export const DRY = WATER + 4;
 // TOWN: here the paved ground ends and the sand begins. `shore`: here the water begins when it is calm. `RISE`: so many metres from there it is knee-deep.
 export const TOWN = 46, RISE = 225;
 export const shore = x => -50 - x * x / 1000;
+// OUT: so many metres of knee-deep water there are more than at first, so that the sea alone is larger than the whole city (Tal). Everything that belongs to the mouth of the bay goes out with it: the edge, the headlands, and the rocks before them.
+export const OUT = 240;
 // Where the bottom drops away.
-export const rim = x => -402 + x * x / 1300 + 4 * sin(x / 23) + 2.2 * sin(x / 9 + 1);
+export const rim = x => -402 - OUT + x * x / 1300 + 4 * sin(x / 23) + 2.2 * sin(x / 9 + 1);
 const lean = x => x / 650 + 4 / 23 * Math.cos(x / 23) + 2.2 / 9 * Math.cos(x / 9 + 1);
 // How far a place is from that edge: positive before it, negative over the deep.
 export const inside = (x, z) => (z - rim(x)) / sqrt(1 + lean(x) ** 2);
 
 // ---- The land that holds the bay: straight behind the town, round at its corners, and along both sides far out into the sea, where the headlands come a little closer together.
 const WIDE = 300, BACK = 206, ROUND = 130, NARROW = .13;
-const squeeze = z => 1 + NARROW * smooth(-90, -420, z);
+const squeeze = z => 1 + NARROW * smooth(-90, -420 - OUT, z);
 // How far a place is from the foot of the hillside (negative: up in it), and the place nearest to it where somebody can still stand. Nothing but the drop ends the bay towards the sea.
 export function pen(x, z) {
   const k = squeeze(z), X = abs(x) * k - (WIDE - ROUND), Z = z - (BACK - ROUND), a = max(0, X), b = max(0, Z), l = hypot(a, b), d = ROUND - l - min(0, max(X, Z)); if (d >= 0) return [d, [x, z]];
@@ -32,7 +34,7 @@ export function pen(x, z) {
 export const VALLEY = z => 8 + .24 * (z - BACK);
 export const aside = (x, z) => z < BACK - 40 ? 1 : smooth(18, 86, abs(x - VALLEY(z)));
 // Where the slope has slipped, black scree lies bare down to the foot, and the wall is buried: [side, z, half its width, how far up]. On the back of the bay `side` is 0 and the place is an x.
-export const SLIPS = [[-1, 26, 30, 66], [1, -20, 34, 78], [0, -172, 26, 50], [-1, -318, 24, 44]];
+export const SLIPS = [[-1, 26, 30, 66], [1, -20, 34, 78], [0, -172, 26, 50], [-1, -318, 24, 44], [1, -400, 32, 62], [-1, -540, 26, 50]];
 const buried = (x, z) => { let k = 1; for (const [side, at, w] of SLIPS) if (side ? x * side > 150 : z > 180) k = min(k, 1 - .74 * smooth(1.5, .6, abs((side ? z : x) - at) / w)); return k; };
 export const wall = (x, z) => { const sea = smooth(95, -45, z); return buried(x, z) * ((17 + 5 * sin(x / 43 + z / 37) + 3 * sin(x / 17 - z / 21 + 1)) * (1 - sea) + (60 + 12 * sin(z / 52 + x / 90) + 6 * sin(z / 21 + 2)) * sea); };
 // The top of the crest: long level pieces with sudden steps between them.
@@ -52,8 +54,8 @@ const bed = (x, z) => {
 // `stand`: the same without the drop. His feet go by it, so that he steps out over the edge and falls, instead of being set down at the bottom.
 export const stand = (x, z) => level(x, z, false);
 export function level(x, z, drop = true) {
-  let y = z >= TOWN ? 0 : bed(x, z); if (drop && z < -300) { const out = -inside(x, z); if (out > 0) y -= min(150, out * 9); }      // the drop, too steep for anybody to lie or stand on
-  if (z < BACK - ROUND && abs(x) < 250) return y; const up = -pen(x, z)[0]; if (up <= 0) return y; const end = smooth(-542, -512, z); return y * (1 - smooth(4, 13, up) * end) + end * land(x, z, up);
+  let y = z >= TOWN ? 0 : bed(x, z); if (drop && z < -300 - OUT) { const out = -inside(x, z); if (out > 0) y -= min(150, out * 9); }      // the drop, too steep for anybody to lie or stand on
+  if (z < BACK - ROUND && abs(x) < 250) return y; const up = -pen(x, z)[0]; if (up <= 0) return y; const end = smooth(-542 - OUT, -512 - OUT, z); return y * (1 - smooth(4, 13, up) * end) + end * land(x, z, up);
 }
 // How deep the water is at a place when it is calm.
 export const depth = (x, z) => max(0, WATER - level(x, z));
@@ -86,10 +88,13 @@ export const HEAPS = BUILDINGS.flatMap(b => (b.rubble || []).map(([x, z, w, d, h
 export const START = { x: 0, z: 4, face: 180 }, FACING = [{ x: -50, z: -72, face: 90 }, { x: 50, z: -72, face: 270 }];
 // There is no rim all round as in the city (EDGE), and no distance from the middle that ends it as in the desert (LIMIT): `inside` and `pen` say where it ends.
 export const EDGE = null, LIMIT = null;
-// The ground for the physics engine (ragdoll.js): the same height, in squares of so many metres. It reaches further than anybody can get.
+// Rocks that stand alone before the headlands, and one slim, pointed needle far out as a landmark. Only for the eye. [x, z, radius, height over the water, how pointed].
+export const STACKS = [[-172, -1025, 24, 119, 1], [-224, -1054, 16, 66, .9], [-128, -1088, 12.5, 42, .8], [-286, -590 - OUT, 23, 56, .25], [-240, -634 - OUT, 13, 31, .5], [284, -596 - OUT, 19, 43, .3], [322, -640 - OUT, 26, 64, .35], [240, -664 - OUT, 10, 24, .6]];
 // Whoever lies on the edge slides off it, because the sand slips away under him: how fast that speeds him up along x and z, in metres per second each second, or null everywhere else.
-export function slip(x, z) { if (z > -300 || inside(x, z) > 3) return null; const l = lean(x), n = sqrt(1 + l * l); return [4 * l / n, -4 / n]; }
-export const HILLS = { level, size: 480, grid: 8, loose, slip };
+export function slip(x, z) { if (z > -300 - OUT || inside(x, z) > 3) return null; const l = lean(x), n = sqrt(1 + l * l); return [4 * l / n, -4 / n]; }
+// The ground for the physics engine (ragdoll.js): the same height, in squares of so many metres, `size` to each side of `at`. It reaches further than anybody can get.
+// `at` in steps of 16, or the squares are cut the other way and every fight goes another way.
+export const HILLS = { level, at: [0, -208], size: 520, grid: 8, loose, slip };
 
 // ---- Only for the eye. Nothing below is solid.
 export const STREETS = [

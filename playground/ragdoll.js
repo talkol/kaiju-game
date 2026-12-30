@@ -61,8 +61,8 @@ function sandOf(J, hills) {
   if (sheets.has(hills.level)) return sheets.get(hills.level); const list = new J.TriangleList(), t = sheetOf(hills); list.resize(t.length); t.forEach((p, i) => { const T = list.at(i); p.forEach((q, k) => { const v = T.get_mV(k); v.x = q[0]; v.y = q[1]; v.z = q[2]; }); });
   const M = new J.MeshShapeSettings(list), r = M.Create(); if (r.HasError()) throw new Error('The ground could not be made: ' + r.GetError().c_str()); const shape = r.Get(); shape.AddRef(); J.destroy(M); J.destroy(list); sheets.set(hills.level, shape); return shape;
 }
-function sheetOf({ level, size, grid }) {
-  const n = Math.ceil(size / grid), row = Array.from({ length: 2 * n + 1 }, (_, i) => (i - n) * grid), at = row.map(x => row.map(z => [x, level(x, z), z])), out = [];
+function sheetOf({ level, size, grid, at: [mx, mz] = [0, 0] }) {
+  const n = Math.ceil(size / grid), row = Array.from({ length: 2 * n + 1 }, (_, i) => (i - n) * grid), at = row.map(x => row.map(z => [mx + x, level(mx + x, mz + z), mz + z])), out = [];
   for (let i = 0; i < 2 * n; i++) for (let k = 0; k < 2 * n; k++) { const [a, b, c, d] = [at[i][k], at[i][k + 1], at[i + 1][k + 1], at[i + 1][k]]; if ((i + k) % 2) out.push([a, b, c], [a, c, d]); else out.push([a, b, d], [b, c, d]); } return out;
 }
 

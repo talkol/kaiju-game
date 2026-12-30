@@ -8,10 +8,11 @@ import { makePebbles } from './pebbles.js';
 import { LIGHT } from './weather.js';
 import { flat, mirrored, reflected, rings } from './wet.js';
 
-const { TOWN, WATER, level, pen, sink, stand } = plan;
+const { OUT, TOWN, WATER, level, pen, sink, stand } = plan;
 // The sand as it lies there untouched. It goes on flat below the foot of the hillside, which is drawn over it (cliffs.js).
-const bare = (x, z) => { const [d, at] = pen(x, z); if (d >= 0) return level(x, z) + sink(x, z); return z > -430 ? level(...at) + sink(...at) : Math.min(level(x, z), WATER - 40); };      // out at the ends of the headlands it stays deep in the water, or it would look out of the grass up there
-export const EXTENT = 640, asked = () => survey(LIGHT, { level: bare, high: stand, reach: EXTENT });
+const bare = (x, z) => { const [d, at] = pen(x, z); if (d >= 0) return level(x, z) + sink(x, z); return z > -430 - OUT ? level(...at) + sink(...at) : Math.min(level(x, z), WATER - 40); };      // out at the ends of the headlands it stays deep in the water, or it would look out of the grass up there
+// The picture of it lies as far out as the bay does: it needs nothing of the land behind the town.
+export const EXTENT = 640, asked = () => survey(LIGHT, { level: bare, high: stand, reach: EXTENT, at: [0, -OUT] });
 
 // ---- What the waves do. In metres above the calm water: up to here the sand is wet, and up to here it is still a little damp.
 const WET = 2.3;
@@ -29,7 +30,7 @@ export const COLOURS = { dry: [.040, .038, .037], wet: [.019, .019, .020], bed: 
 export function strand({ sun, middle, prints, D, fine = 2, mirror = null }) {
   const { land, seen } = asked(), S_ = makePebbles(), G = makeGrains(), N = makeNoise(), L = vec3(LIGHT.x, LIGHT.y, LIGHT.z), C = Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [k, vec3(...v)])), S = { loose: COLOURS.loose }, material = new SandMaterial(sun, S);
   // The squares end in a straight line at the paved ground: corners that would lie beyond it are drawn back to it.
-  const free = corner(middle, D.cells), p = vec2(free.x.clamp(-EXTENT + 8, EXTENT - 8), free.y.clamp(-EXTENT + 8, TOWN)), s = positionGeometry.y, ground = land(p);
+  const free = corner(middle, D.cells), p = vec2(free.x.clamp(-EXTENT + 8, EXTENT - 8), free.y.clamp(-EXTENT - OUT + 8, TOWN)), s = positionGeometry.y, ground = land(p);
   material.positionNode = Fn(() => { const at = p.toVar(), y = land(at).x.toVar(); If(s.lessThan(9), () => { y.addAssign(prints.high(at, s.mul(.45))); }); const here = vec3(at.x, y, at.y).toVar(); positionPrevious.assign(here); return here; })();
   const facing = varying(normalize(vec3(ground.y.negate(), 1, ground.z.negate()))); material.normalNode = transformNormalToView(facing); S.facing = transformNormalToView(facing);
 

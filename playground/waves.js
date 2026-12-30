@@ -6,7 +6,7 @@
 //   Field     the water round the fight. Whoever moves in it pushes it, and rings, bow waves and wakes run off from there, meet, and fade. It also carries the foam
 import * as THREE from 'three';
 import { Fn, If, Loop, abs, clamp, dot, exp, float, floor, fract, max, min, mix, select, sin, smoothstep, sqrt, texture, uniform, uniformArray, uv, vec2, vec3, vec4 } from 'three/tsl';
-import { WATER, inside, level, pen, shore, sink } from './beach-plan.js';
+import { OUT, STACKS, WATER, inside, level, pen, shore, sink } from './beach-plan.js';
 import { RAIN, WIND, clock } from './weather.js';
 import { random } from './sand.js';
 import { makeNoise } from './town.js';
@@ -22,7 +22,7 @@ const to = deg => [Math.sin(deg * Math.PI / 180), cos(deg * Math.PI / 180)];
 export const SWELLS = [{ every: 8.6, high: 2.7, to: to(-12) }, { every: 5.7, high: 1.6, to: to(-40) }];
 export const RUN = 2.2;                                    // metres above the calm water that a middling wave runs up the beach: about 20 metres far. The strongest go twice as far
 const rears = d => 1 + .75 * (1 - most(0, least(1, (d - 5) / 9)) ** 2 * (3 - 2 * most(0, least(1, (d - 5) / 9))));      // how much higher a swell gets where the bottom comes up, before it breaks: several rows of surf stand off the shore, 4 metres high at most, so to the ankles of whoever fights there
-const AT = [0, -200], WIDE = 448, N = 224, CELL = 2 * WIDE / N;      // the chart: its middle, half its width, and its squares
+const AT = [0, -400], WIDE = 488, N = 244, CELL = 2 * WIDE / N;      // the chart: its middle, half its width, and its squares
 const speed = (d, every) => { const w = TAU / every; let k = w * w / G; for (let i = 0; i < 40; i++) k = w * w / (G * tanh(k * most(d, .3))) * .5 + k * .5; return w / k; };
 
 let chart = null; function makeChart() {
@@ -41,9 +41,9 @@ let chart = null; function makeChart() {
 }
 const read = (A, x, z) => { const u = most(0, least(N - .001, (x - AT[0] + WIDE) / CELL)), v = most(0, least(N - .001, (z - AT[1] + WIDE) / CELL)), i = u | 0, j = v | 0, f = u - i, g = v - j, n = N + 1; return (A[j * n + i] * (1 - f) + A[j * n + i + 1] * f) * (1 - g) + (A[(j + 1) * n + i] * (1 - f) + A[(j + 1) * n + i + 1] * f) * g; };
 const onChart = P => P.sub(vec2(...AT)).div(CELL).add(N / 2 + .5).div(N + 1), onGround = P => { const q = onChart(P); return vec2(q.x, q.y.clamp(.5 / (N + 1), 1 - .5 / (N + 1)).mul(.5)); };
-// The rock that stands in the sea: the foot of the headlands, and the stacks before them, [x, z, radius] (from `towers` in cliffs.js). How far it is to the nearest of it, on the main chip and on the graphics chip.
-export const STACKS = [[-150, -905, 25], [-196, -930, 17], [-112, -960, 13], [-286, -590, 28], [-240, -634, 16], [284, -596, 23], [322, -640, 32], [240, -664, 12]];
-const ROCKS = [0, -460, 560], rock = (x, z) => least(60, hypot(most(0, pen(x, most(z, -500))[0]), most(0, -500 - z)), ...STACKS.map(([a, b, r]) => hypot(x - a, z - b) - r));
+// The rock that stands in the sea: the foot of the headlands, and the stacks before them, which are a little wider at the water (`foot`). How far it is to the nearest of it, on the main chip and on the graphics chip.
+export const foot = ([x, z, r]) => [x, z, r * 1.2];
+const ROCKS = [0, -580, 680], END = -500 - OUT, rock = (x, z) => least(60, hypot(most(0, pen(x, most(z, END))[0]), most(0, END - z)), ...STACKS.map(foot).map(([a, b, r]) => hypot(x - a, z - b) - r));
 export const rocks = P => { const q = P.sub(vec2(ROCKS[0], ROCKS[1])).div(ROCKS[2]).mul(.5).add(.5).mul(N).add(.5).div(N + 1).clamp(.5 / (N + 1), 1 - .5 / (N + 1)); return texture(makeChart().ground).sample(vec2(q.x, q.y.mul(.5).add(.5))).level(0).r; };
 // The same picture of noise as on the graphics chip, read on the main chip.
 let speck; const grain = (u, v, c) => { speck ??= makeNoise().image; const { data, width: n } = speck, x = (u - Math.floor(u)) * n - .5, y = (v - Math.floor(v)) * n - .5, i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, q = (a, b) => data[(((j + b + n) % n) * n + (i + a + n) % n) * 4 + c]; return ((q(0, 0) * (1 - f) + q(1, 0) * f) * (1 - g) + (q(0, 1) * (1 - f) + q(1, 1) * f) * g) / 255; }, held = (v, a, b) => most(a, least(b, v));

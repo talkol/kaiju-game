@@ -2,7 +2,7 @@
 // A boulder that somebody steps on is pressed into the ground, as deep as his foot (prints.js). Nothing here is solid.
 import * as THREE from 'three';
 import { attribute, bumpMap, clamp, float, instanceIndex, mix, normalWorld, positionLocal, positionWorld, select, texture, varying, vec2, vec3 } from 'three/tsl';
-import { TOWN, WATER, inside, level, pen, shore, sink } from './beach-plan.js';
+import { OUT, TOWN, WATER, inside, level, pen, shore, sink } from './beach-plan.js';
 import { steps } from './promenade.js';
 import { chance, makeNoise, random, smoothstep } from './town.js';
 
@@ -14,7 +14,7 @@ const lie = D => {
   const r = random(53), out = [], lump = (x, s) => (chance(floor(x / s), 7) * (1 - (x / s - floor(x / s))) + chance(floor(x / s) + 1, 7) * (x / s - floor(x / s))), put = (x, z, big, broken) => out.push([x, z, big, .55 + r() * .35, broken, r()]);
   for (let i = 0; i < D.stones * .56; i++) { const x = (r() - .5) * 596, back = r() ** 1.7, z = TOWN - 1.7 - back * (5 + 9 * lump(x, 31)); if (steps(x) || steps(x - 3) || steps(x + 3) || lump(x, 31) < .16 + back * .3) continue; put(x, z, (.7 + r() ** 2.4 * 2.5) * (1.1 - back * .5), r() < .58 ? 1 : 0); }
   for (let i = 0, n = 0; i < 6000 && n < D.stones * .30; i++) { const x = (r() - .5) * 600, z = shore(x) - 14 + r() * (TOWN - 8 - shore(x)), [d] = pen(x, z); if (d < 1.5 || z > TOWN - 5 || clear(x, z) || r() > .22 + .9 * Math.exp(-d / 34) + .25 * (lump(x + z, 43) > .62)) continue; put(x, z, .55 + r() ** 3 * (d < 26 ? 2.7 : 1.7), z < shore(x) + 14 ? 0 : r() < .4 ? 1 : 0); n++; }
-  for (let i = 0, n = 0; i < 4000 && n < D.stones * .14; i++) { const x = (r() - .5) * 640, z = -60 - r() * 330, [d] = pen(x, z); if (d < .5 || d > 30 * r() + 4 || inside(x, z) < 12) continue; put(x, z, 1 + r() ** 2 * 3.2, r() < .7 ? 1 : 0); n++; }
+  for (let i = 0, n = 0; i < 7000 && n < D.stones * .14 * (1 + OUT / 330); i++) { const x = (r() - .5) * 640, z = -60 - r() * (330 + OUT), [d] = pen(x, z); if (d < .5 || d > 30 * r() + 4 || inside(x, z) < 12) continue; put(x, z, 1 + r() ** 2 * 3.2, r() < .7 ? 1 : 0); n++; }
   return out;
 };
 // `prints`: the marks (prints.js).
