@@ -7,6 +7,7 @@ import './settings.js';
 import { meter } from './meter.js';
 import { dismiss } from './dialog.js';
 import { verdict, fallen } from './verdict.js';
+import { first, due } from './first.js';
 
 const el = document.getElementById('menu'), main = document.getElementById('section'), leave = document.getElementById('leave'), name = document.title;
 const hash = () => MODES.find(m => m.id === location.hash.slice(1).split('?')[0].replace('marionette2', 'marionette'))?.id;      // Marionette2 was a mode of its own once
@@ -17,6 +18,7 @@ function enter(mode) {
   if (running) return; const mine = running = { mode }; document.body.classList.add('running'); el.inert = true; dismiss(); document.title = `${mode.name} · ${name}`; mark(true); if (mode.seats.length > 1) meter.begin();      // how fast it runs only counts with two fighters
   next(async () => {
     if (running !== mine) return; main.dataset.section = mode.id; main.focus({ preventScroll: true });
+    if (due()) { main.innerHTML = '<p id="wait" role="status">Testing the graphics chip</p>'; await first(); if (running !== mine) return; }      // the player was faster than the benchmark in the menu
     try { close = await (await mode.load()).open(main); } catch (e) { console.error(e); main.innerHTML = '<p id="wait" class="bad" role="status"></p>'; main.firstChild.textContent = `${mode.name} did not open. ${e.message}`; }
   });
 }
@@ -33,8 +35,9 @@ addEventListener('popstate', () => history.state?.running ? enter(list.mode) : e
 
 if (hash()) choose({ mode: hash() });
 const people = await (await fetch(new URL('fighters/index.json', import.meta.url))).json();
-const list = menu(el, MODES, people, { start, changed: m => { if (hash() !== m.id) history.replaceState(null, '', '#' + m.id); setTimeout(() => m.load().catch(() => {}), 300); } });      // its code comes in while the player still looks at the menu
+const tested = new Promise(r => setTimeout(r, due() ? 400 : 0)).then(first);      // the first visit: once the menu is drawn, and before anything else is loaded
+const list = menu(el, MODES, people, { start, changed: m => { if (hash() !== m.id) history.replaceState(null, '', '#' + m.id); setTimeout(() => tested.then(() => m.load()).catch(() => {}), 300); } });      // its code comes in while the player still looks at the menu
 if (fell) fallen(fell);
 if (new URLSearchParams(location.search).has('start')) enter(list.mode);      // ?start skips the menu, for tests and tools
-document.addEventListener('visibilitychange', () => running && mark(!document.hidden)); addEventListener('pagehide', () => running && mark(false));      // a page closed in the background, or by the player, did nothing wrong
+document.addEventListener('visibilitychange', () => running ? mark(!document.hidden) : first()); addEventListener('pagehide', () => running && mark(false));      // a page closed in the background, or by the player, did nothing wrong
 if (location.hostname !== 'localhost') navigator.serviceWorker?.register('fresh.js').catch(() => {});      // no caching; tools/serve.mjs already does without

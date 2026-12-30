@@ -18,5 +18,7 @@ let free = () => {}; export const running = on => { choose({ open: on }); free()
 if (!LEVELS.includes(now.look)) now.look = first.look; for (const k of ['difficulty', 'kaijuDifficulty', 'jaegerDifficulty']) if (!(now[k] in DIFFICULTIES)) now[k] = first[k];
 // A tier from the last visit that takes more memory than is safe here is not used again. In Fighter the player can still choose it.
 if (!asked.tier) { const safe = top(device, now.quality); if (ORDER.indexOf(now.tier) < ORDER.indexOf(safe)) now.tier = safe; }
+// Whether the tier is still the one everybody starts with: no fight has been judged and the player has not chosen another. Then the benchmark of the first visit may set it, see first.js.
+const usual = ORDER[Math.max(ORDER.indexOf(first.tier), ORDER.indexOf(top(device)))]; export const guessed = () => !now.quality && now.tier === usual;
 export const chosen = () => ({ ...now, tier: now.maximal ? ORDER[0] : now.tier, dynamic: now.tier });      // `tier`: the one to draw in. `dynamic`: the one that the Dynamic graphics mode goes on from
 export const choose = change => { Object.assign(now, change); try { localStorage.setItem(KEY, JSON.stringify(now)); } catch {} };

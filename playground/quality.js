@@ -5,6 +5,7 @@ import { ORDER, TIERS, picture } from './tiers.js';
 export const TARGET = 30, ROOM = 40;      // frames a second: what the game aims for, and what a tier has to reach before it is recommended or tried
 const HOLDS = TARGET - 1;                 // a screen that shows exactly 30 measures 29.9 now and then
 const OFTEN = .1, LEAST = 5;              // a tenth of the time below the target is often; fewer seconds than this say nothing
+const WRONG = 1.2;                      // a fight this much faster than the benchmark expected proves it wrong
 const DAY = 864e5, MONTH = 30 * DAY, LAST = ORDER.length - 1;
 
 // ---- Speed. What a fight of two in the city costs on an M4 Mac mini, in ms: a part that is always the same, mostly triangles, and a part for each million pixels, which grows with the post-processing level. CHIP is what bench.js finds on that Mac. Both come from tools/calibrate.mjs.
@@ -39,8 +40,8 @@ export function judge(run, memory = {}, device = {}, now = Date.now()) {
     if (i === LAST) return is('lowest'); let k = i + 1; while (k < LAST && run.fps / heavier(k) < TARGET) k++; return is(run.fps < HOLDS ? 'slow' : 'dips', ORDER[k]);
   }
   if (i === 0) return is('highest'); if (run.fps < ROOM) return is('fits', run.tier, { next: ORDER[i - 1] }); if (run.slow < HOLDS) return is('uneven', run.tier, { next: ORDER[i - 1] });
-  // Upwards. The screen shows no more than 60 or 120 frames a second, so how much room there is comes from how long the graphics chip worked on a picture, and from the benchmark. The lower of the two counts. Without either, a tier that keeps up with the screen may go up one step.
-  const highest = ORDER.indexOf(top(device, memory, now)), known = memory.chip && expect(memory.chip, run.screen, run.look), power = run.cost ? Math.max(run.fps, 1000 / run.cost) : null; let to = i, stop = null;
+  // Upwards. The screen shows no more than 60 or 120 frames a second, so how much room there is comes from how long the graphics chip worked on a picture, and from the benchmark. The lower of the two counts. A benchmark that expected clearly less than the fight reached was wrong and does not count. Without either, a tier that keeps up with the screen may go up one step.
+  const highest = ORDER.indexOf(top(device, memory, now)), guess = memory.chip && expect(memory.chip, run.screen, run.look), known = guess && run.fps < guess[run.tier] * WRONG ? guess : null, power = run.cost ? Math.max(run.fps, 1000 / run.cost) : null; let to = i, stop = null;
   for (let k = i - 1; k >= 0 && !stop; k--) {
     const next = ORDER[k], hope = Math.min(power ? power / heavier(k) : Infinity, known ? known[next] : Infinity, power || known ? Infinity : run.fps / heavier(k)), blind = !power && !known && k === i - 1 && run.fps >= 55;
     if (k < highest) stop = is('memory', run.tier, { next }); else if (now - (memory.slow?.[next] ?? 0) < DAY) stop = is('tried', run.tier, { next }); else if (hope < ROOM && !blind) stop = is('near', run.tier, { next, hope }); else to = k;
