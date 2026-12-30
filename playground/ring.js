@@ -21,7 +21,7 @@ export const BLOWS = { least: 5, weight: 1.25, share: .72, harm: 1.5, wear: .6, 
 // `mine`: in megajoules, the most that a move of his own costs him where he touches himself, as long as he is on his feet. Making a pose must not hurt him; a fall may.
 // `gait`: his body and legs, which the animation moves, never hit faster than so many times his speed and so many m/s more. When the animation puts a foot right, that is no kick.
 // `trip`: what has been cut off throws over who runs into it, from this weight in tonnes.
-export const HARM = { fall: 6, rise: 12, self: 15, own: .35, mine: 60, gait: [2, 15], bump: 6, trip: 120, after: 1 };
+export const HARM = { fall: 6, rise: 12, self: 15, own: .35, mine: 30, gait: [2, 15], bump: 6, trip: 120, after: 1 };
 
 // He is heavy. `up`: whatever hits or pushes him, his weight never goes up faster than this, in m/s, and once nothing of him is on the ground it only gets slower, as gravity wants. `away`: along the ground nothing makes
 // him faster than this. Without it a blade that got caught under him threw him 100 m into the air, because the arms of someone who walks push as hard as they have to.

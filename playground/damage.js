@@ -21,7 +21,7 @@ export const DAMAGE = {
   thrust: { core: { torso: .8, head: .55, limb: .12 }, joints: .1, bite: 1.5, bone: .45 },
   slashes: 45, thrusts: 22, glance: 66,                    // degrees: how far the way of a cutting edge may be off the way it faces (nearer to it than to the flat), how far a point may be off its own axis, and from where on a blow only glances off
   at: 4.5, tip: 5,                                         // so many metres from the edge, or from the point, still count as it, because his shape in the physics is a little thicker than the blade
-  soak: 2500,                                              // the harder a blow, the more of it throws him instead of hurting him: at this energy half of it
+  soak: 5000, bears: .78,                                  // the harder a blow, the more of it throws him instead of hurting him: at this energy half of it. And this share of the rest gets through. A Hail Mary from the hanging arm does what it did with 2500 and all of it, a lighter blow a little less, and a full swing up to a sixth more (Tal: a wind-up has to be worth it)
   reach: 26,                                               // a joint farther than this from the hit feels nothing of it
   near: 16,                                                // so many metres around a damaged joint he is shown as damaged, less and less towards the rim
   chunk: { shoulder: .2, elbow: .14, sword: .07, hip: .24, knee: .17, ankle: .1, neck: 1 },      // what the core loses when a bone snaps, as a share of all it had at the start
@@ -66,7 +66,7 @@ export class Health {
 
   // Takes a hit. Returns what it did: how much got through, to the core, the bone and the joints, which joints died of it, whether the bone snapped, and whether it was the end of him.
   take({ energy, type, joint, part, area, rank, p, v = null, much = 1 }) {
-    const R = DAMAGE[type], harm = energy * DAMAGE.soak / (energy + DAMAGE.soak) * DAMAGE.through[rank] * R.bite * much, bone = this.bones[part.id], out = { part, area, rank, type, joint, p, v, energy, harm, much, core: 0, bone: 0, joints: {}, ruined: [], snapped: null, dead: null }; if (this.dead) return out;
+    const R = DAMAGE[type], harm = energy * DAMAGE.soak / (energy + DAMAGE.soak) * DAMAGE.bears * DAMAGE.through[rank] * R.bite * much, bone = this.bones[part.id], out = { part, area, rank, type, joint, p, v, energy, harm, much, core: 0, bone: 0, joints: {}, ruined: [], snapped: null, dead: null }; if (this.dead) return out;
     const rest = harm * (1 - R.core[part.zone]), near = this.ends[joint].filter(([j]) => !this.lost.has(j)).map(([j, at]) => [j, max(0, 1 - len(sub(p, at)) / DAMAGE.reach)]), sum = near.reduce((s, [, w]) => s + w, 0); let mine = rest * R.joints * min(1, sum), own = (rest - mine) * R.bone, core = harm * R.core[part.zone];
     if (bone.stub) { mine += sum ? own : 0; core += sum ? 0 : own; own = 0; }      // a stub does not snap again: his joint has to take it
     for (const [j, w] of near) { const J = this.joints[j], d = sum ? mine * w / sum : 0; if (!d) continue; out.joints[j] = d; const was = J.left; J.left = max(0, J.left - d); if (was > 0 && !J.left) out.ruined.push(j); }

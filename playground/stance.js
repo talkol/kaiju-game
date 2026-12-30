@@ -9,7 +9,7 @@ import { pushes } from './balance.js';
 import { over as aloft } from './ground.js';
 import { JOINTS, ORDER } from './rig.js';
 import { SIDES } from './skeleton.js';
-import { PI, add, cross, dot, ease, hypot, len, max, min, qexp, qinv, qlog, qmix, qmul, qnorm, qrot, scale, sub, unit, within } from './turns.js';
+import { PI, abs, add, cross, dot, ease, hypot, len, max, min, qexp, qinv, qlog, qmix, qmul, qnorm, qrot, scale, sqrt, sub, unit, within } from './turns.js';
 
 const G = 9.81;
 export const HOLD = {
@@ -34,13 +34,29 @@ export const HOLD = {
   help: 0, twist: .8,               // help from outside: a push, as a share of his weight, and a turn, as a share of his weight 40 m away. The turn is what makes him resist toppling well, as the brief wants
   near: 3.5,                        // a foot that would only move this many metres stays where it is. A longer way is a step, and that is up to walker.js
   off: 5, wait: 4,                  // a foot leaves the ground when his weight is on its way to within this many metres of the other one, or after this many seconds
-  lost: 50, low: .55,               // he falls when his hips are this many degrees off, or this low, as a share of his height
+  lost: 50, twisted: 80, low: .55,  // he falls when his hips lean this many degrees too far, are twisted so far about any axis, or are this low, as a share of his height. A hard swing twists the hips of somebody who stands upright by 50 and more, and then they come back
 };
 
 // The four speeds of a move: how fast the joint that has the longest way turns on average, in degrees a second, and how fast the joints close in, in rounds a second, how fast a foot goes
 // to another place, and how fast it is when a kick arrives, in m/s. Arms and kicks are twice as fast as their average when they arrive.
 export const SPEEDS = { slow: { name: 'Slow', turn: 50, pace: 1.35, step: 11, kick: 42 }, normal: { name: 'Normal', turn: 80, pace: 1.7, step: 14.5, kick: 52 }, fast: { name: 'Fast', turn: 112, pace: 2, step: 17.5, kick: 62 }, hail: { name: 'Hail Mary', turn: 200, pace: 2.5, step: 21, kick: 74, hook: .6 } };
-export const span = (from, to, speed, joints = ORDER) => within(max(...joints.map(j => len(qlog(qnorm(qmul(qinv(from[j]), to[j])))) * 57.3)) / SPEEDS[speed].turn, .44, 6);      // how many seconds a move takes
+// A limb pushes with the same force all the way, so the energy of a blow grows with the way it swings: who winds up strikes harder, and a jab from close by does little. What counts is the way of its end, a fist or the tip of a blade, over the length of the limb, in degrees.
+// `way`: with a way like this an arm arrives `gain` times as fast as SPEEDS says. That is an arm that hangs down and strikes ahead (50 to 75). A jab has 20 to 30, a blow after a wind-up 100 to 140. `leg`: the same for the foot of a kick, as a share of the length of his leg. `most`: no joint turns more than so many times faster than SPEEDS says, and `least`: no move takes less than so many seconds.
+export const SWING = { way: 60, leg: 1.1, gain: 1.67, most: 1.8, least: .44 };
+export const hurled = (S, far, speed) => 2 * sqrt(SWING.leg * (len(S.rest.knee_l.pos) + len(S.rest.ankle_l.pos)) * far) / speed;      // how many seconds a foot takes for its kick
+// Where a fist or a blade ends, in the axes of the forearm: the middle of its lowest points.
+export const tipOf = hull => { const low = min(...hull.map(v => v[1])), p = hull.filter(v => v[1] <= low + abs(low) * .03); return p.reduce(add).map(v => v / p.length); };
+const tips = new WeakMap(), tip = hull => tips.get(hull) ?? (tips.set(hull, tipOf(hull)), tips.get(hull));
+// How far the end of an arm swings between two poses if only `joints` move, in degrees.
+export function swing(S, shape, from, to, s, joints = ORDER) {
+  const j = 'elbow' + s, end = tip(shape.hull[j]), own = ['pelvis', 'waist', 'shoulder' + s, j].filter(k => joints.includes(k)), at = u => { const t = { ...from }; for (const k of own) t[k] = qmix(from[k], to[k], u); const A = S.world(t, [0, 0, 0])[j]; return add(A.pos, qrot(A.quat, end)); }; let p = at(0), way = 0; for (let i = 1; i <= 10; i++) { const q = at(i / 10); way += len(sub(q, p)); p = q; }
+  return way / (len(S.rest[j].pos) + len(end)) * 57.3;
+}
+// How many seconds a move takes.
+export function span(S, shape, from, to, speed, joints = ORDER) {
+  const { turn } = SPEEDS[speed], angle = l => max(0, ...l.map(j => len(qlog(qnorm(qmul(qinv(from[j]), to[j])))) * 57.3)), arms = SIDES.filter(s => shape.hull['elbow' + s]?.length && joints.includes('shoulder' + s) && joints.includes('elbow' + s)), own = arms.flatMap(s => ['shoulder' + s, 'elbow' + s]);
+  return within(max(angle(joints.filter(j => !own.includes(j))) / turn, angle(own) / turn / SWING.most, ...arms.map(s => 2 * sqrt(SWING.way * swing(S, shape, from, to, s, joints)) / turn / SWING.gain)), SWING.least, 6);
+}
 
 // How far along a strike is after `t` seconds: 1 is the pose. It picks up speed all the way and is fastest when it gets there. If nothing is there to stop it, it goes on and only
 // then comes back. `there`: when it really got there, which is later than it was told to, because it is heavy. Until then it is told to go on as fast.
@@ -96,10 +112,12 @@ export class Stance {
     const S = this.S, D = this.D, R = this.R, A = S.world(from.turns, from.pelvis); let B = S.world(goal.turns, goal.pelvis);
     // The foot that has the shortest way stays where it is, and the pose goes there.
     const way = s => sub(D.at['ankle' + s].pos, B['ankle' + s].pos), air = s => this.#sole(D.at, s).y > 1.5, rest = SIDES.filter(s => this.#sole(B, s).y < 1).sort((a, b) => air(a) - air(b) || hypot(way(a)[0], way(a)[2]) - hypot(way(b)[0], way(b)[2]))[0]; if (rest) { const [x, , z] = way(rest); goal = { ...goal, pelvis: add(goal.pelvis, [x, 0, z]) }; B = S.world(goal.turns, goal.pelvis); }
-    Object.assign(this, { from, goal, takes, late, B, clock: 0, lift: null, held: 0, high: D.at.pelvis.pos[1], climb: 0, tilt: 0, landed: null, done: false }); this.feet = {}; this.limbs = {};
+    Object.assign(this, { from, goal, takes, late, B, clock: 0, lift: null, held: 0, high: D.at.pelvis.pos[1], climb: 0, tilt: 0, lean: 0, landed: null, done: false }); this.feet = {}; this.limbs = {};
     for (const s of SIDES) { const j = 'ankle' + s, up = this.#sole(B, s).y > 1, far = s !== rest && hypot(D.at[j].pos[0] - B[j].pos[0], D.at[j].pos[2] - B[j].pos[2]) > R.near; this.feet[s] = { up, swing: up || far || air(s), pos: [...D.at[j].pos], quat: D.at[j].quat }; }
+    // A foot that is in the air already and is to stand comes down at once.
+    if (SIDES.some(s => this.feet[s].swing && !this.feet[s].up && air(s))) this.lift = 0;
     // A kick takes as long as its way is, and on one foot his arms take as long as that, so that everything arrives together.
-    const kick = max(0, ...SIDES.filter(s => this.feet[s].up).map(s => max(takes, 2 * len(sub(this.B['ankle' + s].pos, D.at['ankle' + s].pos)) / R.hurl))), arms = max(takes, kick - late);
+    const kick = max(0, ...SIDES.filter(s => this.feet[s].up).map(s => max(takes, hurled(this.S, len(sub(this.B['ankle' + s].pos, D.at['ankle' + s].pos)), R.hurl)))), arms = max(takes, kick - late);
     for (const name of Object.keys(LIMBS)) if (name[0] !== 'l' || this.feet[name.slice(-2)].up) this.limbs[name] = going[name] ? { to: B.waist.quat, ...going[name], on: true } : { from: from.turns, chest: A.waist.quat, to: B.waist.quat, hook: R.hook, time: name[0] === 'a' ? -late : 0, takes: { a: arms, t: arms + late, l: kick }[name[0]], there: Infinity };
   }
   // Arms, and a leg that kicks, get faster until they are there. His chest gets there with his arms but gently, like all that carries him, or he would fall. Returns how those joints should be turned now.
@@ -128,7 +146,7 @@ export class Stance {
     this.climb += within(4 * (now.pos[1] - this.high) - 4 * this.climb, -R.climb, R.climb) * dt; this.high += this.climb * dt;
     // The push he needs from the ground, and the one he gets.
     const side = k => within(R.sway * R.sway * (over[k] - D.mid[k]) - 2 * R.sway * D.go[k], -4, 4), lift = max(0, D.go[1] - max(0, this.climb) - R.float), a = [side(0), max(-G * .8, within(R.rise * R.rise * (this.high - P.pos[1]) + 2 * R.rise * (this.climb - P.v[1]), -G * .8, 6) - lift * R.soak), side(2)], off = qlog(qnorm(qmul(now.turns.pelvis, qinv(P.quat)))), going = scale(qlog(qnorm(qmul(then.turns.pelvis, qinv(now.turns.pelvis)))), 20);
-    const spin = add(scale(off, R.turn * R.turn), scale(sub(going, P.w), 2 * R.turn)), l = len(spin), force = scale(add(a, [0, G, 0]), m), turn = scale(spin, m * 350 * (l > R.spin ? R.spin / l : 1)); this.tilt = len(off) * 57.3;
+    const spin = add(scale(off, R.turn * R.turn), scale(sub(going, P.w), 2 * R.turn)), l = len(spin), force = scale(add(a, [0, G, 0]), m), turn = scale(spin, m * 350 * (l > R.spin ? R.spin / l : 1)); this.tilt = len(off) * 57.3; this.lean = Math.acos(within(dot(qrot(now.turns.pelvis, [0, 1, 0]), qrot(P.quat, [0, 1, 0])), -1, 1)) * 57.3;
     const spots = touch.flatMap(s => { const p = this.#sole(D.at, s).points, pick = new Set(); for (const [k, d] of [[0, 1], [0, -1], [2, 1], [2, -1]]) pick.add(p.reduce((x, y) => (y[k] * d > x[k] * d ? y : x))); return [...pick].map(v => ['ankle' + s, v]); }), got = pushes(spots.map(p => p[1]), D.mid, force, turn, R.grip, W, max(force[1], W * .2) * 1.1);
     if (spots.length) {
       let sum = [0, 0, 0], round = sum; spots.forEach(([j, p], i) => { const f = got.f[i]; if (f[1] <= 0) return; D.push(j, scale(f, -1), cross(sub(p, D.at[j].mid), scale(f, -1))); sum = add(sum, f); round = add(round, cross(sub(p, P.mid), f)); });
@@ -144,7 +162,7 @@ export class Stance {
     D.drive(turns, { strength, pace, damping });
   }
   // He can no longer be kept up.
-  get lost() { return this.tilt > this.R.lost || aloft(this.shape, this.D.at.pelvis.pos) < aloft(this.shape, this.B.pelvis.pos) * this.R.low; }
+  get lost() { return this.lean > this.R.lost || this.tilt > this.R.twisted || aloft(this.shape, this.D.at.pelvis.pos) < aloft(this.shape, this.B.pelvis.pos) * this.R.low; }
   // He stands still in the pose.
   get still() { return this.done && this.held > .4 && len(this.D.go) < 1 && this.tilt < 8; }
 }
