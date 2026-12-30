@@ -1,7 +1,7 @@
 // One picture of a fighter in one graphics tier: renderer, light, ground, arena and effects.
 // It knows nothing about the page around it.
 import * as THREE from 'three';
-import { Fn, abs, builtinAOContext, cameraPosition, clamp, dot, exp, float, floor, fog, fract, fwidth, hash, instanceIndex, interleavedGradientNoise, max, mix, mrt, normalView, normalWorld, output, pass, positionWorld, positionWorldDirection, reflector, rtt, screenCoordinate, screenUV, select, smoothstep, texture, vec2, vec3, vec4, vogelDiskSample } from 'three/tsl';
+import { Fn, If, abs, builtinAOContext, cameraPosition, clamp, dot, exp, float, floor, fog, fract, fwidth, hash, instanceIndex, interleavedGradientNoise, max, mix, mrt, normalView, normalWorld, output, pass, positionWorld, positionWorldDirection, reflector, rtt, screenCoordinate, screenUV, select, smoothstep, texture, vec2, vec3, vec4, vogelDiskSample } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
@@ -55,7 +55,10 @@ const shadowEdge = ({ edge, samples, soft = 0 }, span, reach = REACH) => Fn(({ d
     wide = soft ? clamp(gap.mul(soft * .035), .5, soft * 1.5) : clamp(gap.mul(.016), .05, 1.6);
   }
   const lift = wide.mul(soft ? .4 : 1).div(span);                          // so that a slanted face does not shade itself
-  let sum = float(0); for (let i = 0; i < samples; i++) sum = sum.add(at(shadowCoord.xy.add(over(vogelDiskSample(i, samples, turn).mul(wide))), lift));
+  const look = i => at(shadowCoord.xy.add(over(vogelDiskSample(i, samples, turn).mul(wide))), lift);
+  // Under a covered sky the edges are wide, but most points lie in full light or in full shade. So the outermost points are looked at first, and the others only where these do not agree.
+  if (soft && samples > 8) { const first = 5, sum = float(0).toVar(); for (let i = samples - first; i < samples; i++) sum.addAssign(look(i)); const all = sum.div(first).toVar(); If(sum.greaterThan(.01).and(sum.lessThan(first - .01)), () => { for (let i = 0; i < samples - first; i++) sum.addAssign(look(i)); all.assign(sum.div(samples)); }); return all; }
+  let sum = float(0); for (let i = 0; i < samples; i++) sum = sum.add(look(i));
   return sum.div(samples);
 });
 
@@ -174,6 +177,7 @@ export class Stage {
       const dark = ao(depth, normal, C); dark.resolutionScale = T.occlusion.scale; dark.samples.value = T.occlusion.samples; dark.radius.value = 7; dark.thickness.value = 9; dark.scale.value = 1.5;
       const smooth = denoise(dark.getTextureNode(), { depth, normal, camera: C }); main.contextNode = builtinAOContext(smooth.getTextureNode().sample(screenUV).r); this.passes.push(pre, dark, smooth);
     }
+    this.arena?.looks?.(pre?.renderTarget.depthTexture ?? null);
     const { developed, grained } = this.film.build({ main, pre, camera: C, tier: T, look: this.look, eye: this.eye, sun: B.shafts ? this.sun : null }); this.pipeline.outputColorTransform = false;
     if (T.samples) this.pipeline.outputNode = grained(developed); else { const flat = rtt(developed, null, null, { type: THREE.UnsignedByteType, depthBuffer: false }), e = fxaa(flat); this.passes.push(e, flat); this.pipeline.outputNode = grained(e); }
     this.pipeline.needsUpdate = true;

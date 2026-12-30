@@ -7,7 +7,7 @@ import { edge, glow } from './cliffs.js';
 import { WIND, clock, shower } from './weather.js';
 import { flat, mirrored, reflected, rings } from './wet.js';
 import { COLOURS } from './strand.js';
-import { CONCRETE, GLASS, GLOW, PAINT, RAW, SHINY, Shape, car, chance, makeNoise, random, roads, sheets, smoothstep, strip, turned } from './town.js';
+import { CONCRETE, GLASS, GLOW, PAINT, RAW, SHINY, Shape, car, chance, plainNoise as makeNoise, random, roads, sheets, smoothstep, strip, turned } from './town.js';
 
 const { sin: sine, cos: cosine, atan2, abs: size, floor: whole, hypot, PI } = Math, top = (x, z) => level(x, z) + sink(x, z);
 const covered = (x, z, r) => [...SOLIDS, ...HEAPS].some(([a, b, w, d]) => size(x - a) < w + r && size(z - b) < d + r), paved = (x, z) => Math.min(pen(x, z)[0], z - TOWN), free = (x, z, r) => paved(x, z) > r && !covered(x, z, r);

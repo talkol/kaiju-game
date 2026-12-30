@@ -16,7 +16,7 @@ const LAYERS = [{ cells: 12, lasts: 1.25 }, { cells: 17, lasts: .95 }, { cells: 
 export class Rings {
   // Red and green: how the water leans. Blue: white water. Alpha: the square of the lean, as in the tiles of waves.js.
   constructor(renderer, { rings: size }) {
-    this.renderer = renderer; this.target = half(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: size > 300 ? 4 : 2 }); this.map = texture(this.target.texture); const m = this.material = new THREE.NodeMaterial(), fine = PATTER / size;
+    this.renderer = renderer; this.target = half(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); this.map = texture(this.target.texture); const m = this.material = new THREE.NodeMaterial(), fine = PATTER / size;
     m.fragmentNode = Fn(() => {
       const lean = vec2(0).toVar(), white = vec2(0).toVar();
       LAYERS.forEach(({ cells, lasts }, k) => { const q = uv().mul(cells).sub(.5).toVar(), corner = q.floor(), S = PATTER / cells; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {      // a ring is never wider than one square, so it can only come from the four next to the point

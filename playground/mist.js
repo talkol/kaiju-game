@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { Break, Fn, If, Loop, clamp, dot, exp, float, floor, fract, log, log2, max, mix, normalize, step, texture, uniform, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { WATER, pen, shore, stand } from './beach-plan.js';
-import { makeNoise, smoothstep } from './town.js';
+import { plainNoise as makeNoise, smoothstep } from './town.js';
 
 const NEAR = 22, FAR = 1700, THICK = .021;                      // metres from the eye to the first and to the last tile, and how much of the light behind it a metre of dense mist takes
 const quad = new THREE.QuadMesh(), kept = {}, blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;

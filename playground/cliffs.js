@@ -7,7 +7,7 @@ import { OUT, SLIPS, STACKS, VALLEY, WATER, aside, pen, stand, wall } from './be
 import { LIGHT } from './weather.js';
 import { makePebbles } from './pebbles.js';
 import { runs } from './wet.js';
-import { chance, makeNoise, random, smoothstep } from './town.js';
+import { chance, plainNoise as makeNoise, random, smoothstep } from './town.js';
 
 const { sin, cos, atan2, min: least, max: most, hypot, floor, sqrt, PI } = Math, size = Math.abs, within = (v, a, b) => least(b, most(a, v)), smooth = (a, b, v) => { const t = within((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 // Noise for shapes, -1 to 1: hills of one size, several sizes on top of each other, and with sharp ridges (0 to 1).

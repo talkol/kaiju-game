@@ -13,7 +13,7 @@ import { furnish, ground, paving } from './promenade.js';
 import { boulders, large } from './stones.js';
 import { strand, asked, loose, washed } from './strand.js';
 import { KINDS, Thrown } from './thrown.js';
-import { CONCRETE, HEAP, RAW, Town, makeNoise, smoothstep } from './town.js';
+import { CONCRETE, HEAP, RAW, Town, plainNoise as makeNoise, smoothstep } from './town.js';
 import { Rain } from './rain.js';
 import { runs, tops } from './wet.js';
 

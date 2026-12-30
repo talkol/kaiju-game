@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Fn, If, abs, cameraPosition, cameraViewMatrix, clamp, cos, dot, float, floor, fract, hash, length, max, min, mix, normalWorld, normalize, positionWorld, pow, reflect, select, sin, step, texture, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
 import { BUILDINGS, WATER } from './beach-plan.js';
 import { LIGHT, RAIN, air, clock } from './weather.js';
-import { BAY, STOREY, makeNoise, smoothstep } from './town.js';
+import { BAY, STOREY, plainNoise as makeNoise, smoothstep } from './town.js';
 
 // Rings of drops on standing water: how much it slopes along x and z. `every`: metres between two of them. One drop lives in each square and falls somewhere else in it every time.
 export const rings = Fn(([q, every, seed]) => {

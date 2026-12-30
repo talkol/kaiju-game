@@ -2,14 +2,14 @@
 //
 // It rains, the sky is grey, and the wind blows from the sea. So the water is dark and cold blue, the swell carries white caps, foam lies on it in streaks and lace, and the rain makes it dull.
 // Everything on the beach looks through the water at itself (`under`, in the fog of the beach): the longer the way of the light, the more red and then green is gone. The water swallows just so much that somebody who lies on the bottom, 21 metres down, can still be made out.
-// The surface then lies over that. In the better tiers it takes the finished picture and bends it, and mirrors sky, houses and fighters, softly, because the rain breaks the mirror.
+// The surface then lies over that. In Ultra it takes the finished picture and bends it, in High and Medium it is laid over it and knows how deep everything lies. There it also mirrors sky, houses and fighters, softly, because the rain breaks the mirror.
 // Beyond the edge of the bay there is no bottom. All along that edge the waves break, and behind the white line the water is nearly black and strangely smooth. That says from far away where nobody should go.
 import * as THREE from 'three';
-import { Fn, If, abs, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, dot, exp, float, fwidth, log2, max, mix, normalize, output, positionGeometry, positionWorld, pow, reflect, screenUV, select, smoothstep, sqrt, texture, uniform, varyingProperty, vec2, vec3, vec4, viewportSharedTexture } from 'three/tsl';
+import { Fn, If, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, dot, exp, float, fwidth, log2, max, mix, normalize, output, perspectiveDepthToViewZ, positionGeometry, positionWorld, pow, reflect, screenCoordinate, screenUV, select, smoothstep, sqrt, texture, uniform, varyingProperty, vec2, vec3, vec4, viewportSharedTexture } from 'three/tsl';
 import { WATER, inside } from './beach-plan.js';
 import { air, clock, hazed } from './weather.js';
 import { Caps, Field, RAIN, Ripples, TILES, WIND, edge as brink, makeLace, quietly, rocks, swell, swellAt, wash } from './waves.js';
-import { makeNoise } from './town.js';
+import { plainNoise as makeNoise } from './town.js';
 import { Splash, day } from './splash.js';
 import { Hops, PATTER, Rings } from './patter.js';
 import { Surf } from './surf.js';
@@ -21,6 +21,10 @@ const INLAND = 600;                                           // metres towards 
 const TOP = 4;                                                // the picture remembers how deep things are up to so many metres over the water
 
 const still = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })(), small = texture(still);      // the small waves, from whichever sea is there now
+
+// How far away everything is that stands in the water or lies under it, from the picture that stage.js draws first, to find dark corners. Only where `bends` is 'over' (tiers.js).
+const nothing = new THREE.DepthTexture(1, 1), behind = texture(nothing);
+export const looks = depth => { behind.value = depth ?? nothing; };
 
 // How much of the dark blue of the deep there is at a place: the last metres before the edge it creeps in, in tongues, so that one sees the edge coming and no hard line cuts through the water.
 const abyss = P => { const n = texture(makeNoise()); return smoothstep(26, -5, brink(P).add(n.sample(P.div(190)).level(0).r.sub(.5).mul(46)).add(n.sample(P.div(43)).level(0).g.sub(.5).mul(14))); };
@@ -44,7 +48,7 @@ const M4 = new THREE.Matrix4(), P0 = new THREE.Vector3(), P1 = new THREE.Vector3
 export class Water {
   constructor(flashes, { renderer, sun }) { Object.assign(this, { flashes, renderer, sun }); this.group = new THREE.Group(); this.things = []; this.known = new Map(); this.now = this.before = this.owed = 0; this.odd = false; this.middle = uniform(new THREE.Vector2()); }
   clear() { for (const t of this.things) t.dispose?.(); this.things = []; for (const o of [...this.group.children]) { this.group.remove(o); o.geometry?.dispose(); o.material?.dispose(); } }
-  dispose() { this.clear(); small.value = still; this.group.removeFromParent(); }
+  dispose() { this.clear(); small.value = still; looks(null); this.group.removeFromParent(); }
 
   set(id, T, camera) {
     this.clear(); const W = this.detail = T.water, R = this.renderer; this.known.clear(); const keep = t => { this.things.push(t); return t; };
@@ -67,16 +71,16 @@ export class Water {
       // On the beach it lies on the ground like a skin, as far up as waves can run: there it carries the sheet of foam and what that leaves lying, and is not seen anywhere else.
       If(w.d.lessThan(2.6), () => { y.addAssign(wash(G, w.d.negate()).x.mul(smoothstep(2.6, 0, w.d))); y.assign(select(w.d.greaterThan(-5), max(y, w.d.negate().add(.14)), y)); }); return vec3(G.x, y.add(WATER), G.y); })();
 
-    const plain = !W.bends, turn = (q, c, s) => vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c))), windy = Math.hypot(...WIND) || 1, ux = WIND[0] / windy, uz = WIND[1] / windy, wind = vec2(...WIND);
+    const plain = !W.bends, over = W.bends === 'over', turn = (q, c, s) => vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c))), windy = Math.hypot(...WIND) || 1, ux = WIND[0] / windy, uz = WIND[1] / windy, wind = vec2(...WIND);
     const show = Fn(() => {
       const P = positionWorld.xz.toVar(), sky = LIGHT.toVar(), DARK = sky.mul(vec3(...DEEP)).toVar(), w = { s: FLOW.xy, d: FLOW.z, foam: FLOW.w, h: RISE.x, churn: RISE.y, rim: RISE.z }, rim = w.rim, v = positionWorld.sub(cameraPosition).toVar(), dist = v.length().toVar(), V = v.div(dist).toVar(), f = F.at(P);
       // How finely the net of pixels cuts the water here. What is only looked up in some places needs it, to choose the right size of a picture.
       const foot = fwidth(P).length().max(.001).toVar(), look2 = (picture, q, metres) => picture.sample(q).level(log2(foot.mul(512 / metres)).max(0));
       const beyond = float(0).toVar(); If(rim.lessThan(6), () => { beyond.assign(smoothstep(6, -26, rim).mul(smoothstep(-230, -90, rim.add(noise.sample(P.div(610)).level(0).r.sub(.5).mul(170))))); });
-      const n1 = noise.sample(P.div(1130).add(clock.mul(.0021))).r.toVar(), n2 = noise.sample(P.div(311).sub(clock.mul(.004))).r.toVar(), n3 = noise.sample(P.div(47).add(vec2(0, clock.mul(.004)))).g.toVar(), patchy = n3.mul(1.5).add(.25).toVar();
+      const n1 = look2(noise, P.div(1130).add(clock.mul(.0021)), 1130).r.toVar(), n2 = look2(noise, P.div(311).sub(clock.mul(.004)), 311).r.toVar(), n3 = noise.sample(P.div(47).add(vec2(0, clock.mul(.004)))).g.toVar(), patchy = n3.mul(1.5).add(.25).toVar();
       const calm = smoothstep(-.2, 5, w.d).mul(.8).add(.2).mul(beyond.mul(-.45).add(1)).toVar(), gust = n1.mul(1.7).add(n2.mul(.9)).sub(.55).clamp(.35, 1.45).mul(beyond.mul(-.45).add(1)).toVar();
       // Bands of harder rain go over it with the wind.
-      const squall = noise.sample(P.sub(wind.mul(clock.mul(1.5))).div(vec2(390, 540))).r.sub(.5).mul(2.8).add(.72).clamp(.22, 1.35).mul(RAIN).toVar(), fall = squall.mul(smoothstep(-.1, .4, w.d)).toVar();
+      const squall = look2(noise, P.sub(wind.mul(clock.mul(1.5))).div(vec2(390, 540)), 390).r.sub(.5).mul(2.8).add(.72).clamp(.22, 1.35).mul(RAIN).toVar(), fall = squall.mul(smoothstep(-.1, .4, w.d)).toVar();
       // How the water leans: the swell, waves of many sizes, what the fight does to it, and the rings of the rain. Further away than the eye can tell them apart, their variance makes it rough instead.
       const loose = (t, k) => max(t.a.sub(dot(t.xy, t.xy)), 0).mul(k).mul(k), a = big.map.sample(P.div(big.size)).toVar(), b = small.map.sample(P.div(small.size)).toVar(), field = f.lean().toVar(), k1 = this.rings.map.sample(P.div(PATTER)).toVar();
       const s = w.s.add(a.xy.mul(calm)).add(b.xy.mul(calm.mul(gust))).add(field.mul(.92)).add(k1.xy.mul(fall)).toVar(), spread = loose(a, float(1)).add(loose(b, gust)).add(loose(k1, fall)).add(fall.mul(.004)).add(.0016).toVar(), splash = k1.b.toVar();
@@ -90,12 +94,19 @@ export class Water {
       if (this.mirror) { const off = vec2(lean.x.negate(), lean.y.abs().add(lean.y).mul(.5)).mul(vec2(.10, .16)), z = this.mirror.sample(this.mirror.at(positionWorld).add(off)).level(rough.mul(9).add(T.reflection.scale === 1 ? 1.8 : 1).min(4)), there = z.a.clamp(0, 1).oneMinus(); mirrored.assign(mix(mirrored, z.rgb.mul(vec3(.46, .55, .66)), there.mul(.85))); }
 
       // What lies under it.
-      const rock = rocks(P).toVar(), body = vec3(DARK).toVar(), thick = w.d.add(positionWorld.y.sub(WATER)).toVar(), cover = float(0).toVar();
-      if (W.bends) {
-        const straight = viewportSharedTexture(screenUV).toVar(), over = positionWorld.y.sub(WATER), low = straight.a.negate().sub(TOP); thick.assign(select(straight.a.greaterThan(.4), float(90), low.add(over))); const off = lean.mul(vec2(-1, 1)).mul(thick.clamp(0, 16).mul(.21).div(dist)).mul(vec2(cameraProjectionMatrix.element(0).element(0), cameraProjectionMatrix.element(1).element(1))).clamp(-.03, .03), bent = viewportSharedTexture(screenUV.add(off)).toVar(), wetter = bent.a.lessThan(-TOP - .05);
+      const rock = rocks(P).toVar(), body = vec3(DARK).toVar(), clear = float(0).toVar(), thick = w.d.add(positionWorld.y.sub(WATER)).toVar(), cover = float(0).toVar();
+      // `clear`: how much of the finished picture behind it still shows. The surface is laid over that, so nothing has to be copied, which costs more than all the foam. What lies under it is not bent then.
+      const deeper = k => { body.assign(mix(body, DARK, k)); if (over) clear.mulAssign(k.oneMinus()); };
+      if (over) {
+        const d = behind.load(screenCoordinate.toIVec2()).r.toVar(), z = perspectiveDepthToViewZ(d, cameraNear, cameraFar).div(cameraViewMatrix.mul(vec4(positionWorld, 1)).z), sky = d.greaterThan(.99999); thick.assign(select(sky, float(300), select(z.lessThan(1), thick, v.y.negate().mul(z.sub(1)))));      // nearer than the water: the edge of something that stands before it
+         body.assign(select(sky, DARK, vec3(0))); clear.assign(select(sky, float(0), float(1)));
+      } else if (W.bends) {
+        const straight = viewportSharedTexture(screenUV).toVar(), high = positionWorld.y.sub(WATER), low = straight.a.negate().sub(TOP); thick.assign(select(straight.a.greaterThan(.4), float(90), low.add(high))); const off = lean.mul(vec2(-1, 1)).mul(thick.clamp(0, 16).mul(.21).div(dist)).mul(vec2(cameraProjectionMatrix.element(0).element(0), cameraProjectionMatrix.element(1).element(1))).clamp(-.03, .03), bent = viewportSharedTexture(screenUV.add(off)).toVar(), wetter = bent.a.lessThan(-TOP - .05);
         body.assign(select(wetter, bent.rgb, straight.rgb)); body.assign(mix(body, DARK, clamp(straight.a, 0, 1).mul(select(wetter, float(0), float(1)))));
-        body.assign(mix(body, DARK, smoothstep(1, -6, rim).mul(smoothstep(19, 54, thick).max(smoothstep(12, 0, rock).mul(.9))).mul(smoothstep(-.25, .35, w.d))));
-        body.assign(mix(body, DARK, smoothstep(240, 340, dist).mul(smoothstep(1.5, 8, w.d))));      // from far away nobody looks into it: the feet of the rocks out there would stand in it like pale blocks
+      }
+      if (W.bends) {
+        deeper(smoothstep(1, -6, rim).mul(smoothstep(19, 54, thick).max(smoothstep(12, 0, rock).mul(.9))).mul(smoothstep(-.25, .35, w.d)));
+        deeper(smoothstep(240, 340, dist).mul(smoothstep(1.5, 8, w.d)));      // from far away nobody looks into it: the feet of the rocks out there would stand in it like pale blocks
       }
       // Air in it: milky and bright, and light that shines through the thin top of a wave.
       const light = output.rgb.add(sky.mul(.92)).toVar(), milk = f.air.clamp(0, 1.2).mul(n3.mul(.9).add(.45)).min(.85).toVar(), pale = sky.mul(vec3(.27, .39, .48)), crest = smoothstep(.12, .42, w.s.length()).mul(smoothstep(.2, 2, w.d)).mul(.55).add(smoothstep(.16, .5, field.length()).mul(.35)).mul(.42).toVar();
@@ -105,7 +116,7 @@ export class Water {
       // White caps, what is left of them, and long streaks that the wind draws. More in one place than in the other, and hardly any on the smooth dark water behind the edge.
       const lies = smoothstep(4, 10, w.d.sub(thick)).mul(smoothstep(2, 6, thick)).toVar();      // somebody who lies on the bottom stays visible: less foam gathers over him
       const c1 = this.caps.map.sample(P.div(big.size)).toVar(), now = c1.r.toVar(), old = c1.g.mul(.72).toVar(), open = smoothstep(1.5, 9, w.d).mul(beyond.mul(-.85).add(1)).toVar(), lots = gust.mul(.6).add(.4), streak = float(0).toVar();
-      if (!plain) { const c3 = this.caps.map.sample(turn(P, .985, .174).div(big.size * .43).add(.37)).toVar(); now.assign(now.max(c3.r.mul(.8))); old.addAssign(c3.g.mul(.36)); streak.assign(smoothstep(.56, .84, noise.sample(vec2(across.add(n2.sub(.5).mul(80)).div(104), down.div(610))).g).mul(smoothstep(.40, .66, n1)).mul(.50)); } old.assign(old.sub(.05).max(0).mul(lots));
+      if (!plain) { const c3 = this.caps.map.sample(turn(P, .985, .174).div(big.size * .43).add(.37)).toVar(); now.assign(now.max(c3.r.mul(.8))); old.addAssign(c3.g.mul(.36)); streak.assign(smoothstep(.56, .84, look2(noise, vec2(across.add(n2.sub(.5).mul(80)).div(104), down.div(610)), 104).g).mul(smoothstep(.40, .66, n1)).mul(.50)); } old.assign(old.sub(.05).max(0).mul(lots));
       const amount = now.mul(web.mul(.75).add(.20)).add(smoothstep(.80, 1, now).mul(.25)).mul(lots).add(old.mul(patchy.mul(.3).add(.7)).min(.52)).add(streak).min(1).mul(open).mul(lies.mul(-.6).add(1)).toVar();
       amount.addAssign(smoothstep(70, 10, rim).mul(smoothstep(-16, 6, rim)).mul(patchy.mul(.55).add(.1)));      // the line of breakers over the edge
       // Far beyond the land it lies where nobody knows how deep it is: there it is the sea in the haze, never dry ground.
@@ -134,7 +145,7 @@ export class Water {
       // `blue`: the haze takes less of its colour than of what stands on land, or the sea would be grey behind the first waves.
       // On the stones the last of a wave runs out through the gaps: there it is deeper, and the foam stays caught in them.
       const thin = mix(smoothstep(0, .22, thick.sub(gaps)), run.z.mul(.75).max(run.w.mul(.34)), bare).toVar(), blue = smoothstep(1000, 300, dist).toVar(), h = hazed().mul(vec4(mix(vec3(1), vec3(.70, .86, 1.02), blue), blue.mul(-.38).add(1))).toVar(), haze = h.a.mul(mix(float(1), cover, bare)), look = vec3(0).toVar(), dim = shine.mul(thin).toVar(), wet = splash.mul(fall).min(1); cover.mulAssign(mix(float(1), smoothstep(.10, .95, run.y).mul(.72).add(.26), bare));
-      if (W.bends) { look.assign(mix(body.mul(mix(float(1), run.w.mul(-.45).add(1), bare)), pale, milk.mul(.75).add(crest.mul(thin)).min(.88))); look.assign(mix(look, mirrored, dim)); look.addAssign(sky.mul(vec3(.80, .92, 1)).mul(wet.mul(.46).add(fall.mul(.014))).mul(thin)); look.assign(mix(look, white, cover.mul(.95))); return vec4(mix(look, h.rgb, haze), 1); }
+      if (W.bends) { const damp = mix(float(1), run.w.mul(-.45).add(1), bare).toVar(), cloudy = milk.mul(.75).add(crest.mul(thin)).min(.88).toVar(); look.assign(mix(body.mul(damp), pale, cloudy)); look.assign(mix(look, mirrored, dim)); look.addAssign(sky.mul(vec3(.80, .92, 1)).mul(wet.mul(.46).add(fall.mul(.014))).mul(thin)); look.assign(mix(look, white, cover.mul(.95))); look.assign(mix(look, h.rgb, haze)); if (!over) return vec4(look, 1); const hides = clear.mul(damp).mul(cloudy.oneMinus()).mul(dim.oneMinus()).mul(cover.mul(-.95).add(1)).mul(haze.oneMinus()).oneMinus().toVar(); return vec4(look.div(hides.max(.003)), hides); }
       // Without a copy of the picture the surface is laid over it, as much of it as hides what lies behind: all of that where it is deep, or where one looks over it so flat that the way through the water is long.
       const deep = smoothstep(23, 36, w.d).max(smoothstep(1, -6, rim)).max(smoothstep(45, 95, w.d.max(0).div(V.y.negate().max(.01)))), murk = milk.mul(.75).add(crest.mul(thin)).min(.88), hides = mix(deep, float(1), murk), all = hides.oneMinus().mul(dim.oneMinus()).mul(cover.oneMinus()).oneMinus().toVar(); look.assign(mix(DARK, pale, murk.div(hides.max(.001)).min(1)).mul(hides).mul(dim.oneMinus()).add(mirrored.mul(dim)).add(sky.mul(wet.mul(.55)).mul(thin)).mul(cover.oneMinus()).add(white.mul(cover))); const veil = h.a.mul(mix(float(1), all, bare)), hidden = all.oneMinus().mul(veil.oneMinus()).oneMinus(); return vec4(look.mul(veil.oneMinus()).add(h.rgb.mul(veil)).div(hidden.max(.003)), hidden);      // what lies under water brings no haze along, so the surface lays it over that too
     });

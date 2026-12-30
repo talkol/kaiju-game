@@ -9,7 +9,7 @@ import { Fn, If, Loop, abs, clamp, dot, exp, float, floor, fract, max, min, mix,
 import { OUT, STACKS, WATER, inside, level, pen, shore, sink } from './beach-plan.js';
 import { RAIN, WIND, clock } from './weather.js';
 import { random } from './sand.js';
-import { makeNoise } from './town.js';
+import { plainNoise as makeNoise } from './town.js';
 
 export { RAIN, WIND, clock };
 const G = 9.81, TAU = Math.PI * 2, { hypot, cos, tanh, max: most, min: least } = Math, quad = new THREE.QuadMesh(), kept = {};
@@ -110,10 +110,11 @@ function pick(count, { size, low, high, lean, seed, wide }) {
 }
 export const TILES = [{ size: 233, low: 10, high: 62, lean: .105, wide: .8, seed: 5 }, { size: 29, low: .55, high: 5.6, lean: .105, wide: 1.25, seed: 9 }];
 
+// None of these pictures has the fine filtering for what is seen at a flat angle (plainNoise in town.js says why).
 export class Ripples {
   constructor(renderer, { ripples: size, waves }) {
     this.renderer = renderer; this.tiles = TILES.map(t => {
-      const list = pick(waves, t), on = list.map(() => new THREE.Vector4()), target = half(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: size > 200 ? 4 : 2 }), W = uniformArray(on, 'vec4'), m = new THREE.NodeMaterial(), rms = Math.sqrt(list.reduce((s, q) => s + q.a ** 2 / 2, 0)), peak = .17 / rms;      // `peak`: crests are sharper than troughs, as on real water
+      const list = pick(waves, t), on = list.map(() => new THREE.Vector4()), target = half(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }), W = uniformArray(on, 'vec4'), m = new THREE.NodeMaterial(), rms = Math.sqrt(list.reduce((s, q) => s + q.a ** 2 / 2, 0)), peak = .17 / rms;      // `peak`: crests are sharper than troughs, as on real water
       m.fragmentNode = Fn(() => { const q = uv().mul(TAU), sum = vec3(0).toVar(); Loop(waves, ({ i }) => { const w = W.element(i), a = q.x.mul(w.x).add(q.y.mul(w.y)).add(w.z); sum.addAssign(vec3(w.xy.mul(TAU / t.size).mul(w.w).mul(sin(a.add(Math.PI / 2))), sin(a).mul(w.w))); }); const z = sum.z, more = z.mul(2 * peak).add(1).clamp(.25, 2.2); sum.assign(vec3(sum.xy.mul(more), z.add(z.mul(z).sub(rms * rms).mul(peak)))); return vec4(sum, dot(sum.xy, sum.xy)); })();
       return { ...t, list, on, target, m, map: texture(target.texture) };      // red and green: how it leans; blue: how high it stands; alpha: the square of its lean, which says further away how rough the water is
     });
@@ -127,7 +128,7 @@ export class Ripples {
 // The wind tears the crests into tongues and draws what is left of them out into long streaks. Red: white now. Green: what is left of it.
 export class Caps {
   constructor(renderer, ripples, { ripples: size }) {
-    this.renderer = renderer; const t = ripples.tiles[0], S = t.size, o = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 2 }; this.targets = [half(size, o), half(size, o)]; this.no = 0; this.map = texture(this.targets[0].texture); this.past = texture(this.targets[1].texture); this.dt = uniform(0); this.warm = 90;
+    this.renderer = renderer; const t = ripples.tiles[0], S = t.size, o = { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }; this.targets = [half(size, o), half(size, o)]; this.no = 0; this.map = texture(this.targets[0].texture); this.past = texture(this.targets[1].texture); this.dt = uniform(0); this.warm = 90;
     const m = this.material = new THREE.NodeMaterial(), D = 2.7, windy = hypot(...WIND) || 1, way = [WIND[0] / windy, WIND[1] / windy], sharp = Math.sqrt(t.list.reduce((s, w) => { const k = TAU / S * (w.m * way[0] + w.n * way[1]); return s + (w.a * k ** 2 * Math.sin(k * D) / (k * D || 1)) ** 2 / 2; }, 0)), lean = far => t.map.sample(uv().add(vec2(...way).mul(far * D / S))).level(0).xy.dot(vec2(...way)), dt = this.dt;
     m.fragmentNode = Fn(() => { const crest = lean(-1).sub(lean(1)).div(2 * D * sharp), cut = (n, k) => texture(makeNoise()).sample(vec2(dot(uv(), vec2(Math.round(way[1] * n), Math.round(-way[0] * n))), dot(uv(), vec2(Math.round(way[0] * k) || 1, Math.round(way[1] * k) || 1)))), ragged = cut(9, 1.5).g.sub(.5).mul(2.4).add(cut(23, 4).g.sub(.5).mul(2.0)), now = smoothstep(1.75, 3.3, crest.add(ragged)), q = uv().sub(vec2(...WIND).mul(dt.mul(.11 / S))), far = vec2(...way).mul(2.2 / S), old = this.past.sample(q.add(far)).level(0).add(this.past.sample(q.sub(far)).level(0)).div(2), was = mix(this.past.sample(q).level(0), old, dt.mul(5).min(.9)); return vec4(max(was.r.mul(exp(dt.mul(-.9))), now), was.g.mul(exp(dt.mul(-.10))).add(now.mul(dt).mul(.85)).min(1.1), 0, 1); })();
   }
@@ -185,5 +186,5 @@ let lace; export function makeLace() {
   if (lace) return lace; const n = 512, a = new Uint8Array(n * n * 4), cells = (many, seed) => { const r = random(seed), at = Array.from({ length: many * many }, (_, i) => [(i % many + r()) / many, (Math.floor(i / many) + r()) / many]); return (x, y) => { const i = Math.floor(x * many), j = Math.floor(y * many); let p = 9, q = 9; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const c = at[(j + v + many) % many * many + (i + u + many) % many]; let dx = Math.abs(c[0] - x), dy = Math.abs(c[1] - y); dx = least(dx, 1 - dx); dy = least(dy, 1 - dy); const d = hypot(dx, dy) * many; if (d < p) { q = p; p = d; } else if (d < q) q = d; } return [p, q - p]; }; };
   const big = cells(9, 3), mid = cells(21, 4), small = cells(47, 7), tiny = cells(90, 11), wave = (x, y, k, s) => Math.sin(TAU * (k * x) + s + 1.7 * Math.sin(TAU * (k * y) + s * 2)), thread = (e, w) => most(0, 1 - e / w);
   for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) { let x = i / n, y = j / n; const u = x + .020 * wave(x, y, 3, 1) + .008 * wave(x, y, 8, 5), v = y + .020 * wave(y, x, 3, 2) + .008 * wave(y, x, 8, 4); x = (u % 1 + 1) % 1; y = (v % 1 + 1) % 1; const A = big(x, y), B = mid(x, y), C = small(x, y), D = tiny(x, y); a[k++] = 255 * least(1, .62 * thread(A[1], .42) + .5 * thread(B[1], .55) * (.35 + .65 * thread(A[1], .8)) + .18 * thread(C[1], .6)); a[k++] = 255 * least(1, .55 * thread(B[1], .75) + .5 * thread(C[1], .7) + .22 * thread(D[1], .7)); a[k++] = 255 * least(1, .5 + .25 * (wave(x, y, 2, 3) + .5 * wave(y, x, 5, 1))); a[k++] = 255 * least(1, most(0, 1 - D[0] * 2.2) + .5 * most(0, 1 - C[0] * 3)); }
-  lace = new THREE.DataTexture(a, n, n); lace.wrapS = lace.wrapT = THREE.RepeatWrapping; lace.magFilter = THREE.LinearFilter; lace.minFilter = THREE.LinearMipmapLinearFilter; lace.generateMipmaps = true; lace.anisotropy = 4; lace.needsUpdate = true; return lace;
+  lace = new THREE.DataTexture(a, n, n); lace.wrapS = lace.wrapT = THREE.RepeatWrapping; lace.magFilter = THREE.LinearFilter; lace.minFilter = THREE.LinearMipmapLinearFilter; lace.generateMipmaps = true; lace.needsUpdate = true; return lace;
 }

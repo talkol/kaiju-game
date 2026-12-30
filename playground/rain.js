@@ -4,7 +4,7 @@ import { Fn, abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewM
 import { BUILDINGS, TOWN, WATER } from './beach-plan.js';
 import { RAIN, WIND, air, clock, shower } from './weather.js';
 import { tops } from './wet.js';
-import { card, facing, makeNoise, random, smoothstep, soft } from './town.js';
+import { card, facing, plainNoise as makeNoise, random, smoothstep, soft } from './town.js';
 
 const FALL = 31, AWAY = vec3(0, -900, 0);      // metres per second. Slower than this, streaks of this size would hang in the air like threads
 // The three depths. box: metres of the cube round the place before the camera in which they fall, over and over. long, wide: metres of one streak. seen: how much of what is behind it it covers.

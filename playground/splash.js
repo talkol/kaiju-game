@@ -7,7 +7,7 @@ import { WATER } from './beach-plan.js';
 import { air, clock } from './weather.js';
 import { through } from './mist.js';
 import { random } from './sand.js';
-import { makeNoise } from './town.js';
+import { plainNoise as makeNoise } from './town.js';
 
 const G = 9.81, { sin: sine, cos, hypot, max, min, sqrt, exp: e_, PI, random: luck } = Math, HEAVY = .09, TORN = .55;      // how much the air holds back drops, and torn water, which it breaks up
 export const SPRAY = 0, DROPS = 1, MIST = 2;      // torn white water, single drops drawn out by their speed, and the fine cloud that stays in the air

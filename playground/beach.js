@@ -9,7 +9,7 @@ import { WATER, inside, level, sink } from './beach-plan.js';
 import { Mist, behind } from './mist.js';
 import { LIGHT, MIDDLE, REACH, WIND, air, clock, even, hazed, seen } from './weather.js';
 import { GROUND, IMAGE, Shore } from './shore.js';
-import { Water, dry, seal, under } from './water.js';
+import { Water, dry, looks, seal, under } from './water.js';
 import { rained } from './wet.js';
 
 // What lies between the eye and a point: water first, if the point is in it, then haze. Whoever has bones is wet from the rain before that.
@@ -25,6 +25,8 @@ export class Beach {
   set(id, T, camera) { camera.layers.enable(1); camera.layers.enable(GROUND); this.camera = camera; this.mist.set(T.beach.mist); this.water.set(id, T, camera); this.water.mirror?.reflector.getVirtualCamera(camera).layers.enable(IMAGE); this.shore.set(id, T, this.water.mirror); }      // the puddles on land use the mirror of the sea
   // stage.js hangs these on the arena: sparks, broken glass and dust. They come from the houses.
   set sparked(f) { this.shore.sparked = f; } set broke(f) { this.shore.broke = f; } set dusty(f) { this.shore.dusty = f; }
+  // The picture with how far away everything is that stage.js draws first, or null: the sea looks into it.
+  looks(depth) { looks(depth); }
   dispose() { this.mist.dispose(); this.shore.dispose(); this.water.dispose(); this.group.removeFromParent(); }
 
   // How high the ground or the water is, whichever is higher, how much that rises for each metre along x and z, and 1 if it is water. What falls lands there.

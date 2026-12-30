@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Fn, atan, cameraPosition, clamp, dot, exp, float, max, mix, normalize, positionWorld, texture, vec2, vec3, vec4 } from 'three/tsl';
 import { through } from './mist.js';
-import { clock, makeNoise, smoothstep, way } from './town.js';
+import { clock, plainNoise as makeNoise, smoothstep, way } from './town.js';
 
 export const LIGHT = way(217, 46);                              // where the clouds have a gap: over the sea. What little shadow there is falls away from it, wide and soft
 export const REACH = [205, 118], MIDDLE = 30;                   // the shadow map covers this many metres to each side and up and down, round a point this high above the ground

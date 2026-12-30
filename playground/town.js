@@ -20,6 +20,8 @@ let noise; export const makeNoise = () => {
   for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++) { a[k++] = 255 * sum(A, x, y); a[k++] = 255 * sum(B, x, y); a[k++] = 255 * crack(x, y); a[k++] = 255 * sum(C, x, y); }
   noise = new THREE.DataTexture(a, N, N); noise.wrapS = noise.wrapT = THREE.RepeatWrapping; noise.magFilter = THREE.LinearFilter; noise.minFilter = THREE.LinearMipmapLinearFilter; noise.generateMipmaps = true; noise.anisotropy = 8; noise.needsUpdate = true; return noise;
 };
+// The same picture without the fine filtering for what is seen at a flat angle. The beach looks into it dozens of times for every point, and most of that is sea or sand seen flat: with the filtering it takes about 3 ms longer for each picture, and looks the same.
+let plain; export const plainNoise = () => { if (plain) return plain; const { image } = makeNoise(); plain = new THREE.DataTexture(image.data, image.width, image.height); plain.wrapS = plain.wrapT = THREE.RepeatWrapping; plain.magFilter = THREE.LinearFilter; plain.minFilter = THREE.LinearMipmapLinearFilter; plain.generateMipmaps = true; plain.needsUpdate = true; return plain; };
 
 // ---- Shapes: collects triangles for one mesh. A colour is 0xRRGGBB. A frame is [origin, three axes], twelve numbers.
 export const CONCRETE = 0, GLASS = 1, PAINT = 2, GLOW = 3, RAW = 4, SHINY = 5, HEAP = 6;      // a heap is raw concrete that rises where a house has come down

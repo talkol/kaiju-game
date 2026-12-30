@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { attribute, bumpMap, clamp, float, instanceIndex, mix, normalWorld, positionLocal, positionWorld, select, texture, varying, vec2, vec3 } from 'three/tsl';
 import { OUT, TOWN, WATER, inside, level, pen, shore, sink } from './beach-plan.js';
 import { steps } from './promenade.js';
-import { chance, makeNoise, random, smoothstep } from './town.js';
+import { chance, plainNoise as makeNoise, random, smoothstep } from './town.js';
 
 const { sqrt, floor, hypot } = Math, top = (x, z) => level(x, z) + sink(x, z);
 
