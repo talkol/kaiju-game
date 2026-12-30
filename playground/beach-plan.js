@@ -84,8 +84,8 @@ export const BUILDINGS = [
 export const SOLIDS = BUILDINGS.flatMap(b => (b.parts || [[0, 0, b.w, b.d, b.h]]).map(([x, z, w, d, h]) => [b.x + x, b.z + z, w / 2, d / 2, h]));
 export const HEAPS = BUILDINGS.flatMap(b => (b.rubble || []).map(([x, z, w, d, h]) => [b.x + x, b.z + z, w * .7, d * .7, h * .6]));
 
-// ---- Where a fighter begins: on the sand, with the sea before him. Two of them begin in the shallows, 100 metres apart, looking at each other along the shore.
-export const START = { x: 0, z: 4, face: 180 }, FACING = [{ x: -50, z: -72, face: 90 }, { x: 50, z: -72, face: 270 }];
+// ---- Where a fighter begins: on the sand, with the sea before him. Two of them begin in the sea, where it is 10.5 m deep, so that their feet are under water and their shins are not (Tal: a little deeper, but not too deep), 100 metres apart, looking at each other along the shore. The computer stays about as deep as it begins.
+export const START = { x: 0, z: 4, face: 180 }, FACING = [{ x: -50, z: -165, face: 90 }, { x: 50, z: -165, face: 270 }];
 // There is no rim all round as in the city (EDGE), and no distance from the middle that ends it as in the desert (LIMIT): `inside` and `pen` say where it ends.
 export const EDGE = null, LIMIT = null;
 // Rocks that stand alone before the headlands, and one slim, pointed needle far out as a landmark. Only for the eye. [x, z, radius, height over the water, how pointed].
