@@ -5,14 +5,6 @@ import { HANDLES, JOINTS } from '../rig.js';
 const RING = { face: [0, 27], bend: [0, 11], waist: [12, 14], neck: [5, 8], shoulder: [7, 8], forearm: [11, 8.5], hip: [11, 8], ankle: [2, 13] };
 const r1 = v => v.toFixed(1);
 
-// How large the circles are, in both modes: his pelvis (in Limbs the dot that moves his whole body) is the largest by far, then come the ends of his arms and legs, then his joints (Tal, 30 December 2026).
-// The radius with a mouse, with a finger, and what it grows by when it is chosen. `fine`: in Limbs the joints are only for finer work, so they are smaller still.
-const SIZES = { pelvis: [10.5, 13, 2], limb: [6.5, 8, 2], joint: [4.5, 5.5, 2], fine: [3.5, 4, 1.5] };
-export const sizeOf = (rank, coarse, chosen) => SIZES[rank][coarse ? 1 : 0] + (chosen ? SIZES[rank][2] : 0);
-const rank = h => (h === 'pelvis' ? 'pelvis' : /^(forearm|ankle)_/.test(h) ? 'limb' : 'joint');
-// The largest are drawn first, so that none covers a smaller one.
-export const largestFirst = (names, rank) => { const order = Object.keys(SIZES); return [...names].sort((a, b) => order.indexOf(rank(a)) - order.indexOf(rank(b))); };
-
 export class Marks {
   constructor(svg) { this.svg = svg; }
 
@@ -33,9 +25,9 @@ export class Marks {
       if (Math.abs(row.value) > .5) out.push(`<path class="now${stop}" d="${line([mid, ...sweep(0, row.value)])}Z"/>`); const [kx, ky] = view.onScreen(to(row.value)); out.push(`<path class="hand${stop}" d="${line([mid, to(row.value)])}"/><circle class="knob${stop}" cx="${r1(kx)}" cy="${r1(ky)}" r="4.5"/>`);
     }
 
-    for (const h of largestFirst(Object.keys(spots), rank)) {
-      const s = spots[h], [x, y] = s.at, on = h === picked, limit = (on || chain?.has(HANDLES[h].joint)) && puppet.about(HANDLES[h].joint).some(r => r.stop && (HANDLES[h].joint === h || r.id === 'twist'));
-      out.push(`<circle class="joint${on ? ' on' : moved?.has(HANDLES[h].joint) ? ' moved' : ''}${h === hover ? ' near' : ''}${s.hidden && !on ? ' behind' : ''}${limit ? ' stop' : ''}" cx="${r1(x)}" cy="${r1(y)}" r="${sizeOf(rank(h), coarse, on || h === hover)}"/>`);
+    for (const [h, s] of Object.entries(spots)) {
+      const [x, y] = s.at, on = h === picked, limit = (on || chain?.has(HANDLES[h].joint)) && puppet.about(HANDLES[h].joint).some(r => r.stop && (HANDLES[h].joint === h || r.id === 'twist'));
+      out.push(`<circle class="joint${on ? ' on' : moved?.has(HANDLES[h].joint) ? ' moved' : ''}${h === hover ? ' near' : ''}${s.hidden && !on ? ' behind' : ''}${limit ? ' stop' : ''}" cx="${r1(x)}" cy="${r1(y)}" r="${on ? 7 : h === hover ? 7 : coarse ? 5.5 : 4.5}"/>`);
     }
     for (const t of touching) { const [x, y] = view.onScreen(t.at); out.push(`<circle class="touch" cx="${r1(x)}" cy="${r1(y)}" r="10"/><circle class="touch dot" cx="${r1(x)}" cy="${r1(y)}" r="3"/>`); }
     if (hover && hover !== picked && !pulled) { const [x, y] = spots[hover].at; out.push(`<text x="${r1(x + 13)}" y="${r1(y - 9)}">${HANDLES[hover].name}</text>`); }

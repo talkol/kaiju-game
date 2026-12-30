@@ -15,7 +15,7 @@ let running = null, close = null, turns = Promise.resolve();      // `turns`: op
 const next = f => { turns = turns.then(f).catch(e => { console.error(e); }); };
 
 function enter(mode) {
-  if (running) return; const mine = running = { mode }; document.body.classList.add('running'); el.inert = true; dismiss(); document.title = `${mode.name} · ${name}`; mark(true); if (mode.seats.length > 1) meter.begin();      // how fast it runs only counts with two fighters
+  if (running) return; const mine = running = { mode }; document.body.classList.add('running'); el.inert = true; dismiss(); document.title = `${mode.name} · ${name}`; mark(true); if (mode.seats.length > 1 || mode.lowers) meter.begin();
   next(async () => {
     if (running !== mine) return; main.dataset.section = mode.id; main.focus({ preventScroll: true });
     if (due()) { main.innerHTML = '<p id="wait" role="status">Testing the graphics chip</p>'; await first(); if (running !== mine) return; }      // the player was faster than the benchmark in the menu
@@ -23,8 +23,8 @@ function enter(mode) {
   });
 }
 function exit() {
-  if (!running) return; running = null; mark(false); const run = meter.end(); dismiss(); document.body.classList.remove('running'); delete main.dataset.section; el.inert = false; document.title = name; list.focus();
-  next(() => { const f = close; close = null; try { f?.(); } finally { main.replaceChildren(); } }); if (run) verdict(run);
+  if (!running) return; const { mode } = running; running = null; mark(false); const run = meter.end(); dismiss(); document.body.classList.remove('running'); delete main.dataset.section; el.inert = false; document.title = name; list.focus();
+  next(() => { const f = close; close = null; try { f?.(); } finally { main.replaceChildren(); } }); if (run) verdict(run, { onlyDown: mode.seats.length < 2 });      // two fighters are the measure for what this device can do
 }
 
 // The browser's own back button, and the swipe from the edge on a phone, also lead from the simulation to the menu. After a reload the menu shows.

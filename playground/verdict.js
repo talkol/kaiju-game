@@ -24,10 +24,11 @@ const higher = (a, b) => ORDER.indexOf(a) < ORDER.indexOf(b), space = t => `${(N
 const measured = run => [['Average', `${whole(run.fps)} frames a second`], ['Slowest moments', `${whole(run.slow)} frames a second`], [`Below ${TARGET}`, `${whole(run.dips * 100)}% of the time`], ['Measured', `${whole(run.seconds)} seconds in ${name(run.tier)}`]];
 
 // After a fight. A new tier is saved at once, so it also holds if the page is closed now. The player can still refuse it.
-export async function verdict(run) {
+// `onlyDown`: after a simulation with one fighter. It says something only if he was too slow, and otherwise changes nothing, not even what is kept.
+export async function verdict(run, { onlyDown = false } = {}) {
   run = { ...run, look: chosen().look };
-  if (chosen().maximal) return steady(run);
-  const v = judge(run, chosen().quality, device), moved = v.to !== v.from; choose({ tier: v.to, quality: learn(chosen().quality, v) });
+  if (chosen().maximal) return steady(run, onlyDown);
+  const v = judge(run, chosen().quality, device), moved = v.to !== v.from; if (onlyDown && !higher(v.from, v.to)) return; choose({ tier: v.to, quality: learn(chosen().quality, v) });
   const rows = v.why === 'short' ? [] : measured(run);
   const yes = await ask({ id: 'verdict', title: moved ? `Graphics quality goes ${higher(v.to, v.from) ? 'up' : 'down'} to ${name(v.to)}` : `Graphics quality stays at ${name(v.to)}`, text: [WHY[v.why](v), ...moved ? [`The next simulation starts in ${name(v.to)}.`] : []], rows, yes: moved ? `Use ${name(v.to)}` : 'OK', no: moved && `Keep ${name(v.from)}` });
   if (moved && yes === false) choose({ tier: v.from });
@@ -35,8 +36,8 @@ export async function verdict(run) {
 
 // The Maximal graphics mode: before it is switched on, with the warning the brief asks for, and after a fight in it. It never changes the tier on its own.
 export const maximal = () => ask({ id: 'maximal', title: 'Maximal graphics', text: [`Every simulation will run in ${name(ORDER[0])}, whatever the speed. It may run slowly on less powerful devices.`, ...device.handheld ? [`${name(ORDER[0])} takes about ${space(ORDER[0])} of memory. A phone or tablet may close the page.`] : []], rows: [], yes: 'Use Maximal', no: 'Keep Dynamic' });
-async function steady(run) {
-  const slow = judge(run, chosen().quality, device).to !== run.tier, short = judge(run).why === 'short', back = chosen().dynamic;
+async function steady(run, onlyDown) {
+  const slow = judge(run, chosen().quality, device).to !== run.tier, short = judge(run).why === 'short', back = chosen().dynamic; if (onlyDown && !slow) return;
   const yes = await ask({ id: 'verdict', title: 'Graphics quality stays at Maximal', text: [short ? WHY.short() : slow ? `${name(run.tier)} is too slow here. Dynamic would go on in ${name(back)}.` : `${name(run.tier)} runs well here.`], rows: short ? [] : measured(run), yes: slow ? 'Use Dynamic' : 'OK', no: slow && 'Keep Maximal' }); if (slow && yes) choose({ maximal: false });
 }
 

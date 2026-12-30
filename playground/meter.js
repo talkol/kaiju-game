@@ -1,4 +1,4 @@
-// Measures how smoothly a fight runs, in the background. app.js starts it with every mode that shows two fighters and reads it at the end; every Stage reports its pictures here.
+// Measures how smoothly a fight runs, in the background. app.js starts it with every mode that shows two fighters, and with Walking, and reads it at the end; every Stage reports its pictures here.
 // It counts the time between two pictures only while one follows the other. A mode that rests because nothing moves, a page in the background, loading, control mode, replays, and the first pictures after a change of tier do not count.
 const WARM = 20, WINDOW = 500, PAUSE = 1000;      // pictures left out after a change; the length of a moment in ms; a longer gap is not a slow picture but a pause
 let going = null;
