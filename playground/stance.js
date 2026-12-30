@@ -85,6 +85,9 @@ export const hooked = (shape, j, hook = .5) => hook * (!shape.blade ? 0 : shape.
 export const LIMBS = { trunk: ['waist', 'neck'], ...Object.fromEntries(SIDES.flatMap(s => [['arm' + s, ['shoulder' + s, 'elbow' + s]], ['leg' + s, ['hip' + s, 'knee' + s, 'ankle' + s]]])) };
 
 // The underside of a foot: how high it is above the ground, and the points that would touch the ground first. `shape` as below, `at` as from Skeleton.world().
+// How far the place `c` is outside of what the points `p` stand on, seen from above, in metres. Inside it is less than nothing.
+const ROUND = Array.from({ length: 24 }, (_, i) => [Math.cos(i * PI / 12), Math.sin(i * PI / 12)]);
+export const beyond = (p, c) => max(...ROUND.map(([x, z]) => c[0] * x + c[2] * z - max(...p.map(v => v[0] * x + v[2] * z))));
 export function sole(shape, at, s) { const { pos, quat } = at['ankle' + s], p = shape.hull['ankle' + s].map(v => add(pos, qrot(quat, v))), h = p.map(v => aloft(shape, v)), y = min(...h); return { y, points: p.filter((_, i) => h[i] < y + .8) }; }
 
 // A leg that kicks bends until its foot is `high` metres above the ground, on its whole way. Straight from one pose into the other the foot would drag along the ground and push him over.
@@ -112,7 +115,7 @@ export class Stance {
     const S = this.S, D = this.D, R = this.R, A = S.world(from.turns, from.pelvis); let B = S.world(goal.turns, goal.pelvis);
     // The foot that has the shortest way stays where it is, and the pose goes there.
     const way = s => sub(D.at['ankle' + s].pos, B['ankle' + s].pos), air = s => this.#sole(D.at, s).y > 1.5, rest = SIDES.filter(s => this.#sole(B, s).y < 1).sort((a, b) => air(a) - air(b) || hypot(way(a)[0], way(a)[2]) - hypot(way(b)[0], way(b)[2]))[0]; if (rest) { const [x, , z] = way(rest); goal = { ...goal, pelvis: add(goal.pelvis, [x, 0, z]) }; B = S.world(goal.turns, goal.pelvis); }
-    Object.assign(this, { from, goal, takes, late, B, clock: 0, lift: null, held: 0, high: D.at.pelvis.pos[1], climb: 0, tilt: 0, lean: 0, landed: null, done: false }); this.feet = {}; this.limbs = {};
+    Object.assign(this, { from, goal, takes, late, B, clock: 0, lift: null, held: 0, high: D.at.pelvis.pos[1], climb: 0, tilt: 0, lean: 0, past: 0, out: 0, landed: null, done: false }); this.feet = {}; this.limbs = {};
     for (const s of SIDES) { const j = 'ankle' + s, up = this.#sole(B, s).y > 1, far = s !== rest && hypot(D.at[j].pos[0] - B[j].pos[0], D.at[j].pos[2] - B[j].pos[2]) > R.near; this.feet[s] = { up, swing: up || far || air(s), pos: [...D.at[j].pos], quat: D.at[j].quat }; }
     // A foot that is in the air already and is to stand comes down at once.
     if (SIDES.some(s => this.feet[s].swing && !this.feet[s].up && air(s))) this.lift = 0;
@@ -144,6 +147,7 @@ export class Stance {
     for (const s of SIDES) if (this.feet[s].up && this.limbs['leg' + s].time > 0 && tuck(S, this.shape, now.turns, M, s, min(this.#sole(this.B, s).y, R.clear) * min(1, this.limbs['leg' + s].time / R.pick))) M = S.world(now.turns, now.pos);
     const on = SIDES.filter(s => !(this.feet[s].swing && this.lift !== null)), touch = on.filter(s => this.#sole(D.at, s).y < .45), over = this.#middle(swing.length === 1 ? stand : on.length ? on : SIDES); { const w = this.#weight(M); if (on.length === 2 && !swing.length) { const [a, b] = SIDES.map(s => this.#middle([s])), v = [b[0] - a[0], b[2] - a[2]], t = within(((w[0] - a[0]) * v[0] + (w[2] - a[2]) * v[1]) / max(1, v[0] * v[0] + v[1] * v[1]), R.edge, 1 - R.edge); over[0] = a[0] + v[0] * t; over[2] = a[2] + v[1] * t; } const d = [0, 2].map(k => w[k] - over[k]), q = min(1, R.room / max(1e-6, hypot(...d))); over[0] += d[0] * q; over[2] += d[1] * q; }
     this.climb += within(4 * (now.pos[1] - this.high) - 4 * this.climb, -R.climb, R.climb) * dt; this.high += this.climb * dt;
+    { const p = (touch.length ? touch : SIDES).flatMap(s => this.#sole(D.at, s).points); this.past = beyond(p, D.mid); this.out = beyond(p, [0, 1, 2].map(k => D.mid[k] + D.go[k] / sway)); }
     // The push he needs from the ground, and the one he gets.
     const side = k => within(R.sway * R.sway * (over[k] - D.mid[k]) - 2 * R.sway * D.go[k], -4, 4), lift = max(0, D.go[1] - max(0, this.climb) - R.float), a = [side(0), max(-G * .8, within(R.rise * R.rise * (this.high - P.pos[1]) + 2 * R.rise * (this.climb - P.v[1]), -G * .8, 6) - lift * R.soak), side(2)], off = qlog(qnorm(qmul(now.turns.pelvis, qinv(P.quat)))), going = scale(qlog(qnorm(qmul(then.turns.pelvis, qinv(now.turns.pelvis)))), 20);
     const spin = add(scale(off, R.turn * R.turn), scale(sub(going, P.w), 2 * R.turn)), l = len(spin), force = scale(add(a, [0, G, 0]), m), turn = scale(spin, m * 350 * (l > R.spin ? R.spin / l : 1)); this.tilt = len(off) * 57.3; this.lean = Math.acos(within(dot(qrot(now.turns.pelvis, [0, 1, 0]), qrot(P.quat, [0, 1, 0])), -1, 1)) * 57.3;
@@ -161,6 +165,7 @@ export class Stance {
     for (const s of SIDES) if (this.feet[s].up && !on.includes(s)) for (const j of ['hip', 'knee', 'ankle']) { pace[j + s] = pace.all * R.kick; strength[j + s] = R.boot; }
     D.drive(turns, { strength, pace, damping });
   }
+  // `past`: how far his weight is outside of his feet, and `out`: how far it is going to be, with the speed it has, both in metres.
   // He can no longer be kept up.
   get lost() { return this.lean > this.R.lost || this.tilt > this.R.twisted || aloft(this.shape, this.D.at.pelvis.pos) < aloft(this.shape, this.B.pelvis.pos) * this.R.low; }
   // He stands still in the pose.
