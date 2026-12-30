@@ -71,10 +71,10 @@ export const swung = (a, b, u) => (u <= 0 ? a : qnorm(qmul(qexp(scale(qlog(qnorm
 // The same for an arm, whose far end lies towards `end`: it goes the shortest way through the air, and turns about its own length meanwhile. Null when there is hardly a way to go.
 // Taken as one turn, an arm that also twists swings out wide, past what it is aimed at.
 // First it comes into the upright plane in which the target lies, and from there on it goes straight at it. It comes in from outside, as a hook: that way the turn of his body and the arm go the same way when it hits.
-// `hook`: how far outside, in radians, for an arm that hangs close to that plane already.
+// `hook`: how far outside, in radians, for an arm that hangs close to that plane already. An arm that ends steeply downwards has no such plane, unless it comes from above: then it goes over his head and straight down, and not round the outside.
 export function straight(a, b, end, hook = .5) {
   const axis = unit(end), way = (u, v) => { const n = cross(u, v), s = len(n), c = dot(u, v); return s < 1e-6 ? [0, 0, 0] : scale(n, Math.atan2(s, c) / s); }, from = qrot(a, axis), to = qrot(b, axis);
-  const n = [to[2], 0, -to[0]], l = len(n), off = l > .3 ? dot(from, n) / l : 0, start = off && Math.abs(off) < .6 ? unit(sub(from, scale(n, off / l))) : from, aside = way(from, start), swing = way(start, to); if (len(swing) < .3 || to[1] < -.75) return null; const wide = len(aside), more = wide > 1e-6 ? min(2 * hook, max(0, hook / wide - .5)) : 0;
+  const n = [to[2], 0, -to[0]], l = len(n), off = l > .3 ? dot(from, n) / l : 0, start = off && Math.abs(off) < .6 ? unit(sub(from, scale(n, off / l))) : from, aside = way(from, start), swing = way(start, to); if (len(swing) < .3 || to[1] < -.75 && !(from[1] > .3 && l > .3)) return null; const wide = len(aside), more = wide > 1e-6 ? min(2 * hook, max(0, hook / wide - .5)) : 0;
   const whole = k => qmul(qmul(qexp(scale(swing, k)), qexp(scale(aside, -more * Math.sin(Math.PI * min(1, max(0, k))) + ease(min(1, max(0, k)))))), a), twist = qlog(qnorm(qmul(qinv(whole(1)), b))); return { way: swing, went: q => way(start, qrot(q, axis)), at: k => qnorm(qmul(whole(k), qexp(scale(twist, min(k, 1))))) };
 }
 
