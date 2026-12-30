@@ -14,7 +14,8 @@ import { abs, add, cross, dot, hypot, len, max, min, qrot, scale, sub, unit } fr
 // `harder`: within `again` only a contact that is so many times harder than the one that counted still counts, with what it has more. So a fist that brushes past a claw first still hits the belly with all it has.
 // `harm`: who is struck takes so many times the harm that the rules in damage.js give. It is not in `share`, so what a strike costs the one who strikes, knocks out, pushes away or breaks of a house stays as it is.
 // `wear`: he who strikes takes only this share of it. Since blows come from the whole body they are harder, and a fist has to last a whole fight.
-export const BLOWS = { least: 5, weight: 1.25, share: .72, harm: 1.5, wear: .6, again: .6, harder: 1.5, head: 1150, near: 115, arm: 2.5 };
+// `whole`: a kick has this share of the weight of the whole leg behind it, and `leg`: but never more than so many times what is really behind the place where it lands. `kick`: a kick is one blow, whatever part of the leg lands and how often within so many seconds; only within `slip` seconds of the first contact a harder one still counts, for a foot that brushes past a claw first.
+export const BLOWS = { least: 5, weight: 1.25, share: .72, harm: 1.5, wear: .6, again: .6, harder: 1.5, head: 1150, near: 115, arm: 2.5, leg: 5, whole: .65, kick: 1.2, slip: .15 };
 // Everything else that hurts. `fall`: from this speed, in m/s, meeting the ground or a house does, `rise`: while he gets up, `self`: against a part of his own, and `own`: only this share of such a blow counts, because he holds back, `bump`: against the other one, when neither strikes.
 // `after`: so many seconds after a blow his own limbs do not hurt him, because the blow that threw them has already counted.
 // `mine`: in megajoules, the most that a move of his own costs him where he touches himself, as long as he is on his feet. Making a pose must not hurt him; a fall may.
@@ -30,6 +31,8 @@ export const HEAVY = { up: 3.5, rises: 9, away: 10, ground: .6 };
 // What breaks a house (houses.js). `run`: so much of what a running fighter carries goes into the house he runs into. `walk` and `skid`: what one who walks or slides into it does, in megajoules, so that a wall gives way to somebody who keeps pushing.
 // `least`: slower than this, in m/s, a part of him that lands on a house does nothing to it. `again`: seconds until the same part can break something again. `through`: a part that broke what was in its way keeps this share of its speed.
 export const SMASH = { run: .17, walk: 90, skid: 160, least: 6, again: .35, through: .5 };
+
+const LEG = ['hip', 'knee', 'ankle'];
 
 export class Ring {
   // `ground`: the rim, the solid boxes and inside(x, z), and with `houses` (houses.js) those boxes can break. `broke(what, who)` then hears of it, and `felt(what)` of every blow against a house, also of those that leave nothing to see.
@@ -72,18 +75,22 @@ export class Ring {
   // One collision counts once, however many points and steps of the physics it has: the same part has to be left alone for a moment before it can be hit, or strike, again.
   #soon(key) { if (this.clock - (this.struck.get(key) ?? -9) < BLOWS.again) return true; this.struck.set(key, this.clock); return false; }
   // How much of a blow counts: all of it, or, shortly after another contact of the same part, what it has more than that one.
-  #more(key, whole) { const old = this.landed.get(key), soon = old && this.clock - old.at < BLOWS.again; if (soon && whole < old.whole * BLOWS.harder) return 0; this.landed.set(key, { at: soon ? old.at : this.clock, whole }); return soon ? whole - old.whole : whole; }
+  #more(key, whole, kick = false) { const old = this.landed.get(key), soon = old && this.clock - old.at < (kick ? BLOWS.kick : BLOWS.again); if (soon && (whole < old.whole * BLOWS.harder || kick && old.whole > 150 && this.clock - old.at > BLOWS.slip)) return 0; this.landed.set(key, { at: soon ? old.at : this.clock, whole }); return soon ? whole - old.whole : whole; }
   // How fast two parts meet. What the animation moves counts only as fast as he can walk (`gait`).
-  #fast({ A, B, speed, va, vb }, one, two) { const most = (W, part, v) => (W && (W.mode === 'feet' || W.mode === 'skid') && !W.doll.leads(part) ? min(len(v), HARM.gait[0] * W.speed + HARM.gait[1]) : len(v)); return min(abs(speed), most(one, A?.part, va) + most(two, B?.part, vb)); }
+  #fast({ A, B, speed, va, vb }, one, two) { const most = (W, part, v) => (W && (W.mode === 'feet' || W.mode === 'skid') && (!W.doll.leads(part) || this.#lands(W, part)) ? min(len(v), HARM.gait[0] * W.speed + HARM.gait[1]) : len(v)); return min(abs(speed), most(one, A?.part, va) + most(two, B?.part, vb)); }
+  // Whether this part belongs to a leg that only carries him, or that has kicked and comes down again. That is no blow, however fast it gets free.
+  #lands(W, part) { return W.mode === 'feet' && LEG.includes(part.slice(0, -2)) && W.boot !== part.slice(-2); }
   // What the parts that met did to each other. The physics has already pushed both; what is added here is the weight that he puts behind it.
   #blows() {
     for (const m of this.world.met.splice(0)) {
       const { A, B, at, n, speed, va, vb, ma, mb } = m, one = A?.doll && this.all.find(W => W.doll === A.doll), two = B?.doll && this.all.find(W => W.doll === B.doll); if (!one || !two || one === two) { this.#knock(m, one, two); continue; } const first = one.strikes && (!two.strikes || abs(dot(va, n)) >= abs(dot(vb, n))), [by, of, part, on, v] = first ? [one, two, A.part, B.part, sub(va, vb)] : [two, one, B.part, A.part, sub(vb, va)], fast = this.#fast(m, one, two);
-      if (!by.strikes || fast < BLOWS.least || of.mode === 'gone') { if (fast > HARM.bump && !by.strikes && !this.#soon(this.all.indexOf(one) + A.part + 'on' + B.part)) this.#harm(one, A.part, two, B.part, m, this.#over(this.#both(m), fast, HARM.bump)); continue; }
-      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = min(by.body.mass[part], ((first ? ma : mb) ?? Infinity) * BLOWS.arm), push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), whole = BLOWS.share * mass * fast * fast / 2000, energy = this.#more(this.all.indexOf(by) + part, whole); if (!energy) continue; const hurt = by.health && of.health ? this.#judge(by, part, of, on, m, energy, !first, false, BLOWS.harm, BLOWS.wear) : [], sharp = hurt[1] ? hurt[1].type !== 'blunt' : by.body.blade === part; of.hitAt = this.clock; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
+      const idle = !by.strikes || this.#lands(by, part); if (idle || fast < BLOWS.least || of.mode === 'gone') { if (fast > HARM.bump && idle && !this.#soon(this.all.indexOf(one) + A.part + 'on' + B.part)) this.#harm(one, A.part, two, B.part, m, this.#over(this.#both(m), fast, HARM.bump)); continue; }
+      const way = scale(n, dot(v, n) < 0 ? -1 : 1), mass = this.#behind(by, part, (first ? ma : mb) ?? Infinity), push = scale(way, mass * fast * BLOWS.weight / RULES.tick / 2), whole = BLOWS.share * mass * fast * fast / 2000, kick = by.boot === part.slice(-2) && LEG.includes(part.slice(0, -2)), energy = this.#more(this.all.indexOf(by) + (kick ? 'kick' + by.boot : part), whole, kick); if (!energy) continue; const hurt = by.health && of.health ? this.#judge(by, part, of, on, m, energy, !first, false, BLOWS.harm, BLOWS.wear) : [], sharp = hurt[1] ? hurt[1].type !== 'blunt' : by.body.blade === part; of.hitAt = this.clock; of.brace(true); for (const j of [on, 'waist']) of.doll.push(j, push);
       const out = on === 'neck' && !sharp && whole > BLOWS.head && !(of.asleep > 0) && !hurt[1]?.dead; by.on('blow', { x: at[0], y: at[1], z: at[2], way, energy, fast, part, on, out, other: of, type: hurt[1]?.type ?? (sharp ? 'slash' : 'blunt') }); if (out) of.knockOut([way[0], way[2]]); this.#tell(by, hurt[0], m, of, first ? 1 : -1, null, true); this.#tell(of, hurt[1], m, by, first ? -1 : 1, hurt[2]);
     }
   }
+  // The weight that he puts behind a part that strikes. `there`: what is really behind the place where it lands. When he kicks, a good part of the whole leg counts (`whole`), because all of it swings.
+  #behind(by, part, there) { const { mass } = by.body, side = part.slice(-2), leg = by.boot === side && LEG.map(j => j + side); return leg && leg.includes(part) ? min(leg.reduce((s, j) => s + (by.doll.live.includes(j) ? mass[j] : 0), 0) * BLOWS.whole, there * BLOWS.leg) : min(mass[part], there * BLOWS.arm); }
   // Two parts that meet: what both of them have behind that place.
   // The energy above what a body bears without harm, so that it begins from nothing and does not jump.
   #over(mass, fast, from) { return mass * (fast * fast - from * from) / 2000; }
