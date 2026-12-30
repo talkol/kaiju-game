@@ -7,5 +7,5 @@ import { openView } from './view-mode.js';
 
 // Plays one of the two. `level`: which of the settings says how well. Every visit is another fight, unless the address asks for one: ?seed=7
 const seed = +new URLSearchParams(location.search).get('seed') || Date.now() % 100000;
-const plays = (level, n) => { let brain = null; return ({ W, shown, knows }, foe) => { if (brain?.W !== W) brain = new Brain(W, foe.W, { seed: seed * 2 + n, knows, standing: shown.info.poses.standing }); brain.level = chosen()[level]; brain.step(); }; };
+const plays = (level, n) => { let brain = null; return (m, foe) => { const { W, shown, knows } = m; if (brain?.W !== W) brain = m.brain = new Brain(W, foe.W, { seed: seed * 2 + n, knows, standing: shown.info.poses.standing }); brain.level = chosen()[level]; brain.step(); }; };
 export const open = main => openView(main, { name: 'Spectate', handle: 'spectate', watch: true, cast: (c, plan) => [{ id: c.jaeger, start: plan.FACING[0], each: plays('jaegerDifficulty', 0) }, { id: c.kaiju, start: plan.FACING[1], each: plays('kaijuDifficulty', 1) }] });

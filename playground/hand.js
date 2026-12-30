@@ -10,11 +10,14 @@ export const middle = (hull, at) => { let s = [0, 0, 0]; for (const v of hull) s
 // The way from a limb of `W` to the middle of a part of `foe`, as Poser.aim() wants it: seen the way he faces, one metre long.
 export const towards = (W, foe, limb, part) => { const at = foe.S.world(foe.now.turns, foe.now.pelvis)[part], from = W.S.world(W.now.turns, W.now.pelvis)[(limb[0] === 'a' ? 'shoulder' : 'hip') + limb.slice(3)].pos; return unit(qrot(turnY(-W.face), sub(middle(foe.body.hull[part], at), from))); };
 
+// Where his two forearms end, with what they hold: the middle of the lowest points of each. moves.json does not say it, and without it Puppet takes every forearm for 14 m long, a sword or not.
+export const endsOf = hull => Object.fromEntries(['elbow_l', 'elbow_r'].filter(j => hull[j]?.length).map(j => { const low = Math.min(...hull[j].map(v => v[1])) * .97, p = hull[j].filter(v => v[1] < low); return [j, p.reduce(add).map(v => v / p.length)]; }));
+
 // So many small steps make a pose. After about thirty he is as near as he gets.
 export const STEPS = 44;
 // One who poses a fighter. `standing` and `shape` are the fighter's, as for Poser.
 export class Hand {
-  constructor(W, standing = W.S.rest, shape = W.whole ?? W.body) { const poser = this.poser = new Poser(standing, shape), P = this.pilot = new Pilot(W); this.W = W; this.track = new Tracking({ S: { mode: 'limbs' }, poser, puppet: poser.puppet, fighter: { info: { poses: { standing } } }, body: shape }, () => P.live(), () => W.mode === 'feet' && !!W.stride); P.desk = { puppet: poser.puppet, track: this.track }; this.limb = null; this.left = 0; }
+  constructor(W, standing = W.S.rest, body = W.whole ?? W.body) { const shape = { ...body, ends: body.ends ?? endsOf(body.hull) }, poser = this.poser = new Poser(standing, shape), P = this.pilot = new Pilot(W); this.W = W; this.track = new Tracking({ S: { mode: 'limbs' }, poser, puppet: poser.puppet, fighter: { info: { poses: { standing } } }, body: shape }, () => P.live(), () => W.mode === 'feet' && !!W.stride); P.desk = { puppet: poser.puppet, track: this.track }; this.limb = null; this.left = 0; }
   // From the pose he has now, `f(poser)` says what is to change. All of it at once: this takes 20 to 60 thousandths of a second. The order for execute() of the walker, without the speed.
   make(f) { const { poser: P, track: T, pilot } = this; pilot.begin(); f(P); P.release(); P.settle(); for (let i = 0; i < 3; i++) { P.follow(pilot.live()); P.settle(); } const o = pilot.order(); pilot.close(); return o; }
 
