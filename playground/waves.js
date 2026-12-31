@@ -142,13 +142,14 @@ export class Caps {
 export const SPREAD = 400, SOURCES = 24;
 const DEEPEST = 9.5;      // metres: waves here run as over water this deep, or as deep as it is. Rings from a leg are too short to feel more
 export class Field {
-  constructor(renderer, { field: size }) {
-    this.renderer = renderer; this.size = size; this.cell = SPREAD / size; this.targets = [half(size), half(size)]; this.no = 0; this.map = texture(this.targets[0].texture); this.past = texture(this.targets[1].texture); this.middle = uniform(new THREE.Vector2(0, 0)); this.want = [0, 0]; this.awake = this.owed = 0; this.blank = true; this.list = [];
+  // `bed(P)`: how deep it is at a place, in metres. Without it: the bay of the beach.
+  constructor(renderer, { field: size }, bed = null) {
+    bed ??= (g => P => g.sample(onGround(P)).level(0).r)(texture(makeChart().ground)); this.renderer = renderer; this.size = size; this.cell = SPREAD / size; this.targets = [half(size), half(size)]; this.no = 0; this.map = texture(this.targets[0].texture); this.past = texture(this.targets[1].texture); this.middle = uniform(new THREE.Vector2(0, 0)); this.want = [0, 0]; this.awake = this.owed = 0; this.blank = true; this.list = [];
     const list = () => Array.from({ length: SOURCES }, () => new THREE.Vector4()); this.a = list(); this.b = list(); this.c = list(); this.count = uniform(0, 'int'); this.dt = uniform(0); this.shift = uniform(new THREE.Vector2()); this.keep = uniform(0);
-    const [A, B, C] = [this.a, this.b, this.c].map(l => uniformArray(l, 'vec4')), m = this.material = new THREE.NodeMaterial(), px = 1 / size, D = this.cell, noise = texture(makeNoise()), ground = texture(makeChart().ground);
+    const [A, B, C] = [this.a, this.b, this.c].map(l => uniformArray(l, 'vec4')), m = this.material = new THREE.NodeMaterial(), px = 1 / size, D = this.cell, noise = texture(makeNoise());
     m.fragmentNode = Fn(() => {
       const q = uv().toVar(), o = q.add(this.shift), P = q.sub(.5).mul(SPREAD).add(this.middle).toVar(), dt = this.dt, at = (x, y) => this.past.sample(o.add(vec2(x * px, y * px))).level(0), inside = o.sub(.5).abs(), there = max(inside.x, inside.y).lessThan(.5), was = at(0, 0).mul(this.keep).mul(select(there, float(1), float(0))).toVar(), n = at(0, 1).toVar(), s = at(0, -1).toVar(), e = at(1, 0).toVar(), w = at(-1, 0).toVar(), ne = at(1, 1), nw = at(-1, 1), se = at(1, -1), sw = at(-1, -1);
-      const round = n.add(s).add(e).add(w).mul(4).add(ne).add(nw).add(se).add(sw).mul(this.keep).div(20).toVar(), lap = round.sub(was).mul(6 / (D * D)).toVar(), d = ground.sample(onGround(P)).level(0).r.toVar();
+      const round = n.add(s).add(e).add(w).mul(4).add(ne).add(nw).add(se).add(sw).mul(this.keep).div(20).toVar(), lap = round.sub(was).mul(6 / (D * D)).toVar(), d = bed(P).toVar();
       const v = was.g.add(lap.r.mul(d.clamp(.25, DEEPEST).mul(G)).mul(dt)).add(lap.g.mul(.55).mul(dt)).toVar(), h = was.r.toVar(), foam = mix(was.b, round.b, dt.mul(1.0).min(1)).toVar(), air = mix(was.a, round.a, dt.mul(2.4).min(1)).toVar();
       Loop({ start: 0, end: this.count, type: 'int', condition: '<' }, ({ i }) => {      // everybody who moves in it: an ellipse as wide as he is where the water cuts him
         const a = A.element(i), b = B.element(i), c = C.element(i), off = P.sub(a.xy).toVar(), wide = b.xy.length(), dir = b.xy.div(wide.max(.01)), X = dot(off, dir).div(wide), Z = off.x.mul(dir.y).sub(off.y.mul(dir.x)).div(b.z), rho = sqrt(X.mul(X).add(Z.mul(Z))).max(.001).toVar(), l = off.length().max(.01), edge = l.mul(rho.sub(1)).div(rho).toVar();

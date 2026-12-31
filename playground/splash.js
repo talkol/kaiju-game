@@ -32,8 +32,9 @@ let torn; export function makeTorn() {
 
 export class Splash {
   // `drops`: how many bits can be in the air at once. `field`: the water round the fight (waves.js), where all of it comes from and falls back to.
-  constructor({ drops: many }, field) {
-    this.many = many; this.field = field; this.group = new THREE.Group(); this.next = 0; this.now = 0; this.until = 0; this.warm = 14; this.later = []; this.crashed = [];
+  // `sea`: how high the water stands, the air before which it flies, and how much of what is at a place cannot be seen for mist (`through`, alpha). Without it: the sea of the beach.
+  constructor({ drops: many }, field, sea = {}) {
+    this.sea = { level: WATER, air, through, ...sea }; this.many = many; this.field = field; this.group = new THREE.Group(); this.next = 0; this.now = 0; this.until = 0; this.warm = 14; this.later = []; this.crashed = [];
     const g = this.shape = new THREE.InstancedBufferGeometry(), p = new THREE.PlaneGeometry(1, 1); g.index = p.index; for (const k of ['position', 'uv']) g.setAttribute(k, p.attributes[k]); g.instanceCount = many; this.lists = ['began', 'thrown', 'made'].map(k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(many * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; }); this.#wipe(); this.first = many; this.last = -1;
     const m = this.material = this.#look(), M = new THREE.Mesh(g, m); M.frustumCulled = false; M.layers.set(1); M.renderOrder = 5; this.mesh = M; this.group.add(M);
   }
@@ -42,7 +43,7 @@ export class Splash {
   clear() { this.#wipe(); this.until = 0; this.later.length = this.crashed.length = 0; }
 
   #look() {
-    const A = attribute('began', 'vec4'), B = attribute('thrown', 'vec4'), C = attribute('made', 'vec4'), m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), age = clock.sub(A.w), k = C.y, left = exp(k.mul(age).negate()), pull = vec3(0, G, 0).div(k), at = A.xyz.add(B.xyz.add(pull).mul(left.oneMinus()).div(k)).sub(pull.mul(age)), go = B.xyz.add(pull).mul(left).sub(pull);
+    const { level: WATER, air, through } = this.sea, A = attribute('began', 'vec4'), B = attribute('thrown', 'vec4'), C = attribute('made', 'vec4'), m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), age = clock.sub(A.w), k = C.y, left = exp(k.mul(age).negate()), pull = vec3(0, G, 0).div(k), at = A.xyz.add(B.xyz.add(pull).mul(left.oneMinus()).div(k)).sub(pull.mul(age)), go = B.xyz.add(pull).mul(left).sub(pull);
     const kind = C.z.floor(), seed = fract(C.z).mul(17.3), t = age.div(B.w), on = age.greaterThan(0).and(t.lessThan(1)).and(at.y.greaterThan(WATER - 1.6)), eye = normalize(cameraPosition.sub(at)), fast = go.length().max(.01), soft = kind.greaterThan(1.5), thin = kind.greaterThan(.5).and(soft.not()), spin = seed.mul(9);
     // Drops and spray are drawn out along their way, as a camera sees them; mist is round.
     const up = select(soft, normalize(cross(cross(eye, vec3(0, 1, .001)), eye)), go.div(fast)), side = normalize(cross(up, eye).add(vec3(0, 0, 1e-5))), grown = C.x.mul(select(soft, t.sqrt().mul(1.5).add(.55), select(thin, float(1), t.mul(.9).add(.6)))), long = grown.mul(select(soft, float(.8), select(thin, fast.mul(.11).add(1), fast.mul(.075).add(1.3))));
@@ -59,7 +60,7 @@ export class Splash {
 
   // One bit of water from (x, y, z) with the speed (u, v, w). `size`: metres. `drag`: how much the air holds it back. `wait`: seconds until it leaves.
   fling(x, y, z, u, v, w, size, kind, drag = HEAVY, life = 0, wait = 0) {
-    const i = this.next, [A, B, C] = this.lists.map(l => l.array), k = i * 4, lasts = life || (v + sqrt(max(0, v * v + 2 * G * (y - WATER + 1.5)))) / G * 1.06 + .1; this.next = (i + 1) % this.many; A[k] = x; A[k + 1] = y; A[k + 2] = z; A[k + 3] = this.now + wait; B[k] = u; B[k + 1] = v; B[k + 2] = w; B[k + 3] = lasts; C[k] = size; C[k + 1] = drag; C[k + 2] = kind + .02 + luck() * .96; this.first = min(this.first, i); this.last = max(this.last, i); this.until = max(this.until, this.now + wait + lasts); return lasts + wait;
+    const i = this.next, [A, B, C] = this.lists.map(l => l.array), k = i * 4, lasts = life || (v + sqrt(max(0, v * v + 2 * G * (y - this.sea.level + 1.5)))) / G * 1.06 + .1; this.next = (i + 1) % this.many; A[k] = x; A[k + 1] = y; A[k + 2] = z; A[k + 3] = this.now + wait; B[k] = u; B[k + 1] = v; B[k + 2] = w; B[k + 3] = lasts; C[k] = size; C[k + 1] = drag; C[k + 2] = kind + .02 + luck() * .96; this.first = min(this.first, i); this.last = max(this.last, i); this.until = max(this.until, this.now + wait + lasts); return lasts + wait;
   }
   // Where some of it comes down again, a small ring runs off.
   #falls(x, z, wait, size) { if (this.later.length < 60) this.later.push({ at: this.now + wait, x, z, size }); }
@@ -80,7 +81,7 @@ export class Splash {
   }
 
   // A whole body comes down: a wall of water all round, a second later a column where the hole closes, and mist that drifts for a while.
-  crash(x, z, power, u0 = 0, w0 = 0, top = WATER) {
+  crash(x, z, power, u0 = 0, w0 = 0, top = this.sea.level) {
     this.crashed = [...this.crashed.filter(q => this.now - q.at < 5), { x, z, at: this.now }]; const some = this.many / 4600, R = 9 + 2 * power, v0 = 18 + 7 * power; this.field.push({ x, z, ax: R + 3, az: 0, b: R + 3, hit: 5.5 * power, burst: .5 * power }); for (const [wait, k, foam] of [[1.5, 1.5, .5], [2.3, 1.9, .5], [3.1, 1.6, .4]]) this.later.push({ at: this.now + wait, x: x + u0 * wait, z: z + w0 * wait, size: R * k, foam });      // what was thrown up comes down again and leaves a wide white field
     for (let i = 0, n = 560 * some; i < n; i++) { const a = i / n * 2 * PI + luck() * .3, lobe = .72 + .28 * sine(a * 5 + x) + .22 * sine(a * 9 + z), r = R * (.75 + .4 * luck()), v = v0 * lobe * (.35 + .65 * sqrt(luck())), out = v0 * (.22 + .34 * luck()), small = luck() < .35, wait = luck() * .35, u = cos(a) * out + u0, w = sine(a) * out + w0, t = this.fling(x + cos(a) * r, top, z + sine(a) * r, u, v, w, small ? .3 + luck() * .6 : (3.4 + 9 * luck() ** 2) * (1.25 - .55 * v / v0), small ? DROPS : SPRAY, small ? HEAVY : TORN, 0, wait); if (luck() < .07) this.#falls(x + cos(a) * r + u * t, z + sine(a) * r + w * t, t, 1.8); }
     for (let i = 0, n = 190 * some; i < n; i++) { const a = luck() * 2 * PI, r = 3.2 * sqrt(luck()), high = luck(), v = v0 * 1.12 * (.25 + .75 * high), out = 1.6 + 2.6 * luck(); this.fling(x + cos(a) * r, top - .5, z + sine(a) * r, cos(a) * out + u0 * .5, v, sine(a) * out + w0 * .5, (3.2 + 7 * luck() ** 2) * (1.3 - .8 * high), SPRAY, HEAVY * 2, 0, .75 + luck() * .5); }
@@ -97,13 +98,13 @@ export class Splash {
   boil(x, z, power, top) { const n = 3 + Math.round(power * 2); for (let i = 0; i < n; i++) { const a = luck() * 2 * PI, r = luck() * (1.5 + power * 2); this.later.push({ at: this.now + .35 + i * .16 + luck() * .1, x: x + cos(a) * r, z: z + sine(a) * r, size: 1.6 + power * 1.2, boils: min(1.4, .35 + power * .4), top }); } }
   // Somebody sinks beyond the edge: `deep` metres of him are under water by now. The water closes over him, and his air comes up for as long as he can be seen.
   swallow(x, z, deep, dt) {
-    const k = e_(-max(0, deep - 10) / 26), p = this.field; p.push({ x, z, ax: 11 + deep * .12, az: 0, b: 11 + deep * .12, up: -3.4 * k * (1 + .8 * sine(this.now * 5.1)), foam: 1.5 * k, air: 2.2 * k }); this.gulps = (this.gulps || 0) + dt * 7 * k; while (this.gulps >= 1) { this.gulps--; const a = luck() * 2 * PI, r = 11 * sqrt(luck()); this.boil(x + cos(a) * r, z + sine(a) * r, .7 + luck() * 1.2, WATER); }
+    const k = e_(-max(0, deep - 10) / 26), p = this.field; p.push({ x, z, ax: 11 + deep * .12, az: 0, b: 11 + deep * .12, up: -3.4 * k * (1 + .8 * sine(this.now * 5.1)), foam: 1.5 * k, air: 2.2 * k }); this.gulps = (this.gulps || 0) + dt * 7 * k; while (this.gulps >= 1) { this.gulps--; const a = luck() * 2 * PI, r = 11 * sqrt(luck()); this.boil(x + cos(a) * r, z + sine(a) * r, .7 + luck() * 1.2, this.sea.level); }
   }
 
   tick(dt, now) {
     this.now = now; const due = this.later.filter(q => q.at <= now); if (due.length) this.later = this.later.filter(q => q.at > now); let room = 7;
     for (const q of due) { if (room-- <= 0) break; if (q.foam) { this.field.push({ x: q.x, z: q.z, ax: q.size, az: 0, b: q.size, hit: .5, burst: q.foam }); continue; } if (!q.boils) { this.field.push({ x: q.x, z: q.z, ax: q.size, az: 0, b: q.size, hit: .55, burst: .30 }); continue; }
-      this.field.push({ x: q.x, z: q.z, ax: q.size, az: 0, b: q.size, hit: -.9 * q.boils, burst: .55 * q.boils }); for (let i = 0, n = 5 * q.boils * this.many / 4600; i < n; i++) { const a = luck() * 2 * PI, r = q.size * luck(); this.fling(q.x + cos(a) * r, (q.top ?? WATER) - .3, q.z + sine(a) * r, cos(a) * (1 + 2 * luck()), 2 + 5 * q.boils * luck(), sine(a) * (1 + 2 * luck()), 1.2 + luck() * 2.2, SPRAY, TORN); } }
+      this.field.push({ x: q.x, z: q.z, ax: q.size, az: 0, b: q.size, hit: -.9 * q.boils, burst: .55 * q.boils }); for (let i = 0, n = 5 * q.boils * this.many / 4600; i < n; i++) { const a = luck() * 2 * PI, r = q.size * luck(); this.fling(q.x + cos(a) * r, (q.top ?? this.sea.level) - .3, q.z + sine(a) * r, cos(a) * (1 + 2 * luck()), 2 + 5 * q.boils * luck(), sine(a) * (1 + 2 * luck()), 1.2 + luck() * 2.2, SPRAY, TORN); } }
     if (this.last >= this.first) { const wrapped = this.last - this.first > this.many * .6; for (const l of this.lists) { l.clearUpdateRanges(); if (!wrapped) l.addUpdateRange(this.first * 4, (this.last - this.first + 1) * 4); l.needsUpdate = true; } this.first = this.many; this.last = -1; }
     this.mesh.visible = now < this.until || this.warm-- > 0;      // also in the first pictures, so that the first splash does not have to wait for its shader
   }

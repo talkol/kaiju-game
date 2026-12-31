@@ -12,8 +12,8 @@ export class Bank {
     // Browsers put a different little silence before the sound. The tick at the start shows how much.
     const x = buffer.getChannelData(0); let top = 0, zero = 0; for (let i = 0; i < Math.min(x.length, buffer.sampleRate * .15); i++) if (Math.abs(x[i]) > top) { top = Math.abs(x[i]); zero = i; } this.sets[name] = { buffer, zero: zero / buffer.sampleRate, sounds: F.sounds };
   }
-  // Which sounds there are by a name: his own come before the shared ones, and last those of a single arena.
-  find(kind, sound) { for (const s of [kind, 'shared', 'beach', 'desert', 'cliff', 'air']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
+  // Which sounds there are by a name: his own come before the shared ones, and last those that only some arenas have.
+  find(kind, sound) { for (const s of [kind, 'shared', 'beach', 'desert', 'cliff', 'liberty', 'water', 'trees', 'air']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
 }
 
 // The echo of a city: single slaps from the fronts of houses, then a tail in which the deep notes hang longest.

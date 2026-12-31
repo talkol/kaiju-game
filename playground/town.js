@@ -61,7 +61,14 @@ const WALLS = { front: b => [b.x + b.w / 2, 0, b.z - b.d / 2, -1, 0, 0, 0, 1, 0,
 export const place = (F, u, v, n) => [F[0] + F[3] * u + F[6] * v + F[9] * n, F[1] + F[4] * u + F[7] * v + F[10] * n, F[2] + F[5] * u + F[8] * v + F[11] * n];
 
 // `ruin`: what has become of him in the fight, as in houses.js, and `born`: when each of his columns came down.
+// How its walls are made. `bay`: metres from pier to pier. `sill`: how much of a storey is wall, below the window, and `shop` the same on the ground floor. `pier`: half its width at a corner, at every fourth and at the others. `out`: how far these stand out, `belt`: every so many storeys the wall below the windows stands out too. `eaves`: how far the edge of the roof stands out, and how high that is. `pane`: the colour of the glass. `roof`: what stands on top.
+const PLAIN = { bay: BAY, sill: .24, shop: .24, pier: [.6, .5, .36], out: [0, -.06], belt: 0, eaves: [.3, .32], pane: 0x20262b, roof: 'box' }, STYLES = {      // the houses of the city are plain: their `kind` is left out
+  brick: { bay: 3.5, sill: .43, shop: .10, pier: [1.15, .92, .92], out: [0, 0], belt: 0, eaves: [1.0, 1.1], pane: 0x232a2e, roof: 'tank' },
+  stone: { bay: 3.1, sill: .32, shop: .10, pier: [1.3, .95, .52], out: [.12, -.12], belt: 7, eaves: [.7, .9], pane: 0x232c33, roof: 'steps' },
+  glass: { bay: 2.3, sill: .10, shop: .03, pier: [.35, .13, .13], out: [-.35, -.35], belt: 0, eaves: [.2, .3], pane: 0x3a4a56, roof: 'plant' },
+};
 export function building(S, B, k, fine, ruin = null, born = null) {
+  const Y = STYLES[B.kind] ?? PLAIN;
   const r = random(1000 + k * 77), tone = B.tone ?? [0x9a948a, 0x8f8a83, 0xa39c90, 0x8a8781, 0x968f86][k % 5], dim = 0x5d5a57, holes = [];
   // Holes are rough balls. Whatever has its middle inside one is gone: walls, floors and roof alike.
   for (const [side, u, v, size] of B.bites || []) { const F = WALLS[side](B), L = side === 'front' || side === 'back' ? B.w : B.d; holes.push({ at: place(F, u * L, v * B.h, .5), deep: side === 'front' || side === 'back' ? 2 : 0, r: size * .62, seed: holes.length * 9 + k }); }
@@ -79,19 +86,19 @@ export function building(S, B, k, fine, ruin = null, born = null) {
   (B.parts || [[0, 0, B.w, B.d, B.h]]).forEach(([dx, dz, w, d, h], part) => {
     const P = { x: B.x + dx, z: B.z + dz, w, d, h }, floors = Math.max(2, Math.round((h - 2.2) / STOREY)), sy = (h - 2.2) / floors, y = j => 1.0 + j * sy, broken = holes.length || low || ruin;
     for (const side of Object.keys(WALLS)) {
-      const F = WALLS[side](P), L = side === 'front' || side === 'back' ? w : d, bays = Math.round((L - 1.2) / BAY), bw = (L - 1.2) / bays, out = (i, j) => { if (i < 0 || j < 0 || i >= bays || j >= floors) return i < 0 || i >= bays ? out(Math.max(0, Math.min(bays - 1, i)), j) : j < 0 ? false : out(i, floors - 1); const p = place(F, .6 + (i + .5) * bw, y(j) + sy / 2, -.4); return broken ? gone(...p, part) : false; };
+      const F = WALLS[side](P), L = side === 'front' || side === 'back' ? w : d, bays = Math.round((L - 1.2) / Y.bay), bw = (L - 1.2) / bays, out = (i, j) => { if (i < 0 || j < 0 || i >= bays || j >= floors) return i < 0 || i >= bays ? out(Math.max(0, Math.min(bays - 1, i)), j) : j < 0 ? false : out(i, floors - 1); const p = place(F, .6 + (i + .5) * bw, y(j) + sy / 2, -.4); return broken ? gone(...p, part) : false; };
       const open = Array.from({ length: floors }, (_, j) => Array.from({ length: bays }, (_, i) => out(i, j)));
       S.box(F, 0, L, 0, 1.0, -.5, .12, 0x6f6b66, CONCRETE, 40);      // foot of the wall
       for (let j = 0; j < floors; j++) for (let i = 0; i < bays; i++) {      // glass and the bands below the windows, in runs
         if (open[j][i]) continue; let e = i; while (e < bays && !open[j][e]) e++; const a = .6 + i * bw, b = .6 + e * bw, seed = k * 7 + part * 3 + side.length;
-        S.quad(place(F, a, y(j), -.72), place(F, b, y(j), -.72), place(F, b, y(j + 1), -.72), place(F, a, y(j + 1), -.72), 0x20262b, GLASS, [i + seed * 40, j, e + seed * 40, j, e + seed * 40, j + 1, i + seed * 40, j + 1]);
-        S.box(F, a, b, y(j) - .12, y(j) + sy * .24, -.75, -.36, tone, CONCRETE, 40, .74); i = e;
+        S.quad(place(F, a, y(j), -.72), place(F, b, y(j), -.72), place(F, b, y(j + 1), -.72), place(F, a, y(j + 1), -.72), Y.pane, GLASS, [i + seed * 40, j, e + seed * 40, j, e + seed * 40, j + 1, i + seed * 40, j + 1]);
+        S.box(F, a, b, y(j) - .12, y(j) + sy * (j ? Y.sill : Y.shop), -.75, Y.belt && j && j % Y.belt === 0 ? .22 : Y.belt ? -.28 : -.36, tone, CONCRETE, 40, Y === PLAIN ? .74 : .88); i = e;
       }
       for (let i = 0; i <= bays; i++) for (let j = 0; j < floors; j++) {      // piers
-        const has = q => !(open[q][Math.max(0, i - 1)] && open[q][Math.min(bays - 1, i)]); if (!has(j)) continue; let e = j; while (e < floors && has(e)) e++; const wide = i === 0 || i === bays ? .6 : i % 4 === 0 ? .5 : .36, mid = .6 + i * bw, ragged = e < floors ? chance(i, e, k) * 1.4 - .7 : 0, foot = j > 0 ? chance(i, j, k + 5) * 1.6 - .4 : 0;
-        S.box(F, Math.max(0, mid - wide), Math.min(L, mid + wide), y(j) + foot, y(e) + ragged, -.76, i % 4 === 0 || i === bays ? .0 : -.06, tone, CONCRETE, e < floors || j > 0 ? 47 : 35); j = e;
+        const has = q => !(open[q][Math.max(0, i - 1)] && open[q][Math.min(bays - 1, i)]); if (!has(j)) continue; let e = j; while (e < floors && has(e)) e++; const wide = Y.pier[i === 0 || i === bays ? 0 : i % 4 === 0 ? 1 : 2], mid = .6 + i * bw, ragged = e < floors ? chance(i, e, k) * 1.4 - .7 : 0, foot = j > 0 ? chance(i, j, k + 5) * 1.6 - .4 : 0;
+        S.box(F, Math.max(0, mid - wide), Math.min(L, mid + wide), y(j) + foot, y(e) + ragged, -.76, Y.out[i % 4 === 0 || i === bays ? 0 : 1], tone, CONCRETE, e < floors || j > 0 ? 47 : 35); j = e;
       }
-      for (let i = 0; i < bays; i++) { if (open[floors - 1][i]) continue; let e = i; while (e < bays && !open[floors - 1][e]) e++; const a = i ? .6 + i * bw : -.16, b = e < bays ? .6 + e * bw : L + .16; S.box(F, a, b, y(floors) - .3, h, -.7, .16, tone, CONCRETE, 63, 1.06); if (fine > 0) S.box(F, a, b, h - .42, h - .1, .16, .3, tone, CONCRETE, 44, 1.0); i = e; }
+      for (let i = 0; i < bays; i++) { if (open[floors - 1][i]) continue; let e = i; while (e < bays && !open[floors - 1][e]) e++; const a = i ? .6 + i * bw : -.16, b = e < bays ? .6 + e * bw : L + .16; S.box(F, a, b, y(floors) - .3, h, -.7, .16, tone, CONCRETE, 63, 1.06); if (fine > 0) S.box(F, a, b, h - .1 - Y.eaves[1], h - .1, .16, Y.eaves[0], tone, CONCRETE, 44, 1.0); i = e; }
       if (!broken) continue;
       for (let j = 0; j < floors; j++) for (let i = 0; i < bays; i++) {      // torn edges: lumps of wall round every hole, and bent iron
         if (open[j][i]) continue; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= bays || b >= floors || !open[b][a]) continue; const n = fine > 1 ? 3 : fine > 0 ? 2 : 1;
@@ -113,7 +120,7 @@ export function building(S, B, k, fine, ruin = null, born = null) {
     // On the roof: one or two orange boxes, machines, ducts and a mast.
     if (part === 1) return; const put = (x, z, hw, hd) => !(broken && [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([p, q]) => gone(x + p * hw, h, z + q * hd, part, -1.5))), top = h - 1.15, used = [];
     const clear = (hw, hd) => { for (let t = 0; t < 14; t++) { const x = P.x + (r() - .5) * (w - 2 * hw - 5), z = P.z + (r() - .5) * (d - 2 * hd - 5); if (put(x, z, hw, hd) && used.every(q => Math.abs(q[0] - x) > q[2] + hw + .5 || Math.abs(q[1] - z) > q[3] + hd + .5)) { used.push([x, z, hw, hd]); return [x, z]; } } return null; };
-    for (let i = 0; i < (w > 44 ? 2 : 1); i++) { const hw = i ? 2.6 : 4.4, hd = i ? 2.2 : 2.9, hh = i ? 3 : 4.4, at = clear(hw, hd); if (!at) continue; const T = turned(at[0], top, at[1], 0, 0, B.id === 'E' && !i ? -.16 : 0), c = i ? 0xa8562a : 0xb85a24; S.box(T, -hw, hw, .3, hh, -hd, hd, c, PAINT, 63); S.box(T, -hw - .2, hw + .2, hh, hh + .35, -hd - .2, hd + .2, c, PAINT, 63, .82); S.box(T, -hw - .15, hw + .15, 0, .4, -hd - .15, hd + .15, 0x4b4742, RAW, 55); if (fine > 0) for (const s of [-1, 1]) { S.box(T, s * hw * .45 - 1, s * hw * .45 + 1, 1, hh - 1, -hd - .08, -hd, 0x5a2c14, PAINT, 48); S.box(T, s * hw * .45 - 1, s * hw * .45 + 1, 1, hh - 1, hd, hd + .08, 0x5a2c14, PAINT, 48); } }
+    if (Y !== PLAIN) topped(S, B, P, Y.roof, top, tone, fine, r, clear, put); else for (let i = 0; i < (w > 44 ? 2 : 1); i++) { const hw = i ? 2.6 : 4.4, hd = i ? 2.2 : 2.9, hh = i ? 3 : 4.4, at = clear(hw, hd); if (!at) continue; const T = turned(at[0], top, at[1], 0, 0, B.id === 'E' && !i ? -.16 : 0), c = i ? 0xa8562a : 0xb85a24; S.box(T, -hw, hw, .3, hh, -hd, hd, c, PAINT, 63); S.box(T, -hw - .2, hw + .2, hh, hh + .35, -hd - .2, hd + .2, c, PAINT, 63, .82); S.box(T, -hw - .15, hw + .15, 0, .4, -hd - .15, hd + .15, 0x4b4742, RAW, 55); if (fine > 0) for (const s of [-1, 1]) { S.box(T, s * hw * .45 - 1, s * hw * .45 + 1, 1, hh - 1, -hd - .08, -hd, 0x5a2c14, PAINT, 48); S.box(T, s * hw * .45 - 1, s * hw * .45 + 1, 1, hh - 1, hd, hd + .08, 0x5a2c14, PAINT, 48); } }
     for (let i = 0; i < 3 + fine * 3; i++) { const hw = .7 + r() * 1.6, hd = .7 + r() * 1.2, at = clear(hw, hd); if (!at) continue; const hh = 1 + r() * 1.8; S.box(turned(at[0], top, at[1]), -hw, hw, 0, hh, -hd, hd, [0x7d7a75, 0x8d8a84, 0x5f6163][i % 3], PAINT, 59); if (fine > 1) S.box(turned(at[0], top + hh, at[1]), -hw * .6, hw * .6, 0, .3, -hd * .6, hd * .6, 0x2b2c2d, PAINT, 59); }
     if (fine > 0) { const at = clear(.5, .5); if (at) { S.bar([at[0], top, at[1]], [at[0], top + 9, at[1]], .13, 4, 0x4c4a48, PAINT); for (const q of [4, 6, 7.4]) S.bar([at[0] - 1.1, top + q, at[1]], [at[0] + 1.1, top + q, at[1]], .07, 3, 0x4c4a48, PAINT); } }
   });
@@ -127,6 +134,14 @@ export function building(S, B, k, fine, ruin = null, born = null) {
 }
 
 // A heap of broken floors and walls: big slabs that lean on it, and small stuff at its foot.
+// What stands on the roof of a house that is whole: tanks of wood on legs, a top that steps back, or a green roof of copper.
+function topped(S, B, P, roof, top, tone, fine, r, clear, put) {
+  const { x, z, w, d } = P, step = (hw, hd, y0, y1, c = tone, k = CONCRETE) => { S.box(HOME, x - hw, x + hw, y0, y1, z - hd, z + hd, c, k, 59); return y1; }, slope = (hw, hd, y0, y1, u, v) => { const q = [[-1, -1], [-1, 1], [1, 1], [1, -1]], at = (i, a, b, y) => [x + q[i % 4][0] * a, y, z + q[i % 4][1] * b]; for (let i = 0; i < 4; i++) S.quad(at(i, hw, hd, y0), at(i + 1, hw, hd, y0), at(i + 1, u, v, y1), at(i, u, v, y1), 0x5f9583, PAINT); S.quad(at(0, u, v, y1), at(1, u, v, y1), at(2, u, v, y1), at(3, u, v, y1), 0x4f8272, PAINT); return y1; };
+  if (B.copper) { if (put(x, z, w / 2, d / 2)) slope(w / 2 + .5, d / 2 + .5, top + 1.2, top + 7.5, w / 2 - 4.5, d / 2 - 4.5); return; }
+  if (roof === 'tank') for (let i = 0; i < 1 + (r() < .5); i++) { const at = clear(2.6, 2.6); if (!at) continue; const n = [6, 8, 12, 16][fine], R = 2.1, y0 = top + 3, y1 = y0 + 4.4, p = (a, q, y) => [at[0] + Math.sin(a) * q, y, at[1] + Math.cos(a) * q]; for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) S.bar([at[0] + a * 1.5, top, at[1] + b * 1.5], [at[0] + a * 1.4, y0, at[1] + b * 1.4], .14, 4, 0x3d3a37, PAINT); S.box(turned(at[0], y0 - .3, at[1]), -2.2, 2.2, 0, .3, -2.2, 2.2, 0x3d3a37, PAINT, 63); for (let j = 0; j < n; j++) { const a = j / n * Math.PI * 2, b = (j + 1) / n * Math.PI * 2; S.quad(p(a, R, y0), p(b, R, y0), p(b, R, y1), p(a, R, y1), 0x6b4a33, PAINT); S.tri(p(a, R + .25, y1), p(b, R + .25, y1), [at[0], y1 + 1.6, at[1]], 0x4a4038, PAINT); } }
+  if (roof === 'steps' && put(x, z, w * .36, d * .36)) { let y = step(w * .36, d * .36, top, top + 5.2); S.box(HOME, x - w * .36 - .4, x + w * .36 + .4, y, y + .5, z - d * .36 - .4, z + d * .36 + .4, tone, CONCRETE, 63); if (B.crown) { y = step(w * .27, d * .27, y, y + 8); y = step(w * .19, d * .19, y, y + 7); y = slope(w * .20, d * .20, y, y + 9, .5, .5); S.bar([x, y, z], [x, y + 9, z], .22, 6, 0xb99a4a, PAINT); } }
+  if (roof === 'plant' && put(x, z, w * .3, d * .3)) { step(w * .3, d * .3, top, top + 4.4, 0x39424a, PAINT); }
+}
 export function heap(S, x, z, rx, rz, h, r, tone, fine, share = 1) {
   const n = 9, at = (i, k) => { const a = i / n * Math.PI * 2, q = k / 3, w = .72 + .25 * chance(i % n, k, x); return [x + Math.cos(a) * rx * q * w, h * .8 * (1 - q * q) * (.75 + .4 * chance(i % n, k, z)) - (k === 3 ? .3 : 0), z + Math.sin(a) * rz * q * w]; };
   for (let k = 0; k < 3; k++) for (let i = 0; i < n; i++) S.quad(at(i + 1, k), at(i, k), at(i, k + 1), at(i + 1, k + 1), 0x605b54, RAW);
@@ -183,7 +198,8 @@ export class Town {
   //   crumb    the colour of splinters, and what the sun adds
   //   lamps    whether lights are on behind some windows
   //   thin     how thick the dust is, 1 if it is left out: rain keeps it down
-  //   wet      changes the material of the houses for the rain
+  //   wall     the colour of plaster, stone and broken pieces, if it is not the dirty concrete of the city
+  //   wet      changes the material of the houses: for the rain, or for windows that are whole
   constructor(flashes, plan, look) { Object.assign(this, { flashes, plan, look }); this.group = new THREE.Group();
     this.things = []; this.hits = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, -99)); this.next = 0; this.now = 0; this.last = null; this.calm = 0; this.rough = uniform(0);
     this.spots = Array.from({ length: BLOWS + SLIDES }, () => new THREE.Vector4(0, 0, 0, -99)); this.sides = Array.from({ length: BLOWS + SLIDES }, () => new THREE.Vector4(0, 0, 1, 0)); this.blow = this.slide = 0; }
@@ -192,8 +208,10 @@ export class Town {
   clear() { for (const m of this.things) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); } this.things = []; }
   dispose() { this.clear(); this.group.removeFromParent(); }
 
+  // One house. An arena with other things that can break draws those itself.
+  draw(S, B, k, fine, ruin, born) { building(S, B, k, fine, ruin, born); }
   // The houses as they stand, as the beginning of one shape. What else is put into it (cars, lamps) is drawn with them.
-  raise(D) { const S = new Shape(); this.detail = D; this.runs = this.plan.BUILDINGS.map((b, k) => { const from = S.many; building(S, b, k, D.fine); return [from, S.many - from]; }); return S; }
+  raise(D) { const S = new Shape(); this.detail = D; this.runs = this.plan.BUILDINGS.map((b, k) => { const from = S.many; this.draw(S, b, k, D.fine); return [from, S.many - from]; }); return S; }
   // Shows that shape.
   stand(S, D, N) {
     this.wrecks = new Map(); this.drawn = new Map(); this.city = this.add(S.geometry(), this.stone = this.solid(N), { cast: D.fine > 0, receive: true });
@@ -205,19 +223,20 @@ export class Town {
   loose(D, N) { this.makeRings(D, N); this.makeKnocks(D, N); this.makeSlabs(D, N); if (this.houses) for (const H of this.houses.all) if (H.broken) this.redraw(H.k, false); }
 
   // ---- Houses that break (houses.js)
+  // Plain blocks for the shadows on Low. What hangs on another part is no plain block and left out.
   blocks() {
-    const C = new Shape(), lump = (x, z, w, d, h) => C.box(HOME, x - w / 2 + 1, x + w / 2 - 1, 0, h - .6, z - d / 2 + 1, z + d / 2 - 1, 0); this.plan.BUILDINGS.forEach((b, k) => { const H = this.houses?.all[k]; if (H?.broken) for (const P of H.parts) for (const [x, z, w, d, h] of P.boxes) lump(x, z, w * 2, d * 2, h); else (b.parts || [[0, 0, b.w, b.d, b.h]]).forEach(([dx, dz, w, d, h], i) => lump(b.x + dx, b.z + dz, w, d, i ? h * .8 : h)); for (const [dx, dz, rx, rz, h] of b.rubble || []) lump(b.x + dx, b.z + dz, rx * 1.2, rz * 1.2, h * .7); }); return C.geometry();
+    const C = new Shape(), lump = (x, z, w, d, h) => C.box(HOME, x - w / 2 + 1, x + w / 2 - 1, 0, h - .6, z - d / 2 + 1, z + d / 2 - 1, 0); this.plan.BUILDINGS.forEach((b, k) => { const H = this.houses?.all[k]; if (H?.broken) { for (const P of H.parts) if (!P.on) for (const [x, z, w, d, h] of P.boxes) lump(x, z, w * 2, d * 2, h); } else (b.parts || [[0, 0, b.w, b.d, b.h]]).forEach(([dx, dz, w, d, h, own], i) => own?.on || lump(b.x + dx, b.z + dz, w, d, i ? h * .8 : h)); for (const [dx, dz, rx, rz, h] of b.rubble || []) lump(b.x + dx, b.z + dz, rx * 1.2, rz * 1.2, h * .7); }); return C.geometry();
   }
   // One house, as it is now. Whole houses are one mesh together with the street; a broken one leaves it and gets its own.
   redraw(k, shade = true) {
     this.drawn.set(k, ruined(this.houses.all[k]));
-    const [from, n] = this.runs[k], M = this.wrecks.get(k), S = new Shape(); building(S, this.plan.BUILDINGS[k], k, this.detail.fine, this.houses.all[k], this.born[k]); const g = S.geometry();
-    if (M) { M.geometry.dispose(); M.geometry = g; } else { const I = this.city.geometry.index; I.array.fill(0, from, from + n); I.addUpdateRange(from, n); I.needsUpdate = true; this.wrecks.set(k, this.add(g, this.stone, { cast: this.detail.fine > 0, receive: true })); }
+    const [from, n] = this.runs[k], M = this.wrecks.get(k), S = new Shape(); this.draw(S, this.plan.BUILDINGS[k], k, this.detail.fine, this.houses.all[k], this.born[k]); const g = S.geometry();
+    if (M) { M.geometry.dispose(); M.geometry = g; } else { const I = this.city.geometry.index; I.array.fill(0, from, from + n); I.addUpdateRange(from, n); I.needsUpdate = true; this.wrecks.set(k, this.add(g, this.stone, { cast: this.detail.fine > 0, receive: true })); } this.wrecks.get(k).visible = S.many > 0;      // of the statue there may be nothing to draw here
     if (shade && this.shade) { this.shade.geometry.dispose(); this.shade.geometry = this.blocks(); } if (this.plan.BUILDINGS[k].fire) { const [x, y] = this.hearth, P = this.houses.all[k].parts[0], a = Math.min(P.nx - 1, Math.floor((x - P.x + P.w / 2) / P.w * P.nx)); this.sunk = Houses.high(P, P.top[a]) < y + 6; }
   }
-  // Something hit a house (`e` is what houses.strike() says about it). What comes down falls as floors and pieces of wall, with dust and glass.
+  // Something hit a house (`e` is what houses.strike() says about it). What comes down falls as floors and pieces of wall, with dust and glass. `all`: what fell, if some of it is shown in another way and left out of `fell`.
   wreck(houses, e) {
-    this.houses = houses; const born = (this.born ||= {})[e.house] ||= houses.all[e.house].parts.map(P => Array.from(P.top, () => -99)), [x, y, z] = e.at, B = this.plan.BUILDINGS[e.house], out = e.way.map(v => -v); for (const f of e.fell) born[f.part][f.column] = this.now; this.redraw(e.house);
+    this.houses = houses; const born = (this.born ||= {})[e.house] ||= houses.all[e.house].parts.map(P => Array.from(P.top, () => -99)), [x, y, z] = e.at, B = this.plan.BUILDINGS[e.house], out = e.way.map(v => -v); for (const f of e.all ?? e.fell) born[f.part][f.column] = this.now; this.redraw(e.house);
     if (!e.fell.length) { this.dusty?.(e.at, [out[0], .2, out[2]], .5); this.broke?.(e.at, [out[0], 0, out[2]], .8); return; }
     const all = e.fell.reduce((s, f) => s + f[3] - f[2], 0), room = Math.floor(this.pieces * .6); for (const f of e.fell) this.drop(f, Math.max(3, Math.round(room * (f[3] - f[2]) / all)), e, B);
     const big = Math.min(1, all / 160), mid = [0, 1, 2].map(k => e.fell.reduce((s, f) => s + (f[k * 2] + f[k * 2 + 1]) / 2, 0) / e.fell.length); this.dusty?.([mid[0], Math.max(4, mid[1] * .5), mid[2]], [e.way[0] * .5, .9, e.way[2] * .5], 1 + big * 2); this.dusty?.([x, y, z], [out[0], .3, out[2]], .8 + big); this.broke?.([x, y + 4, z], [out[0], 0, out[2]], 1 + big); this.thump(mid[0], mid[2], 1.2 + big * 1.8); this.flying = this.now + 14; this.falling.push({ at: this.now + 1.5, x: mid[0], z: mid[2], power: 1.5 + big * 2 }); return big;
@@ -230,11 +249,12 @@ export class Town {
   // Nothing flies, falls or rolls any more: dust, crumbs, pieces of houses and ripples are gone.
   still() { for (const v of [...this.hits, ...this.spots]) v.w = -99; this.falling = []; this.flying = this.calm = 0; const { from } = this.bits; for (let i = 3; i < from.array.length; i += 4) from.array[i] = -999; from.needsUpdate = true; }
   // The pieces of one column that falls: a floor for every storey, and the wall at its outer sides. Each falls as fast as things fall, turns over so that it lies flat when it lands, and crumbles after a few seconds.
-  drop([x0, x1, y0, y1, z0, z1], many, e, B) {
+  drop(f, many, e, B) {
+    const [x0, x1, y0, y1, z0, z1] = f, { late } = f;      // late: seconds until it goes
     const { from, go, size, turn } = this.bits, r = Math.random, w = x1 - x0, d = z1 - z0; for (let k = 0; k < many; k++) {
       const i = this.bits.next = (this.bits.next + 1) % this.pieces, wall = k % 3 === 2, storey = Math.floor(r() * Math.max(1, (y1 - y0) / STOREY)), y = Math.min(y1 - .5, y0 + (storey + (wall ? .5 : 0)) * STOREY + .4), side = r() < .5, s = wall ? [side ? .7 : w * (.3 + r() * .4), 2.4 + r() * 2.4, side ? d * (.25 + r() * .3) : .7] : [w * (.35 + r() * .5), .55 + r() * .4, d * (.25 + r() * .4)], p = wall ? [side ? (x0 + x1) / 2 + Math.sign((x0 + x1) / 2 - B.x || 1) * w / 2 : x0 + r() * w, y, side ? z0 + r() * d : (z0 + z1) / 2 + Math.sign((z0 + z1) / 2 - B.z || 1) * d / 2] : [x0 + s[0] / 2 + r() * (w - s[0]), y, z0 + s[2] / 2 + r() * (d - s[2])];
-      const v = [e.way[0] * (1 + r() * 7) + (p[0] - (x0 + x1) / 2) * .3 + (r() - .5) * 3, r() * 2.5 - .8, e.way[2] * (1 + r() * 7) + (p[2] - (z0 + z1) / 2) * .3 + (r() - .5) * 3], a = r() * 6.28, flat = !wall, turns = (flat ? Math.floor(r() * 3) * Math.PI : (Math.floor(r() * 2) + .5) * Math.PI) * (r() < .5 ? -1 : 1), axis = flat ? [Math.sin(a), 0, Math.cos(a)] : side ? [0, 0, 1] : [1, 0, 0], ground = Math.min(p[1] - .1, .35 + r() * 3.4), land = (v[1] + Math.sqrt(v[1] * v[1] + 2 * 9.81 * (p[1] - ground))) / 9.81;
-      from.array.set([...p, this.now + (y - y0) * .014 + r() * .12], i * 4); go.array.set([...v, land], i * 4); size.array.set([...s, land + 2.6 + r() * 3], i * 4); turn.array.set([...axis, turns], i * 4); }
+      const v = [e.way[0] * (1 + r() * 7) + (p[0] - (x0 + x1) / 2) * .3 + (r() - .5) * 3, r() * 2.5 - .8, e.way[2] * (1 + r() * 7) + (p[2] - (z0 + z1) / 2) * .3 + (r() - .5) * 3], a = r() * 6.28, flat = !wall, turns = (flat ? Math.floor(r() * 3) * Math.PI : (Math.floor(r() * 2) + .5) * Math.PI) * (r() < .5 ? -1 : 1), axis = flat ? [Math.sin(a), 0, Math.cos(a)] : side ? [0, 0, 1] : [1, 0, 0], ground = Math.min(p[1] - .1, (this.bottom?.(p[0], p[2]) ?? 0) + .35 + r() * 3.4), land = (v[1] + Math.sqrt(v[1] * v[1] + 2 * 9.81 * (p[1] - ground))) / 9.81;
+      from.array.set([...p, this.now + (y - y0) * .014 + r() * .12 + (late ?? 0)], i * 4); go.array.set([...v, land], i * 4); size.array.set([...s, land + 2.6 + r() * 3], i * 4); turn.array.set([...axis, turns], i * 4); }
     for (const a of [from, go, size, turn]) a.needsUpdate = true;
   }
   makeSlabs(D, N) {
@@ -246,7 +266,7 @@ export class Town {
   solid(N) {
     const m = new THREE.MeshStandardNodeMaterial(), t = attribute('tint', 'vec4'), k = t.a.mul(255 / 32), is = v => abs(k.sub(v)).lessThan(.5), mark = attribute('mark', 'vec2'), P = positionWorld, side = abs(normalWorld.x).greaterThan(abs(normalWorld.z)), along = select(side, P.z, P.x), flat = abs(normalWorld.y).greaterThan(.6), q = select(flat, P.xz, vec2(along, P.y));
     const stain = texture(N, q.div(vec2(19, 41))).g, streak = texture(N, vec2(along.div(7), P.y.div(90))).r, grit = texture(N, q.div(6.5)).g, crack = texture(N, q.div(33)).b, base = t.rgb.pow(2.2);
-    const concrete = base.mul(vec3(1.14, 1.0, .84)).mul(mix(float(1.0), float(1.9), stain)).mul(mix(float(.66), float(1.12), smoothstep(.3, .68, streak))).mul(grit.mul(.5).add(.75)).mul(smoothstep(0, .07, crack).mul(.45).add(.55)).mul(smoothstep(0, 9, P.y).mul(.35).add(.65));
+    const concrete = this.look.wall?.({ P, along, flat, N, base }) ?? base.mul(vec3(1.14, 1.0, .84)).mul(mix(float(1.0), float(1.9), stain)).mul(mix(float(.66), float(1.12), smoothstep(.3, .68, streak))).mul(grit.mul(.5).add(.75)).mul(smoothstep(0, .07, crack).mul(.45).add(.55)).mul(smoothstep(0, 9, P.y).mul(.35).add(.65));
     const f = fract(mark), id = floor(mark), w = fwidth(mark), far = clamp(max(w.x, w.y).mul(1.7), 0, 1), luck = hash(id.x.mul(17.3).add(id.y.mul(91.7)).abs()), bar = smoothstep(.035, .012, abs(f.x.sub(.5))).max(smoothstep(.03, .01, abs(f.y.sub(.66)))).mul(far.oneMinus());
     const dead = luck.lessThan(.22), lamp = luck.greaterThan(.988), glass = mix(mix(vec3(.020, .026, .034), vec3(.055, .06, .065), hash(id.x.add(id.y.mul(33.1)).abs()).mul(.8)), vec3(.10, .095, .09), bar.mul(.8));
     m.colorNode = select(is(GLASS), glass, select(is(CONCRETE).or(is(RAW)).or(is(HEAP)), concrete, base.mul(grit.mul(.4).add(.8))));
@@ -254,7 +274,7 @@ export class Town {
     m.positionNode = select(is(HEAP), vec3(positionLocal.x, positionLocal.y.mul(smoothstep(.5, 2.3, clock.sub(mark.x))), positionLocal.z), positionLocal);
     const fire = this.fire = uniform(new THREE.Vector4(0, 0, 0, 0)), burn = exp(P.sub(fire.xyz).length().mul(-.16)).mul(fire.w).mul(select(is(GLASS), float(.2), float(1)));
     const glow = select(is(GLOW), base.mul(5), vec3(0)); m.emissiveNode = this.look.lamps ? glow.add(select(is(GLASS).and(lamp), vec3(1, .55, .22).mul(bar.oneMinus()).mul(.35), vec3(0))).add(vec3(1.5, .48, .10).mul(burn).mul(m.colorNode.add(.05))) : glow;
-    this.look.wet?.(m, { P, along, flat, is, N }); return m;
+    this.look.wet?.(m, { P, along, flat, is, N, base }); return m;
   }
 
   // Rings of dust and spray that a foot or a body throws up. All eight rings live in one mesh; the graphics chip moves them.

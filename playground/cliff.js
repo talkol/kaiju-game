@@ -4,7 +4,7 @@
 //   jungle.js    everything that grows, and how it breaks; foliage.js: what the plants are made of
 import * as THREE from 'three';
 import { Fn, Loop, abs, bumpMap, cameraPosition, clamp, dot, float, max, mix, normalize, positionWorld, reflect, texture, vec2, vec3 } from 'three/tsl';
-import { EDGE, SEA, inside, thick } from './cliff-plan.js';
+import { EDGE, SEA, inside, plants, thick } from './cliff-plan.js';
 import { Jungle, wild } from './jungle.js';
 import { ISLANDS, crags, islands, overgrown, pillar, stone } from './karst.js';
 import { LIGHT, NOON, air } from './tropics.js';
@@ -32,7 +32,7 @@ const tint = (b, through) => mix(vec3(.10, .085, .055), vec3(.42, .35, .22), b).
 
 export class Cliff {
   constructor(flashes, { renderer, sun }) {
-    Object.assign(this, { flashes, renderer, sun }); this.group = new THREE.Group(); this.things = []; this.now = 0; this.last = null; this.when = null; this.jungle = new Jungle({ light: LIGHT }); this.group.add(this.jungle.group); this.thrown = new Thrown({ flashes, renderer, plan: PLAN, clock, light: LIGHT, tint, loose: (x, z) => (inside(x, z) > 1 ? .8 : 0) });
+    Object.assign(this, { flashes, renderer, sun }); this.group = new THREE.Group(); this.things = []; this.now = 0; this.last = null; this.when = null; this.jungle = new Jungle({ light: LIGHT, plan: { plants, inside } }); this.group.add(this.jungle.group); this.thrown = new Thrown({ flashes, renderer, plan: PLAN, clock, light: LIGHT, tint, loose: (x, z) => (inside(x, z) > 1 ? .8 : 0) });
     const back = new THREE.DirectionalLight(0xa9c8ff, 1.0); back.position.set(-LIGHT.x, .42, -LIGHT.z); const under = new THREE.DirectionalLight(0x9fd08a, .35); under.position.set(-.2, -1, .1); this.group.add(back, back.target, under, under.target);      // the bright sky opposite the sun, and the light that the jungle and the sea throw back from below
   }
   add(geometry, material, { shadow = false, receive = false, layer = 0, order = 0 } = {}) { const m = new THREE.Mesh(geometry, material); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = receive; m.renderOrder = order; m.layers.set(layer); this.group.add(m); this.things.push(m); return m; }

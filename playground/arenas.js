@@ -10,12 +10,14 @@ import * as city from './arena-plan.js';
 import * as desert from './desert-plan.js';
 import * as beach from './beach-plan.js';
 import * as cliff from './cliff-plan.js';
+import * as liberty from './liberty-plan.js';
 
 export const ARENAS = [
   { id: 'city', name: 'City', backdrop: 'arena', plan: city, says: 'in the city' },
   { id: 'desert', name: 'Desert', backdrop: 'desert', plan: desert, says: 'in the desert', awake: 180000 },
   { id: 'beach', name: 'Beach', backdrop: 'beach', plan: beach, says: 'on the beach', lost: 'sank into the deep', awake: 180000 },
   { id: 'cliff', name: 'Cliff', backdrop: 'cliff', plan: cliff, says: 'on the cliff', lost: 'went over the cliff', awake: 180000 },
+  { id: 'liberty', name: 'Liberty', backdrop: 'liberty', plan: liberty, says: 'by the Statue of Liberty', awake: 180000 },
 ];
 export const arenaOf = id => ARENAS.find(a => a.id === id) || ARENAS[0];
 // What the physics and the walker need to know of the ground (ring.js).

@@ -4,7 +4,7 @@
 // On his feet he goes stride by stride. A stride ends when a foot lands, and only then the next one is decided. The clips from moves.json give the pose,
 // but where the feet stand is decided here: a foot on the ground stays where it landed until it lifts. When he falls, a body in the physics engine takes
 // over (ragdoll.js), and getting up is that body's own work (balance.js).
-import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, clearance, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, hooked, hurled, straight, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { felt } from './hulls.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach, whole } from './puppet.js'; import { SIDES } from './skeleton.js'; import { between, high, over, slant, sloped } from './ground.js';
+import { ARMS, Ragdoll, World } from './ragdoll.js'; import { ROOFS, Room, above, clearance, nearest, placed } from './walls.js'; import { Rise } from './balance.js'; import { HOLD, LIMBS, SPEEDS, Stance, sole, span, hooked, hurled, straight, surge, swung, tuck } from './stance.js'; import { effort } from './effort.js'; import { footing, legs, mix, moment, sample, stand } from './moves.js'; import { felt } from './hulls.js'; import { CARRY, JOINTS, ORDER } from './rig.js'; import { Puppet, parts, reach, whole } from './puppet.js'; import { SIDES } from './skeleton.js'; import { between, high, over, slant, sloped } from './ground.js';
 import { RAD, abs, add, atan2, blend, cos, dot, ease, exp, floor, heading, hypot, len, max, min, mix3, qexp, qinv, qmix, qmul, qnorm, qrot, scale, sin, sub, turnY, within } from './turns.js';
 
 export const WAYS = { ahead: [0, 1], back: [0, -1], left: [1, 0], right: [-1, 0] };
@@ -58,7 +58,7 @@ export class Walker {
     this.doll = new Ragdoll(this.world, skeleton, body, this.now, ground.group);
   }
   // A house has changed (houses.js). What he is in already does not count as something he walks into.
-  rebuilt() { this.houses = this.ground.solids.filter(s => s[4] > 7); this.walls = [...this.houses, ...this.walls.filter(w => w.of)]; this.crushed = null; if (this.mode !== 'body' && this.mode !== 'gone') this.deep = this.#depths(this.now); }
+  rebuilt() { const low = this.low = this.#sunk(); this.houses = this.ground.solids.filter(s => s[4] > 7); if (low) this.houses = this.houses.map(([x, z, w, d, h]) => [x, z, w, d, above(h, low)]); this.walls = [...this.houses, ...this.walls.filter(w => w.of)]; this.crushed = null; if (this.mode !== 'body' && this.mode !== 'gone') this.deep = this.#depths(this.now); }
   end() { this.doll.sleep(); if (!this.ground.world) this.world.end(); }
   random() { this.seed = this.seed * 16807 % 2147483647; return this.seed / 2147483647; }
 
@@ -98,7 +98,7 @@ export class Walker {
   step() { this.start(); if (this.bodily) this.world.step(RULES.tick); this.finish(); }
   finish() { const f = this.then; this.then = null; this.bodily = false; f?.(); }
   start() {
-    this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; if (this.shaken && this.mode !== 'act' && (this.sure += dt) > RULES.struck.sure) this.shaken = 0; if (this.before) this.swift = scale(sub(this.now.pelvis, this.before.pelvis), 1 / dt); this.before = this.now; this.was = this.root; this.lay = this.base; if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + this.gain * dt); this.#charge(dt); if (this.later.size && (!this.comes || this.#rim())) for (const way of [...this.later]) this.release(way);
+    this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; if (this.shaken && this.mode !== 'act' && (this.sure += dt) > RULES.struck.sure) this.shaken = 0; if (this.before) this.swift = scale(sub(this.now.pelvis, this.before.pelvis), 1 / dt); this.before = this.now; this.was = this.root; this.lay = this.base; if (this.#sunk() !== (this.low ?? 0)) this.rebuilt(); if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + this.gain * dt); this.#charge(dt); if (this.later.size && (!this.comes || this.#rim())) for (const way of [...this.later]) this.release(way);
     if (this.mode === 'feet') this.#walk(dt * this.gait); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'act') this.#acting(dt); else if (this.mode === 'shift') this.#shifting(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); }
   }
   // The pose between the last two steps, for the drawing.
@@ -141,7 +141,7 @@ export class Walker {
 
   #begin(want, foot) {
     const s = { kind: 'go', way: want.way, run: false, u: 0, foot, first: !this.stride || this.stride.kind === 'close', mixed: this.mixed, weights: { _l: this.feet._l.weight, _r: this.feet._r.weight } }; if (want.run) { if (this.#pay()) s.run = true; else this.#tire(); } this.#plan(s);
-    if (this.#blocked(s)) { if (this.stride?.kind === 'go') return this.#close(foot); this.stride = null; this.pending = null; this.speed = 0; this.go = [0, 0]; if (this.turning || abs(this.rate) > 1 || this.#tight()) return this.#close(foot); if (this.ground.pen?.(...this.root)[0] < 6) return; if (this.clock - this.nudged > 1.5) { this.#stagger(s.dir, -3); this.pushed = this.clock - 9; } if (this.clock - (this.pushed ?? -9) > RULES.push) { this.pushed = this.clock; this.on('push', { x: this.root[0], z: this.root[1], way: s.dir }); } this.nudged = this.clock; return; }
+    if (this.#blocked(s)) { if (this.stride?.kind === 'go') return this.#close(foot); this.stride = null; this.pending = null; this.speed = 0; this.go = [0, 0]; if (this.turning || abs(this.rate) > 1 || this.#tight()) return this.#close(foot); if (this.ground.pen?.(...this.root)[0] < 6) return; if (this.clock - this.nudged > 1.5) { this.#stagger(s.dir, -3); this.pushed = this.clock - 9; } if (this.clock - (this.pushed ?? -9) > RULES.push) { this.pushed = this.clock; this.on('push', { x: this.root[0], z: this.root[1], way: s.dir, other: this.#bar(s)?.of }); } this.nudged = this.clock; return; }
     this.stride = s; if (this.pending === want) this.pending = null;
   }
   // The last stride: the other foot comes up beside the one that stands. Turning where he stands is one such stride after the other.
@@ -177,6 +177,8 @@ export class Walker {
   // How deep the water is that he stands in, in metres, and how much of his speed it leaves him: `run` is 0 for a walk and 1 for a run.
   get wet() { return this.ground.water == null ? 0 : max(0, this.ground.water - this.base); }
   #wade(run) { const d = this.wet; return d ? 1 - RULES.wade[run] * min(1.1, d / RULES.knee) ** 1.2 : 1; }
+  // How far under the foot of the houses he stands, in steps, so that he does not see new walls all the time while he wades ashore.
+  #sunk() { const low = this.low ?? 0; return !this.body.level || abs(-this.base - low) < 3.5 ? low : max(0, 5 * Math.round(-this.base / 5)); }
   // The place nearest to `goal` where he keeps his distance from every building, and how much of the way there is left. Where he already stands too close he
   // only may not come closer still, and moves off a little if he can: he can always walk away, and along the wall.
   #clear(s, goal) {
@@ -194,6 +196,8 @@ export class Walker {
     // Wedged between houses or deep in one, where he does not fit and can only have come by falling: there it is enough that his middle keeps clear of them.
     const idle = this.#room('idle', 'ahead'), deep = near.map(([w]) => -idle.from(from, this.face, w)[0]).filter(d => d > RULES.deep); s.wedged = s.gait < .3 && (deep.length > 1 || deep[0] > 6) && this.walls.every(w => this.#off(goal, w)[0] >= min(4, this.#off(from, w)[0])); return s.wedged ? [goal, 1] : [to, part];
   }
+  // What bars this stride: the wall his body would come nearest to, or be deepest in. With `of` it is another fighter, and then no house feels it.
+  #bar(s) { const room = this.#room(s.kind !== 'go' ? 'pass' : s.gait < .3 ? 'walk' : 'run', s.way); return this.walls.reduce((best, w) => { const d = room.from(s.goal, s.face1, w)[0]; return d < best[0] ? [d, w] : best; }, [Infinity, null])[1]; }
   // He cannot take this stride: a building is in the way of his body, or of the foot that would land.
   #blocked(s) { if (s.gait >= .3 || s.wedged) return false; if (!s.clear) return true; const L = this.#landing(s, s.foot), toe = this.#to(L, [0, WAYS[s.way][1] < 0 ? this.body.soles[s.foot].heel : this.body.soles[s.foot].toe], s.face1); return this.walls.some(w => this.#off(toe, w)[0] < 1 && this.#off(this.feet[s.foot].at, w)[0] >= 1 && this.#off(s.goal, w)[0] < this.#off(this.root, w)[0] - 1); }
   // Parts of him in the arena. Walls are as high as they are seen from the ground he stands on.
@@ -248,7 +252,7 @@ export class Walker {
     // His body meets a building: running he falls, walking he stops.
     const wall = s?.kind === 'go' && this.stride === s && this.#against(p); if (wall && !s.wedged) {
       if (this.running) return this.#crash(wall); if (k) { this.root = start; this.go = [0, 0]; s.v1 = 0; if (k.thrust?.goal && k.takes - k.time > .1) this.#press(s); else this.#route(s, start); } else {
-      this.root = start; this.go = [0, 0]; this.on('hit', { x: start[0], z: start[1], power: .8, way: s.dir }); this.#stagger(s.dir, -4); this.keep = { pose: this.now, time: .45, left: .45 }; this.#stop(s); p = this.#along(this.#pose(0), 0); }
+      this.root = start; this.go = [0, 0]; this.on('hit', { x: start[0], z: start[1], power: .8, way: s.dir, other: wall.of }); this.#stagger(s.dir, -4); this.keep = { pose: this.now, time: .45, left: .45 }; this.#stop(s); p = this.#along(this.#pose(0), 0); }
     } this.#feel(p, dt, () => { if (this.crushed) this.#crash(this.crushed); });
   }
   // He runs into a house, or squarely into the other fighter, whom it throws down too: from there on both are bodies, and how they meet is up to the physics.

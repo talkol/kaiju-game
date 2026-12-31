@@ -49,7 +49,7 @@ export function plants(many, low) {
   return [...out, ...small];
 }
 // How high the jungle hides what is behind it, at every place, for a camera that looks for a clear view: the dense crowns only, because one looks past the thin stems of the tall palms. `lies(plant)`: whether it has been broken.
-const DENSE = { tree: .95, thick: .9, fan: .85, banana: .9 }, SQUARE = 5;
+const DENSE = { park: .95, cherry: .95, tree: .95, thick: .9, fan: .85, banana: .9 }, SQUARE = 5;
 export function canopy(list, lies = () => false) {
   const cells = new Map(), key = (i, j) => i * 4096 + j; for (const p of list) { const share = DENSE[p.kind]; if (!share) continue; const r = p.w + 1; for (let i = Math.floor((p.x - r) / SQUARE); i <= Math.floor((p.x + r) / SQUARE); i++) for (let j = Math.floor((p.z - r) / SQUARE); j <= Math.floor((p.z + r) / SQUARE); j++) { if (hypot((i + .5) * SQUARE - p.x, (j + .5) * SQUARE - p.z) > r + 1.5) continue; const k = key(i, j); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([p.h * share, p]); } }
   for (const l of cells.values()) l.sort((a, b) => b[0] - a[0]); return (x, z) => { const l = cells.get(key(Math.floor(x / SQUARE), Math.floor(z / SQUARE))); if (l) for (const [h, p] of l) if (!lies(p)) return h; return 0; };

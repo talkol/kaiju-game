@@ -6,6 +6,7 @@ import { between, aside } from '../sight.js';
 const UP = new THREE.Vector3(0, 1, 0), RAD = Math.PI / 180, REST = { yaw: 180, pitch: 9 }, WAIT = 3, BACK = 1, within = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => ((a + 180) % 360 + 360) % 360 - 180;
 // The parts of him that the camera keeps in sight: metres to his side, height as a share of the point looked at, and what it costs when a house hides it.
 const STANDING = [[0, 1, 90], [0, .7, 60], [0, .42, 40], [15, .5, 18], [-15, .5, 18], [6, .1, 22], [-6, .1, 22]], LYING = [[0, 1, 60], [0, .25, 60], [16, .2, 30], [-16, .2, 30]];
+const BESIDE = [[36, .45, 14], [-36, .45, 14]];      // places beside him: what stands in the first half of the way to them fills a corner of the picture
 const MINE = 20, HIS = 25, HIDES = 90, MISSES = 45, REACH = 260, HILL = 24, OUT = 420;      // half the width of the two fighters in metres; what it costs when he hides the opponent, and when the opponent is outside the picture; from how far away the opponent does not matter
 // Degrees round him from where he looks towards his left, degrees up, and zoom: 1 is the usual distance.
 export class WalkView {
@@ -46,6 +47,7 @@ export class WalkView {
     for (const close of [1, .8, .64]) for (const up of [0, 8, 16, 26, 38, 50]) for (const yaw of [0, 10, -10, 20, -20, 32, -32, 46, -46, 62, -62]) {
       let cost = Math.abs(yaw) + up * 1.1 + (1 - close) * 70 + .35 * (Math.abs(yaw - this.goal.yaw) + Math.abs(up - this.goal.up) + 70 * Math.abs(close - this.goal.close)); if (cost >= least) continue; const d = this.#towards(yaw, up), D = this.distance * close, eye = [x + d[0] * D, y + d[1] * D, z + d[2] * D];
       for (const [out, high, worth] of parts) { const p = [x + sx * out, floor + (y - floor) * high, z + sz * out]; if (F && between(F, p, eye)) cost += worth; const v = [eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]], l = Math.hypot(...v); if (this.#free(p, v.map(q => q / l), l, high > .5 ? 2 : .5) < l - .5 || this.#hill(p, eye)) cost += worth; if (cost >= least) break; }
+      if (cost < least) for (const [out, high, worth] of BESIDE) { const v = [x + sx * out - eye[0], floor + (y - floor) * high - eye[1], z + sz * out - eye[2]], l = Math.hypot(...v); if (this.#free(eye, v.map(q => q / l), l * .5, 1) < l * .5 - .5) cost += worth; }
       if (F && cost < least && this.idle > WAIT) cost += this.#misses(eye, F); if (cost < least) { least = cost; best = { yaw, up, close }; }
     } return best;
   }

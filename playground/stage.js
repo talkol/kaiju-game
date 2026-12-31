@@ -15,6 +15,7 @@ import * as City from './arena.js';
 import { DAY, Desert } from './desert.js';
 import { GROUND, RAINY, Beach } from './beach.js';
 import { NOON, Cliff } from './cliff.js';
+import { GOLDEN, Liberty } from './liberty.js';
 import { hear } from './sound.js';
 
 const SUN = new THREE.Vector3(-.88, .37, .26).normalize();      // where the sun stands, in both backdrops
@@ -38,6 +39,7 @@ const BACKDROPS = {
   desert: { ...DAY, make: Desert },                             // open sand with hills (desert.js)
   beach: { ...RAINY, make: Beach },                              // a bay with a street, sand and water (beach.js). `fog`: what lies before everything, if it is more than one colour: here also what the water does to what is in it. `behind`: the sky as it is seen, with mist before it. `soft`: how wide the edges of shadows are under a covered sky, in metres
   cliff: { ...NOON, make: Cliff },                               // a jungle on a tall rock in the sea (cliff.js)
+  liberty: { ...GOLDEN, make: Liberty },                        // the Statue of Liberty, the tip of Manhattan and a bridge (liberty.js)
 };
 
 // Shadow edges. Both compare many points round the one that counts, turned a little differently for every pixel.
@@ -159,7 +161,7 @@ export class Stage {
   set({ tier = this.tierId, backdrop = this.backdrop, camera = this.camera, look = this.look, eye = this.eye }) {
     const newLight = backdrop !== this.backdrop, newArena = BACKDROPS[backdrop].arena && (newLight || tier !== this.tierId || camera !== this.camera); const newBits = !this.bursts || tier !== this.tierId; Object.assign(this, { tierId: tier, tier: TIERS[tier], backdrop, camera, look, eye }); const T = this.tier, B = BACKDROPS[backdrop], S = this.scene, R = this.renderer;
     if (newLight) {
-      if (B.arena) { this.arena?.dispose(); this.arena = new B.make(this.flashes, { renderer: R, sun: this.sun }); this.arena.sparked = (at, out, power) => this.#flash('sparks', { at, out, power }); this.arena.broke = (at, out, power) => this.burst('glass', { at, out, power }); this.arena.dusty = (at, out, power) => this.burst('dust', { at, out, power }); S.add(this.arena.group); } else { this.arena?.dispose(); this.arena = null; }
+      if (B.arena) { this.arena?.dispose(); this.arena = new B.make(this.flashes, { renderer: R, sun: this.sun }); this.arena.sparked = (at, out, power) => this.#flash('sparks', { at, out, power }); this.arena.broke = (at, out, power) => this.burst('glass', { at, out, power }); this.arena.flung = (kind, how) => this.burst(kind, how); this.arena.dusty = (at, out, power) => this.burst('dust', { at, out, power }); S.add(this.arena.group); } else { this.arena?.dispose(); this.arena = null; }
       const sky = new THREE.Scene(); sky.backgroundNode = B.sky(positionWorldDirection); const make = new THREE.PMREMGenerator(R); this.light?.dispose(); this.light = make.fromScene(sky, 0, .1, 100); make.dispose();
       S.environment = this.light.texture; S.environmentIntensity = B.fill; S.backgroundNode = (B.behind || B.sky)(positionWorldDirection); this.sun.color.set(B.sun); this.sun.intensity = B.power; R.toneMappingExposure = B.exposure; this.town.visible = B.city;
       if (B.haze) { const away = positionWorld.sub(cameraPosition), low = exp(positionWorld.y.max(0).mul(-.007)), amount = exp(away.length().mul(B.haze).mul(low).pow(1.35).negate()).oneMinus(); S.fogNode = fog(B.sky(vec3(away.x, away.y.max(0).mul(.25), away.z).normalize()), amount); } else if (B.fog) S.fogNode = B.fog(); else if (B.arena) { const h = B.air(); S.fogNode = fog(h.rgb, h.a); } else S.fogNode = null;
@@ -206,8 +208,8 @@ export class Stage {
   // Only with WebGPU: in WebGL 2 three.js would wait for ever for a shader that is thrown away while it is being built.
   ask() { if (this.asked || this.backend !== 'WebGPU') return; const B = this.renderer.backend, build = B.createRenderPipeline; this.asked = []; B.createRenderPipeline = (o, list) => build.call(B, o, list ?? (this.whole ? null : this.asked)); }
   async #built() { if (!this.asked) return; for (let i = 0; i < 6; i++) { this.draw(); if (!this.asked.length) break; await Promise.all(this.asked.splice(0)); } delete this.renderer.backend.createRenderPipeline; this.asked = null; this.arena?.built?.(); }
-  // Draws one picture and waits until it can be seen. The first one in a tier also builds its shaders.
-  async finish() { await this.#built(); this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }
+  // Draws one picture and waits until it can be seen. The first one in a tier also builds its shaders. An arena with something to load says in `ready` when it is there.
+  async finish() { await this.arena?.ready; await this.#built(); this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }
 
   // `pace`: how fast time runs in the scene, 1 is real time. Smoke and sparks slow down with everything else.
   draw() {

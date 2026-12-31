@@ -13,6 +13,7 @@ import { plainNoise as makeNoise } from './town.js';
 import { Splash, day } from './splash.js';
 import { Hops, PATTER, Rings } from './patter.js';
 import { Surf } from './surf.js';
+import { Waders } from './waders.js';
 import { mirror } from './mirror.js';
 
 const CLEAR = [.046, .036, .030];                           // how much of red, green and blue is lost on each metre through the water
@@ -43,16 +44,16 @@ export const dry = Fn(() => { const low = mix(float(WATER - 4.5), float(WATER - 
 // The last number of a finished point, for the surface: 1 is sky, 0 a thing above the water, below that how many metres it lies under TOP. What can be seen through keeps its own.
 export const seal = Fn(([a], builder) => builder.material.transparent ? a : positionWorld.y.sub(WATER + TOP).min(0));
 
-const M4 = new THREE.Matrix4(), P0 = new THREE.Vector3(), P1 = new THREE.Vector3(), LEAP = 14, { hypot, abs: size, max: most, min: least, sqrt: root } = Math;
+const { abs: size } = Math;
 
 export class Water {
-  constructor(flashes, { renderer, sun }) { Object.assign(this, { flashes, renderer, sun }); this.group = new THREE.Group(); this.things = []; this.known = new Map(); this.now = this.before = this.owed = 0; this.odd = false; this.middle = uniform(new THREE.Vector2()); }
+  constructor(flashes, { renderer, sun }) { Object.assign(this, { flashes, renderer, sun }); this.group = new THREE.Group(); this.things = []; this.now = this.before = this.owed = 0; this.odd = false; this.middle = uniform(new THREE.Vector2()); }
   clear() { for (const t of this.things) t.dispose?.(); this.things = []; for (const o of [...this.group.children]) { this.group.remove(o); o.geometry?.dispose(); o.material?.dispose(); } }
   dispose() { this.clear(); small.value = still; looks(null); this.group.removeFromParent(); }
 
   set(id, T, camera) {
-    this.clear(); const W = this.detail = T.water, R = this.renderer; this.known.clear(); const keep = t => { this.things.push(t); return t; };
-    this.ripples = keep(new Ripples(R, W)); this.caps = keep(new Caps(R, this.ripples, W)); this.rings = keep(new Rings(R, W)); this.field = keep(new Field(R, W)); this.splash = keep(new Splash(W, this.field)); this.surf = new Surf(this.splash); this.hops = keep(new Hops(W, this.field, this.ripples.tiles[0])); small.value = this.ripples.tiles[1].target.texture; this.camera = camera; this.group.add(this.splash.group, this.hops.mesh); this.field.centre(this.middle.value.x, this.middle.value.y);
+    this.clear(); const W = this.detail = T.water, R = this.renderer; const keep = t => { this.things.push(t); return t; };
+    this.ripples = keep(new Ripples(R, W)); this.caps = keep(new Caps(R, this.ripples, W)); this.rings = keep(new Rings(R, W)); this.field = keep(new Field(R, W)); this.splash = keep(new Splash(W, this.field)); this.waders = new Waders({ field: this.field, splash: this.splash, height: (x, z) => this.height(x, z), inside }); this.surf = new Surf(this.splash); this.hops = keep(new Hops(W, this.field, this.ripples.tiles[0])); small.value = this.ripples.tiles[1].target.texture; this.camera = camera; this.group.add(this.splash.group, this.hops.mesh); this.field.centre(this.middle.value.x, this.middle.value.y);
     const night = new THREE.MeshBasicNodeMaterial({ fog: true }); night.colorNode = day().mul(vec3(...DEEP)); const floor = new THREE.Mesh(new THREE.CircleGeometry(9400, 48, 0, Math.PI).rotateX(-Math.PI / 2), night); floor.position.set(0, -195, INLAND); floor.layers.set(1); floor.frustumCulled = false; floor.renderOrder = 9; this.group.add(floor);      // far down under the bay, so that no sky shows through where there is no bottom. Half a disc: under the land it would be black, and from high up one can look over the end of the land
     const g = this.#net(W), m = this.#surface(T, camera), M = new THREE.Mesh(g, m); M.frustumCulled = false; M.layers.set(1); M.renderOrder = 4; M.receiveShadow = M.userData.tall = true; this.sheet = M; this.group.add(M); this.waves(0);
   }
@@ -149,7 +150,7 @@ export class Water {
       // Without a copy of the picture the surface is laid over it, as much of it as hides what lies behind: all of that where it is deep, or where one looks over it so flat that the way through the water is long.
       const deep = smoothstep(23, 36, w.d).max(smoothstep(1, -6, rim)).max(smoothstep(45, 95, w.d.max(0).div(V.y.negate().max(.01)))), murk = milk.mul(.75).add(crest.mul(thin)).min(.88), hides = mix(deep, float(1), murk), all = hides.oneMinus().mul(dim.oneMinus()).mul(cover.oneMinus()).oneMinus().toVar(); look.assign(mix(DARK, pale, murk.div(hides.max(.001)).min(1)).mul(hides).mul(dim.oneMinus()).add(mirrored.mul(dim)).add(sky.mul(wet.mul(.55)).mul(thin)).mul(cover.oneMinus()).add(white.mul(cover))); const veil = h.a.mul(mix(float(1), all, bare)), hidden = all.oneMinus().mul(veil.oneMinus()).oneMinus(); return vec4(look.mul(veil.oneMinus()).add(h.rgb.mul(veil)).div(hidden.max(.003)), hidden);      // what lies under water brings no haze along, so the surface lays it over that too
     });
-    if (T.reflection) { const M = this.mirror = mirror(T.reflection.scale); M.target.rotateX(-Math.PI / 2); M.target.position.y = WATER; this.group.add(M.target); M.reflector.getVirtualCamera(camera).layers.set(0); this.things.push({ dispose: () => M.dispose() }); } else this.mirror = null;
+    if (T.reflection) { const M = this.mirror = mirror(T.reflection.scale, this.renderer); M.target.rotateX(-Math.PI / 2); M.target.position.y = WATER; this.group.add(M.target); M.reflector.getVirtualCamera(camera).layers.set(0); this.things.push({ dispose: () => M.dispose() }); } else this.mirror = null;
     m.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz; m.outputNode = show(); return m;
   }
 
@@ -157,34 +158,13 @@ export class Water {
   centre(x, z) { const c = this.cell * 4 || 8, M = this.middle.value; if (size(x - M.x) > 30 || size(z - M.y) > 30) { M.set(Math.round(x / c) * c, Math.round(z / c) * c); this.field?.centre(M.x, M.y); } }
   height(x, z) { return WATER + swellAt(x, z, clock.value); }
 
-  // One part of somebody. Where the water cuts it, it pushes the water along.
-  touch(who, points, matrix, foot, time) {
-    if (!this.field) return; const K = this.known; let o = K.get(who); const e = matrix.elements, cx = e[12], cz = e[14], top = this.height(cx, cz); let low = 1e9, high = -1e9; const n = points.length, at = (this.spots ??= []); for (let i = 0; i < n; i++) { const p = points[i], y = e[1] * p[0] + e[5] * p[1] + e[9] * p[2] + e[13]; if (y < low) low = y; if (y > high) high = y; (at[i] ??= [0, 0, 0])[1] = y; }
-    if (!o) K.set(who, o = { m: new THREE.Matrix4().copy(matrix), now: this.now, wet: -1e9, low: 1e9, last: 1e9 }); const dt = this.now - o.now; if (dt <= 0) return; if (dt > .3) { o.m.copy(matrix); o.now = this.now; o.low = low; return; }
-    const trunk = who.includes('pelvis') || who.includes('waist'), turned = low < top + 25 || (o.soaked || 0) > .03;
-    if (turned) for (let i = 0; i < n; i++) { const p = points[i]; at[i][0] = e[0] * p[0] + e[4] * p[1] + e[8] * p[2] + cx; at[i][2] = e[2] * p[0] + e[6] * p[1] + e[10] * p[2] + cz; }
-    // What is under water gets wet. Out of it, the water runs off again.
-    const share = most(0, least(1, (top - low) / most(1, high - low))); o.soaked = most(share, (o.soaked || 0) * Math.exp(-dt / 1.5)); if (o.soaked > share + .04 && high > top + 1) { const E = o.m.elements; o.u = (cx - E[12]) / dt; o.w = (cz - E[14]) / dt; o.up = (e[13] - E[13]) / dt; this.splash.drip(o, at, n, top, dt, matrix, least(9, (high - low) * .5)); }
-    if (trunk && high < top + 2 && inside(cx, cz) < 0) this.splash.swallow(cx, cz, top - (low + high) / 2, dt * .5);
-    if (low < top && high > top - 7) {
-      // The outline of the cut: every line between a point above the water and one under it goes through the surface somewhere.
-      const cut = least(top, high - .4); let sx = 0, sz = 0, sxx = 0, szz = 0, sxz = 0, k = 0; for (let i = 0; i < n; i++) if (at[i][1] > cut) for (let j = 0; j < n; j++) if (at[j][1] <= cut) { const t = (cut - at[j][1]) / (at[i][1] - at[j][1]), x = at[j][0] + (at[i][0] - at[j][0]) * t, z = at[j][2] + (at[i][2] - at[j][2]) * t; sx += x; sz += z; sxx += x * x; szz += z * z; sxz += x * z; k++; }
-      if (k > 2) {
-        const x = sx / k, z = sz / k, xx = sxx / k - x * x, zz = szz / k - z * z, xz = sxz / k - x * z, mid = (xx + zz) / 2, off = hypot((xx - zz) / 2, xz), a = 1.75 * root(mid + off) + .3, b = 1.75 * root(most(0, mid - off)) + .3, turn = Math.atan2(2 * xz, xx - zz) / 2, was = P1.set(x, cut, z).applyMatrix4(M4.copy(matrix).invert()).applyMatrix4(o.m), u = (x - was.x) / dt, w = (z - was.z) / dt, up = (cut - was.y) / dt, fast = hypot(u, w);
-        if (hypot(x - was.x, z - was.z, cut - was.y) < LEAP) { const under = high < top, share = (under ? most(0, 1 - (top - high) / 7) : 1); this.#moves(o, { x, z, top, a, b, turn, u: u * share, w: w * share, up: up * share, fast: fast * share, fresh: o.low > top - .2, under, trunk, foot, dt }); }
-      }
-    }
-    o.m.copy(matrix); o.now = this.now; o.low = low;
-  }
-  #moves(o, s) {
-    const go = least(1, most(0, (s.fast - 1.2) / 12)), down = most(0, -s.up), wide = root(s.a * s.b); this.field.push({ x: s.x, z: s.z, ax: Math.cos(s.turn) * s.a, az: Math.sin(s.turn) * s.a, b: s.b, u: s.u, w: s.w, up: most(-14, least(14, s.up)), foam: .40 * go + least(1, .045 * down) + .02 * most(0, s.up), air: .75 * go + least(1.2, .07 * down) });
-    this.splash.wade(o, s);
-  }
+  // One part of somebody.
+  touch(who, points, matrix, foot) { if (this.field) this.waders.touch(who, points, matrix, foot, this.now); }
   // Something comes loose under water, or is hit there: it boils up.
   boil(x, z, power) { this.splash?.boil(x, z, power, this.height(x, z)); }
   // Something heavy hits the bottom, or the surface where the bottom has dropped away.
   thump(x, z, power) { if (this.field && power > 1.4) this.field.push({ x, z, ax: 13, az: 0, b: 13, hit: 3 * power, burst: .25 * power }); }
-  fresh() { this.known.clear(); this.field?.clear(); this.splash?.clear(); this.surf?.clear(); }
+  fresh() { this.waders?.clear(); this.field?.clear(); this.splash?.clear(); this.surf?.clear(); }
   still() { this.fresh(); }
   // The pictures of the waves take turns: at 60 a second each of them is new for every second one, which nobody can tell. At 30 all of them are new every time.
   waves(dt) { const t = performance.now(), all = t - this.before > 24, odd = this.odd = !this.odd; this.before = t; this.owed += dt; quietly(this.renderer, () => { if (all || odd) { this.ripples.draw(clock.value, 1); this.caps.draw(clock.value, this.owed, this.ripples); this.rings.draw(); this.owed = 0; } if (all || !odd) this.ripples.draw(clock.value, 0); this.field.tick(dt, all || !odd); }); this.hops.follow(this.camera); }
