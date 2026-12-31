@@ -19,6 +19,8 @@ body[data-control] :is(#leave, .wk-pad, .wk-side, .wk-end, .wk-tired) { visibili
 @media (prefers-reduced-motion: reduce) { .cm-bar.poor :is(b, u) { animation: none; opacity: .35; } #cm-energy.filling b { animation: none; background: #ffe21f; } }
 /* The four speeds and Execute, and Brake above them for as long as something is going on. */
 .cm-speed { grid-area: speed; display: grid; grid-template-columns: repeat(3, 1fr) 1.25fr; } .cm-speed button { padding: 0 4px; border-radius: 0; line-height: 1.05; touch-action: manipulation; } .cm-speed button + button { margin-left: -1px; } .cm-speed button:first-child { border-radius: 3px 0 0 3px; } .cm-speed button:last-child { border-radius: 0 3px 3px 0; }
+/* An amber line round all four shows that they belong together (Tal, 31 December 2026). It lies on their own edges, so nothing gets larger. */
+.cm-speed { position: relative; } .cm-speed::after { content: ""; position: absolute; inset: 0; z-index: 1; border: 1px solid var(--amber); border-radius: 3px; pointer-events: none; }
 .cm-speed [aria-checked=true] { position: relative; border-color: var(--amber); color: var(--amber); font-weight: 600; }
 .cm .mr #cm-execute { grid-area: do; border-color: var(--amber); background: var(--amber); color: #14181b; font-weight: 600; font-size: 17px; padding: 0 4px; touch-action: manipulation; }
 .cm .mr #cm-brake { grid-area: free; place-self: end; margin-bottom: 56px; width: 64px; height: 64px; padding: 0; border: 0; background: none; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #fff; touch-action: manipulation; } #cm-brake[hidden] { display: none !important; }
