@@ -60,14 +60,18 @@ const UP = { off: 3.5, tilt: 10, fast: 3.5, most: 2.5 };
 // Who gets thrown off his way, by a blow for example, goes on after so many seconds from how he lies then, this many times. After that he has failed and falls back.
 const ANEW = { after: 2, most: 3 };
 
+// Whoever gets up slips and staggers, for half a minute if a leg does not carry him, and his movement goes along with his hands and feet. Near a rim he would go over it all by himself. So he feels for it: from `from` metres on he leans
+// away from it, `over` metres further out with all of `fast`, in m/s. Until 31 December 2026 he did not, and most of those who went over the edge of the cliff had long been lying there with nobody near them.
+const SHY = { from: 34, over: 18, fast: 7 };
+
 // The far end of a forearm: the middle of the points farthest from the elbow.
 const farthest = hull => { const far = max(...hull.map(len)), l = hull.filter(v => len(v) > .85 * far); return scale(l.reduce(add), 1 / l.length); };
 
 export class Rise {
   // `rise` and `sitUp` are the movements from moves.json, from lying on his front and on his back. `pace` is how fast he goes: less when he has little energy. `help` is the most he gets from outside.
   // `other`: he tries it the other way: over onto his front if he lies on his back, and the other way round where there is only one movement. Something can lie in his way, and then the same way fails every time.
-  constructor(D, { rise, sitUp }, { pace = 1, help = .35, blocked = () => false, other = false } = {}) {
-    Object.assign(this, { D, rise, sitUp, pace, help, blocked, used: 0, all: 0, anew: 0, air: {} }); D.loose(true); D.read(); this.#begin(other);
+  constructor(D, { rise, sitUp }, { pace = 1, help = .35, blocked = () => false, rim = null, other = false } = {}) {
+    Object.assign(this, { D, rise, sitUp, pace, help, blocked, rim, used: 0, all: 0, anew: 0, air: {} }); D.loose(true); D.read(); this.#begin(other);
   }
   // Which of the two movements it is, from how he lies there now.
   #begin(other = false) {
@@ -88,8 +92,8 @@ export class Rise {
     for (let t = 0; t < this.clip.time * (this.fist ? FIST.start : .75); t += .1) { const m = moment(this.clip, t); let c = abs(m.pelvis[1] - above) / 7 + 3 * abs(qrot(m.turns.pelvis, [0, 1, 0])[1] - head[1]) + t * .1; for (const j of ORDER) if (j !== 'pelvis' && !j.startsWith('ankle')) c += .25 * len(qlog(qnorm(qmul(qinv(m.turns[j]), P.turns[j])))); if (c < best) { best = c; this.time = t; } }
     const m = moment(this.clip, this.time), z = qrot(P.quat, [0, 0, 1]); this.face = head[1] < .85 ? flatTurn(P.quat) + (this.back && z[1] > 0 ? 180 : 0) : atan2(z[0], z[2]) / RAD; const r = qrot(turnY(this.face), [0, 0, m.pelvis[2]]); this.base = [P.pos[0] - r[0], P.pos[2] - r[2]];
     let far = 0; for (const j of ORDER) if (j !== 'pelvis') far = max(far, len(qlog(qnorm(qmul(qinv(m.turns[j]), P.turns[j])))) / RAD); this.takes = .9 + far / 100;
-    // With a wall in front of his head there is no room to rise, so he first pushes himself back.
-    const way = qrot(turnY(this.face), [0, 0, 1]), room = 58; let free = 0; while (free < room && !this.blocked(P.pos[0] + way[0] * free, P.pos[2] + way[2] * free)) free += 2; const back = min(45, room - free); if (back > 0) { this.base = [this.base[0] - way[0] * back, this.base[1] - way[2] * back]; this.takes += back / 9; }
+    // With a house in front of his head there is no room to rise, so he first pushes himself back, but not to the rim. Only houses count: until 31 December 2026 the other fighter did too, and whoever lay in front of him slid up to 45 m away at 9 m/s, often over the edge.
+    const way = qrot(turnY(this.face), [0, 0, 1]), room = 58; let free = 0; while (free < room && !this.blocked(P.pos[0] + way[0] * free, P.pos[2] + way[2] * free)) free += 2; let back = min(45, room - free); if (this.rim) for (const here = min(SHY.from, this.rim(P.pos[0], P.pos[2])); back > 0 && this.rim(P.pos[0] - way[0] * back, P.pos[2] - way[2] * back) < here;) back -= 3; if (back > 0) { this.base = [this.base[0] - way[0] * back, this.base[1] - way[2] * back]; this.takes += back / 9; }
   }
   // Where the pelvis should be at a moment of the movement. On a slope he lies along it, and is the more upright the further he is up.
   aim(t) { const m = moment(this.clip, t), [x, z] = this.base, q = qmul(slant(this.D.shape, x, z, { reach: 16, part: 1 - ease(qrot(m.turns.pelvis, [0, 1, 0])[1]) }), turnY(this.face)), p = qrot(q, m.pelvis); return { turns: m.turns, pos: [x + p[0], high(this.D.shape, x, z) + p[1], z + p[2]], quat: qmul(q, m.turns.pelvis) }; }
@@ -100,9 +104,11 @@ export class Rise {
     return this.aim(min(this.clip.time, this.time + more * this.pace * (this.rate ?? 1)));
   }
 
+  // Away from the rim: which way, times how much, 0 to 1. `rim(x, z)` says how far it is.
+  #shy([x, , z]) { const { rim } = this, d = rim ? rim(x, z) : Infinity, k = within((SHY.from - d) / SHY.over, 0, 1); if (!k) return null; const e = 3, a = rim(x + e, z) - rim(x - e, z), b = rim(x, z + e) - rim(x, z - e), l = hypot(a, b); return l ? [a / l * k, b / l * k] : null; }
   // One step. Returns 'up' when he stands, 'failed' when it does not work, and nothing in between.
   step(dt) {
-    const D = this.D; D.grip(this.state === 'rise' ? .15 + .85 * ease((this.time / this.clip.time - .2) / .2) : .1); if (this.fist) this.#slide(); const w = this.want(), n = this.want(.05), roll = this.state === 'roll', v = scale(sub(n.pos, w.pos), 20), spin = scale(qlog(qnorm(qmul(n.quat, qinv(w.quat)))), 20); this.clock += dt; this.all += dt; if (this.back) this.#prop(w);
+    const D = this.D; D.grip(this.state === 'rise' ? .15 + .85 * ease((this.time / this.clip.time - .2) / .2) : .1); if (this.fist) this.#slide(); const shy = this.#shy(D.at.pelvis.pos); if (shy) this.base = this.base?.map((v, i) => v + shy[i] * SHY.fast * dt); const w = this.want(), n = this.want(.05), roll = this.state === 'roll', v = scale(sub(n.pos, w.pos), 20), spin = scale(qlog(qnorm(qmul(n.quat, qinv(w.quat)))), 20); if (shy && roll) { v[0] += shy[0] * SHY.fast; v[2] += shy[1] * SHY.fast; } this.clock += dt; this.all += dt; if (this.back) this.#prop(w);
     const all = this.state === 'gather' ? (this.fist ? .5 : .1) + (this.fist ? .4 : .2) * ease(this.clock * this.pace / this.takes) : .3 + .7 * ease(this.clock / .8), other = min(all, FIST.other), arm = s => (!this.back ? all : !roll && !this.set.has('elbow' + s) ? BACK.seek : min(all, BACK.arm));
     D.drive(w.turns, { strength: roll ? { all: .5, shoulder_l: .15, shoulder_r: .15, elbow_l: .15, elbow_r: .15 } : this.back ? { all, shoulder_l: arm('_l'), elbow_l: arm('_l'), shoulder_r: D.shape.blade ? other : arm('_r'), elbow_r: D.shape.blade ? other : arm('_r') } : this.fist ? { all, shoulder_r: other, elbow_r: other } : all, pace: roll ? 1.2 : 1.8 }); let mass = null, help = this.help;
     if (this.fist && this.state === 'rise') { const a = this.#mass(w), b = this.#mass(n), over = this.air.elbow_l < .5 && D.live.includes('elbow_l') ? this.#low('elbow_l') : 0; mass = { pos: a, v: scale(sub(b, a), 20) }; help *= 1 - (1 - FIST.hang) * within(over, 0, 1); }
