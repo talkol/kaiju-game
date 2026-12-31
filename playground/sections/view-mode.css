@@ -4,7 +4,10 @@
 .wk-pad svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .wk-pad .held { background: rgba(255, 181, 71, .24); border-color: var(--amber); color: var(--amber); } .wk-pad .run { background: var(--amber); color: #14181b; }
 /* Where nobody plays: a button for the health of each fighter, in the place of the arrows. */
-.wk-pad.wk-who { grid-template: "jaeger kaiju" 64px / 64px 64px; touch-action: manipulation; } .wk-who svg { width: 36px; height: 36px; stroke-width: 1.7; }
+.wk-pad.wk-who { --who: 80px; grid-template: "jaeger kaiju" var(--who) / var(--who) var(--who); touch-action: manipulation; } .wk-who svg { width: 56%; height: 56%; stroke-width: 1.6; }
+@media (min-width: 900px) and (min-height: 600px) { .wk-pad.wk-who { --who: 100px; } } @media (max-width: 371px) { .wk-pad.wk-who { --who: 72px; } }
+/* The pose that each of them has just executed, above his button and as wide (poses.js). The canvas is a little wider, for the tip of a sword. */
+.wk-pose { position: absolute; left: -14px; bottom: calc(100% + 2px); width: calc(100% + 28px); height: calc(var(--who) * 1.4); opacity: 0; pointer-events: none; } .wk-fresh { filter: drop-shadow(0 0 4px rgba(255, 170, 50, .8)); }
 .wk-side { position: fixed; z-index: 1; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: grid; gap: 6px; justify-items: stretch; }
 .wk-side button { min-height: 48px; min-width: 124px; padding: 6px 16px; border: 1px solid var(--edge); background: var(--plate); border-radius: 3px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .wk-side #out { min-height: 64px; border-color: #ff7a5c; font-weight: 600; font-size: 17px; } .wk-side #out:active { background: #ff7a5c; color: #14181b; } .wk-side #out:disabled { border-color: var(--edge); color: var(--soft); }

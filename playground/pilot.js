@@ -33,7 +33,7 @@ export class Pilot {
   // What the move would cost right now. With nothing moved there is no move.
   price(speed) { const o = this.order(speed); return o.joints.length ? this.W.price(o, this.W.flat(this.W.pose(this.part))) : 0; }
   // Execute: carries the pose out. Returns whether he makes a move, or null if he has not the energy for it.
-  execute(speed) { const o = this.order(speed); if (!o.joints.length) return false; return this.W.affords(this.W.price(o)) ? this.W.execute(o) : null; }
+  execute(speed) { const o = this.order(speed); if (!o.joints.length) return false; if (!this.W.affords(this.W.price(o))) return null; const did = this.W.execute(o); if (did) this.W.on('pose', o); return did; }
   // Everything that is going on stops where it is, and the next pose starts from there.
   brake() { this.W.brake(); this.desk.track.begin(); }
 }

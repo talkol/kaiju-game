@@ -28,7 +28,7 @@ function spread(S, labels, arms) {
 }
 
 // His contact shapes as triangles in the axes of their joints, with the part each one belongs to: { j: [{ p: [a, b, c], part }] }.
-function meshOf(shown, labels) {
+export function meshOf(shown, labels) {
   const out = {}; shown.group.traverse(o => { if (!o.userData.shape) return; const m = o.matrix.clone(); let up = o.parent; while (up && !(up.name in JOINTS)) { m.premultiply(up.matrix); up = up.parent; } if (!up) return;
     const P = o.geometry.attributes.position, ix = o.geometry.index, v = o.position.clone(), at = i => v.fromBufferAttribute(P, ix ? ix.getX(i) : i).applyMatrix4(m).toArray(), list = out[up.name] ||= []; for (let i = 0; i < (ix ? ix.count : P.count); i += 3) { const p = [at(i), at(i + 1), at(i + 2)], n = cross(sub(p[1], p[0]), sub(p[2], p[0])), l = hypot(...n) || 1, mid = [0, 1, 2].map(k => (p[0][k] + p[1][k] + p[2][k]) / 3); list.push({ p, part: labels.at(up.name, mid, n.map(q => q / l)).part.id }); } }); return out;
 }
