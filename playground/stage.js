@@ -190,7 +190,8 @@ export class Stage {
   staged(on) { this.eye = on ? 'cinema' : 'game'; if (this.film) this.film.eye = this.eye; }
 
   // Control mode: a second picture, with a scene, a light and a camera of its own, in place of the arena (overlay.js). It shows while `over.on`. The arena is not drawn meanwhile, but time goes on in it.
-  lay(camera) { return this.over = new Overlay(this, camera, studioSky); }
+  // Its light is made here once, from a picture, so nothing may be missing in that one, also after `ask()`. Otherwise it stays dark for good, and the next pose is nearly black.
+  lay(camera) { this.whole = true; try { return this.over = new Overlay(this, camera, studioSky); } finally { this.whole = false; } }
 
   // One fighter or several. `fighter` is the first of them, the player's own.
   show(...fighters) { for (const f of this.fighters) this.scene.remove(f.group); this.fighters = fighters.filter(Boolean); this.fighter = this.fighters[0] ?? null; this.bursts?.clear(); this.flashes?.clear(); for (const f of this.fighters) this.scene.add(f.group); this.wires(this.wire); }
@@ -203,7 +204,7 @@ export class Stage {
   // Shaders are built when something is drawn for the first time, one after the other, and somebody who comes for the first time waits long for a hundred of them. After `ask()` every picture only asks for those it needs and leaves out what is not built yet, so the browser builds many at once.
   // `finish()` waits for them. Until then nobody may look: call `ask()` right after `set()`, behind a cover.
   // Only with WebGPU: in WebGL 2 three.js would wait for ever for a shader that is thrown away while it is being built.
-  ask() { if (this.asked || this.backend !== 'WebGPU') return; const B = this.renderer.backend, build = B.createRenderPipeline; this.asked = []; B.createRenderPipeline = (o, list) => build.call(B, o, list ?? this.asked); }
+  ask() { if (this.asked || this.backend !== 'WebGPU') return; const B = this.renderer.backend, build = B.createRenderPipeline; this.asked = []; B.createRenderPipeline = (o, list) => build.call(B, o, list ?? (this.whole ? null : this.asked)); }
   async #built() { if (!this.asked) return; for (let i = 0; i < 6; i++) { this.draw(); if (!this.asked.length) break; await Promise.all(this.asked.splice(0)); } delete this.renderer.backend.createRenderPipeline; this.asked = null; this.arena?.built?.(); }
   // Draws one picture and waits until it can be seen. The first one in a tier also builds its shaders.
   async finish() { await this.#built(); this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }

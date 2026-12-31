@@ -2,6 +2,6 @@
 // Both can be hurt as in a real fight, lose limbs and die (damage.js). Then the player can see the whole fight again, or begin a new one.
 // This is view mode for two (view-mode.js), with control mode (control-mode.js).
 import { stands } from '../ring.js';
-import { openView } from './view-mode.js';
+import { duel, openView } from './view-mode.js';
 
-export const open = main => openView(main, { name: 'Practice', handle: 'practice', control: true, cast: (c, plan) => [{ id: c.jaeger, start: plan.FACING[0] }, { id: c.kaiju, start: plan.FACING[1], each: m => stands(m.W) }] });
+export const open = main => openView(main, { name: 'Practice', handle: 'practice', control: true, cast: duel({}, { each: m => stands(m.W) }) });
