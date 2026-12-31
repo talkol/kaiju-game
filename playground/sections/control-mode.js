@@ -45,7 +45,7 @@ export async function controlMode(main, { stage, pilot, me, foe, wear, closed, t
   function brake() { if (!open || !me.W.moves) return; core.quiet(); pilot.brake(); core.wake(); brakes.hidden = true; hold.focus({ preventScroll: true }); tell('He brakes'); }
 
   const core = posing(box, { canvas: hold, scene: over.scene, views: VIEWS, draw: () => stage.draw(), active: () => open, escape: () => close(), zoom: 'control', faces: () => me.W.face - pilot.face, track: C => new Tracking(C, () => pilot.live(), () => me.W.mode === 'feet' && !!me.W.stride) }); over.main.camera = core.view.camera; pilot.desk = core;
-  const doll = me.shown.twin(), white = ghost(me.shown), cloud = foe && new Cloud(foe.shown), ground = grid([.3, .34, .36]); white.group.matrixAutoUpdate = false; over.scene.add(ground, doll.group, white.group); if (cloud) over.scene.add(cloud.group); core.take(doll); me.wounds?.figures.push(doll); box.querySelector('#cm-close').addEventListener('click', () => close());
+  const doll = me.shown.twin(), white = ghost(me.shown), cloud = foe && new Cloud(foe.shown), ground = grid([.3, .34, .36]); white.group.matrixAutoUpdate = false; over.scene.add(ground, doll.group, white.group); if (cloud) over.scene.add(cloud.group); core.take(doll, me.W.whole); me.wounds?.figures.push(doll); box.querySelector('#cm-close').addEventListener('click', () => close());
   go.addEventListener('click', execute); brakes.addEventListener('click', brake); speeds.addEventListener('click', e => { if (e.detail) hold.focus({ preventScroll: true }); });
   const enter = e => { if (e.key !== 'Enter' || e.repeat || !open || talking() || e.target.closest?.('button:not([role=radio]), select, input')) return; e.preventDefault(); execute(); }; document.addEventListener('keydown', enter);
 
@@ -54,8 +54,8 @@ export async function controlMode(main, { stage, pilot, me, foe, wear, closed, t
     const { part, face } = pilot, [x, z] = me.W.spot(part); white.group.matrix.makeRotationY(-face * RAD).multiply(shift.makeTranslation(-x, 0, -z)); white.group.matrixWorldNeedsUpdate = true; wear({ shown: white, W: me.W }, me.W.flat(me.W.pose(part))); frame.makeRotationY(-face * RAD).multiply(shift.makeTranslation(-x, -me.W.height(part), -z));      // he stands on the flat grid here, as his next pose does, and his opponent as much higher or lower as he is
     at.set(x - from[0], 0, z - from[1]).applyAxisAngle(Y, -face * RAD); ground.from.value.set(at.x, at.z); if (cloud) { const o = foe.W.now.pelvis; cloud.hurt(foe.W.health); cloud.update(frame, core.view.camera.position, foe.W.mode === 'gone' ? Infinity : Math.hypot(o[0] - x, o[2] - z), shapes()); }
   }
-  // His parts in the next pose, as simple shapes (solids.js) in the place where they are. The dots of the opponent that one of them touches turn red.
-  const shapes = () => core.puppet.solids.map(s => ({ p: core.puppet.point(s.j, s.a), q: core.puppet.point(s.j, s.b), r: s.r }));
+  // His parts in the next pose, in the place where they are. The dots of the opponent that one of them touches turn red.
+  const shapes = () => Object.entries(core.puppet.shapes).map(([j, shape]) => ({ shape, at: core.puppet.at[j] }));
   function begin() { open = true; brakes.hidden = !me.W.moves; from = me.W.spot(); box.hidden = false; document.body.dataset.control = ''; over.on = true; pilot.begin(); core.quiet(); core.fresh(); around(); hold.focus({ preventScroll: true }); }
   function close() { if (!open) return; core.quiet(); open = false; box.hidden = true; delete document.body.dataset.control; over.rest(); pilot.close(); closed?.(); }
   return { core, over, white, cloud, whole, pilot, begin, close, execute, brake, lose, get speed() { return speed; }, get bill() { return bill; }, get open() { return open; },

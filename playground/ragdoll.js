@@ -5,8 +5,9 @@
 // limits from rig.js.
 import start from './lib/jolt/jolt-physics.wasm.js';
 import { over } from './ground.js';
+import { felt, trim } from './hulls.js';
 import { JOINTS, ORDER } from './rig.js';
-import { RAD, add, atan2, cos, cross, dot, len, max, min, mix3, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sin, sub, unit } from './turns.js';
+import { RAD, add, atan2, cos, cross, dot, len, max, min, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sin, sub } from './turns.js';
 
 export const ARMS = ['shoulder_l', 'elbow_l', 'shoulder_r', 'elbow_r'];
 const CHAINS = [['shoulder_l', 'elbow_l'], ['shoulder_r', 'elbow_r']];      // what the animation leads by its speed, and what is in the way pushes aside
@@ -74,17 +75,11 @@ function blockOf(rim, down) {
   P.forEach(([x, z], i) => { const [u, w] = P[(i + 1) % P.length]; out.push([[x, 0, z], [u, 0, w], [u, down, w]], [[x, 0, z], [u, down, w], [x, down, z]]); }); return out;
 }
 
-// What is left of a shape above the height `y`, or below it (`side` 1 or -1): the points on that side, and the outline of the cut. `across`: the way that counts as up.
-export function trim(points, y, side, across = [0, 1, 0]) {
-  const high = p => dot(p, across), on = points.filter(p => (high(p) - y) * side >= 0), off = points.filter(p => (high(p) - y) * side < 0), cut = on.flatMap(a => off.map(b => mix3(a, b, (y - high(a)) / (high(b) - high(a))))), rim = new Set(), one = unit(sub([1, 0, 0], scale(across, across[0]))), two = cross(one, across); if (!cut.length) return on;
-  for (let i = 0; i < 16; i++) { const x = cos(i * Math.PI / 8), z = sin(i * Math.PI / 8); const way = add(scale(one, x), scale(two, z)); rim.add(cut.reduce((a, b) => (dot(b, way) > dot(a, way) ? b : a))); } return [...on, ...rim];
-}
-
 export class Ragdoll {
   // Two fighters in one world need a `group` each, or the parts of one would not feel those of the other.
   constructor(world, skeleton, shape, resting, group = 0) {
     const J = this.J = world.J, S = this.S = skeleton; Object.assign(this, { world, shape, group, part: {}, joint: {}, B: world.bodies, live: [...ORDER], health: null, led: {}, leg: null }); this.v = new J.Vec3(); this.w = new J.Vec3(); this.p = new J.RVec3(); this.q = new J.Quat(0, 0, 0, 1);
-    const at = this.at = S.world(resting.turns, resting.pelvis), filter = this.filter = new J.GroupFilterTable(ORDER.length); this.pairs = []; for (let i = 0; i < ORDER.length; i++) for (let k = 0; k < i; k++) if (this.#apart(ORDER[i], ORDER[k], at)) this.pairs.push([i, k]); else filter.DisableCollision(i, k);
+    const at = this.at = S.world(resting.turns, resting.pelvis), filter = this.filter = new J.GroupFilterTable(ORDER.length); this.pairs = felt(S, shape).map(p => p.map(j => ORDER.indexOf(j))); for (let i = 0; i < ORDER.length; i++) for (let k = 0; k < i; k++) if (!this.pairs.some(p => p[0] === i && p[1] === k)) filter.DisableCollision(i, k);      // which parts feel each other
     for (const j of ORDER) this.part[j] = this.#body(j, shape.hull[j], shape.mass[j], at[j]);
     this.mass = ORDER.reduce((s, j) => s + shape.mass[j], 0); for (const j of ORDER) if (JOINTS[j].parent) this.joint[j] = this.#join(j); this.asleep = true;
   }
@@ -102,10 +97,6 @@ export class Ragdoll {
     const G = new J.CollisionGroup(this.filter, this.group, ORDER.indexOf(j)); C.mCollisionGroup = G; C.mFriction = 1; C.mRestitution = .02; C.mLinearDamping = .01; C.mAngularDamping = .25; C.mMaxLinearVelocity = 200; C.mMaxAngularVelocity = 12; C.mAllowSleeping = false; C.mMotionQuality = j === 'elbow_r' || j === 'elbow_l' ? J.EMotionQuality_LinearCast : J.EMotionQuality_Discrete;
     const b = this.B.CreateBody(C); this.world.owner.set(b.GetID().GetIndexAndSequenceNumber(), { doll: this, part: j, blade: hilt !== null }); J.destroy(C); J.destroy(G); return b;
   }
-
-  // Parts that meet at a joint, or that are in each other when he stands, do not feel each other.
-  #apart(a, b, at) { if (JOINTS[a].parent === b || JOINTS[b].parent === a) return false; const P = [a, b].map(j => this.shape.hull[j].map(v => add(at[j].pos, qrot(at[j].quat, v)))), mid = P.map(p => scale(p.reduce(add), 1 / p.length)), ways = [sub(mid[1], mid[0])]; for (let i = 0; i < 90; i++) { const y = 1 - (i + .5) / 45, r = Math.sqrt(1 - y * y), t = i * 2.399963; ways.push([Math.cos(t) * r, y, Math.sin(t) * r]); }
-    return ways.some(w => max(...P[0].map(p => dot(p, w))) < min(...P[1].map(p => dot(p, w)))); }
 
   // The joint `j` between two parts, his own or loose ones, with the limits it has.
   #join(j, A1 = this.part[JOINTS[j].parent], B1 = this.part[j]) {

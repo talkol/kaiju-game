@@ -2,6 +2,7 @@
 // as a thin cloud of dots (section 6 of the brief). The more damaged he is somewhere, the more orange the dots are there, and those that the new pose touches are red. No interface, so the game can use this file as it is.
 import * as THREE from 'three';
 import { cameraProjectionMatrix, float, instancedDynamicBufferAttribute, mix, normalView, positionView, positionViewDirection, smoothstep, uniform, uv, vec3, vec4 } from 'three/tsl';
+import { add, qinv, qrot } from './turns.js';
 
 // `fighter` is loaded (fighter.js). Returns another figure of him, all in white. What of it is in front of the pose that is being made covers it, and what is behind is hidden.
 // Where both are the same, the pose wins: the white one is drawn as if it were BACK metres farther away.
@@ -34,7 +35,7 @@ export class Cloud {
     this.group = new THREE.Sprite(m); this.group.count = this.spots.length; this.group.frustumCulled = false; this.group.raycast = () => {}; this.group.renderOrder = 4;
   }
   // `frame` leads from the arena to the place where the dots are shown, `eye` is the camera there, and `far` how many metres he is away.
-  // `parts`: { p, q, r }, the parts of the pose that is being made, as thick lines from p to q in the place where the dots are shown.
+  // `parts`: { shape, at }, the parts of the pose that is being made (hulls.js), and the place and turn that each of them has where the dots are shown.
   update(frame, eye, far, parts = []) {
     this.fade.value = Math.max(0, Math.min(1, (GONE - far) / (GONE - NEAR))); this.group.visible = this.fade.value > 0; if (!this.group.visible) return; const bones = new Map(), a = this.data.array; this.fighter.group.updateMatrixWorld(true);
     const bone = (o, i) => { let own = bones.get(o); if (!own) bones.set(o, own = []); return own[i] ||= new THREE.Matrix4().multiplyMatrices(frame, M.multiplyMatrices(o.skeleton.bones[i].matrixWorld, o.skeleton.boneInverses[i])).elements; };
@@ -45,9 +46,12 @@ export class Cloud {
   // Which dots lie on or inside one of these parts. They are seen from every side.
   #touch(parts) {
     const a = this.data.array, h = this.hits.array, n = this.spots.length, now = new Uint8Array(n); let some = 0, moved = false;
-    for (const { p, q, r } of parts) {
-      const R = r + TOUCH, ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], l = ux * ux + uy * uy + uz * uz || 1e-9, lo = [0, 1, 2].map(k => Math.min(p[k], q[k]) - R), hi = [0, 1, 2].map(k => Math.max(p[k], q[k]) + R);
-      for (let i = 0; i < n; i++) { if (now[i]) continue; const x = a[i * 4], y = a[i * 4 + 1], z = a[i * 4 + 2]; if (x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] || z < lo[2] || z > hi[2] || this.spots[i].gone) continue; const t = Math.max(0, Math.min(1, ((x - p[0]) * ux + (y - p[1]) * uy + (z - p[2]) * uz) / l)), dx = x - p[0] - ux * t, dy = y - p[1] - uy * t, dz = z - p[2] - uz * t; if (dx * dx + dy * dy + dz * dz < R * R) { now[i] = 1; some++; } }
+    for (const { shape, at: { pos, quat } } of parts) {
+      const R = shape.r + TOUCH, P = shape.around(TOUCH), [mx, my, mz] = add(pos, qrot(quat, shape.mid)), back = qinv(quat);
+      for (let i = 0; i < n; i++) {
+        if (now[i]) continue; const x = a[i * 4], y = a[i * 4 + 1], z = a[i * 4 + 2], dx = x - mx, dy = y - my, dz = z - mz; if (dx * dx + dy * dy + dz * dz > R * R || this.spots[i].gone) continue;
+        const [u, v, w] = qrot(back, [x - pos[0], y - pos[1], z - pos[2]]); let k = 0; while (k < P.length && P[k] * u + P[k + 1] * v + P[k + 2] * w <= P[k + 3]) k += 4; if (k >= P.length) { now[i] = 1; some++; }
+      }
     }
     for (let i = 0; i < n; i++) { if (now[i]) a[i * 4 + 3] = 1; if (h[i] !== now[i]) { h[i] = now[i]; moved = true; } } this.touched = some; if (moved) this.hits.needsUpdate = true;
   }

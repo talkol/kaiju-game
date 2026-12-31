@@ -164,21 +164,21 @@ export function posing(main, host) {
   // ---- The picture. Nothing is worked out or drawn while nothing changes.
   let warm = 0, was = 0;
   // Two parts that just touch may part again in the very next picture. What was red stays so for GLOW ms, or it would flicker.
-  const GLOW = 180, lit = new Map(), glow = (list, now) => { for (const t of list) lit.set(t.shapes.join(), { t, now }); for (const [k, v] of lit) if (now - v.now > GLOW || v.now > now) lit.delete(k); return [...lit.values()].map(v => v.t); };
+  const GLOW = 180, lit = new Map(), glow = (list, now) => { for (const t of list) lit.set(t.a + t.b, { t, now }); for (const [k, v] of lit) if (now - v.now > GLOW || v.now > now) lit.delete(k); return [...lit.values()].map(v => v.t); };
   function frame(now, always = false) {      // `always`: something else in the picture may have moved
     if (closed || !puppet || document.hidden) { was = now; return; } const dt = clip((now - was) / 1000, 1 / 240, 1 / 24); was = now; let busy = view.update(now); if (track?.step(dt)) wake(); if (mode().step(dt)) busy = true;
     if (!always && !C.dirty && !busy && warm <= 0) return; warm = C.dirty || busy ? 14 : warm - 1; C.dirty = busy && S.mode === 'joints';      // the first pictures after a change of shaders can be incomplete
     for (const [j, p] of Object.entries(puppet.pose())) { fighter.joints[j].position.fromArray(p.pos); fighter.joints[j].quaternion.fromArray(p.quat); } fighter.group.updateMatrixWorld(true);
     mode().locate(); if (S.mouse && !S.act) { S.hover = mode().under(...S.mouse, false)?.k || null; canvas.style.cursor = S.hover ? 'grab' : ''; } else if (S.act?.kind === 'pose') canvas.style.cursor = 'grabbing';
     const P = S.act?.kind === 'pose' && mode().held(), J = P && $('panel').getBoundingClientRect(); root.classList.toggle('behind', !!P && P[0] > J.left - 40 && P[0] < J.right + 40 && P[1] > J.top - 40 && P[1] < J.bottom + 40);
-    const moving = mode().moving(), touching = moving || S.shapes ? glow(puppet.touching(), now) : []; shapes.update({ all: S.shapes, red: new Set(touching.flatMap(t => t.shapes)) }); host.draw(); mode().draw(moving ? touching : []);
+    const moving = mode().moving(), touching = moving || S.shapes ? glow(puppet.touching(), now) : []; shapes.update({ all: S.shapes, red: new Set(touching.flatMap(t => [t.a, t.b])) }); host.draw(); mode().draw(moving ? touching : []);
   }
 
   dress(); words();
   return { S, C, view, look, pick, change, undo, again, upright, wake, frame, get poser() { return poser; }, get puppet() { return puppet; }, get shapes() { return shapes; }, get track() { return track; }, get shape() { return C.body; },
-    // The fighter who is posed, standing. From here on it works.
-    take(f) {
-      f.pose('standing'); fighter = f; C.body = whole = body(f); poser = new Poser(f.info.poses.standing, C.body); puppet = poser.puppet; S.base = puppet.mark(); S.astray = S.mode === 'joints'; shapes = new Shapes(puppet); host.scene.add(shapes.group); track = host.track?.(C) ?? null;
+    // The fighter who is posed, standing, and his entry in moves.json. From here on it works.
+    take(f, moves) {
+      f.pose('standing'); fighter = f; C.body = whole = body(f, moves); poser = new Poser(f.info.poses.standing, C.body); puppet = poser.puppet; S.base = puppet.mark(); S.astray = S.mode === 'joints'; shapes = new Shapes(puppet); host.scene.add(shapes.group); track = host.track?.(C) ?? null;
       words(); size(); look(angles[0], false, true); watch = new ResizeObserver(size); watch.observe(canvas); on(document, 'visibilitychange', wake);
     },
     // From now on he is without these limbs (body.js, `without`), or whole again with an empty list. What was being done ends, and he can be taken hold of only where he still is.

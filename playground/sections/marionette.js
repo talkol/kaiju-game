@@ -14,10 +14,10 @@ export async function open(main) {
   const P = posing(main, { canvas, scene: stage.scene, draw: () => stage.draw(), resize: () => stage.resize(), active: () => true }), close = () => { closed = true; P.close(); stage.renderer?.setAnimationLoop(null); stage.renderer?.dispose(); delete window.marionette; };
   try { await stage.start({ webgl: new URLSearchParams(location.search).has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
   try {
-    const want = chosen(), tier = TIERS[want.tier] ? want.tier : 'high', people = await Fighter.list(), who = people.find(p => p.id === want.fighter && p.ready) || people.find(p => p.ready), f = await Fighter.load(who.id, tier); if (closed) return close;
-    stage.show(f); stage.set({ tier, backdrop: 'studio', camera: P.view.camera, look: want.look, eye: 'work' }); stage.scene.add(grid()); P.take(f); say('');
+    const want = chosen(), tier = TIERS[want.tier] ? want.tier : 'high', people = await Fighter.list(), who = people.find(p => p.id === want.fighter && p.ready) || people.find(p => p.ready), [f, moves] = await Promise.all([Fighter.load(who.id, tier), Fighter.moves(who.id)]); if (closed) return close;
+    stage.show(f); stage.set({ tier, backdrop: 'studio', camera: P.view.camera, look: want.look, eye: 'work' }); stage.scene.add(grid()); P.take(f, moves); say('');
   } catch (e) { console.error(e); say(`This fighter did not load. ${e.message}`, true); return close; }
   stage.renderer.setAnimationLoop(now => P.frame(now));
-  window.marionette = { upright: P.upright, S: P.S, view: P.view, poser: P.poser, puppet: P.puppet, stage, shapes: P.shapes, look: P.look, pick: P.pick, change: P.change, wake: P.wake, get shape() { return P.shape; } };      // for the tests and the console. `S.shapes = true` draws the simple shapes with which his parts feel each other
+  window.marionette = { upright: P.upright, S: P.S, view: P.view, poser: P.poser, puppet: P.puppet, stage, shapes: P.shapes, look: P.look, pick: P.pick, change: P.change, wake: P.wake, get shape() { return P.shape; } };      // for the tests and the console. `S.shapes = true` draws the shapes with which his parts feel each other
   return close;
 }

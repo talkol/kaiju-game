@@ -12,7 +12,7 @@ export function limbs(C) {
   const { $, S, view, wake } = C, out = $('out'), dots = new Dots(C.main.querySelector('.mr-dots')), dot = new THREE.Vector3(); S.tips = {}; S.rest = 0;
 
   // ---- Where things are on the screen
-  const heart = () => { const P = C.puppet, c = P.solids.filter(c => c.j === 'waist'); return c.length ? c.reduce((m, c) => m.map((v, i) => v + c.a[i] + c.b[i]), [0, 0, 0]).map(v => v / 2 / c.length) : [0, P.rest.neck.pos[1] * .6, 0]; }, grip = k => (k === 'body' ? C.puppet.point('waist', S.heart ||= heart()) : C.poser.tip(k));
+  const heart = () => { const P = C.puppet, c = C.body.solids?.waist ?? []; return c.length ? c.reduce((m, c) => m.map((v, i) => v + c.a[i] + c.b[i]), [0, 0, 0]).map(v => v / 2 / c.length) : [0, P.rest.neck.pos[1] * .6, 0]; }, grip = k => (k === 'body' ? C.puppet.point('waist', S.heart ||= heart()) : C.poser.tip(k));
   // An arm can be aimed as long as he has its upper half. Elbow, knee, foot and head have to be there themselves.
   const has = k => C.there({ elbow: k, knee: k, leg: k.replace('leg', 'ankle') }[PARTS[k].kind] ?? 'pelvis');
   const locate = () => { S.tips = {}; for (const k of NAMES) { if (!has(k)) continue; const pos = grip(k), at = view.onScreen(pos); C.ray(...at); const h = k === 'body' || k === 'head' ? null : C.struck(); S.tips[k] = { pos, at, hidden: !!h && partOf(jointOf(h.object)) !== (PARTS[k].of || k) && h.distance < dot.set(...pos).distanceTo(view.camera.position) - 2 }; } };

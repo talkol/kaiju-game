@@ -1,4 +1,5 @@
 // How a fighter gets a pose in control mode (pilot.js) without a finger: on the same marionette as the player's (poser.js), in the Limbs mode, for the computer's brain (brain.js) and for the tests. No interface and no 3D library, so the game and Node can use this file as it is.
+import { felt } from './hulls.js';
 import { Pilot } from './pilot.js';
 import { Poser } from './poser.js';
 import { Tracking } from './sections/tracking.js';
@@ -18,7 +19,7 @@ export const endsOf = hull => Object.fromEntries(['elbow_l', 'elbow_r'].filter(j
 export const STEPS = 44;
 // One who poses a fighter. `standing` and `shape` are the fighter's, as for Poser.
 export class Hand {
-  constructor(W, standing = W.S.rest, body = W.whole ?? W.body) { const shape = { ...body, ends: body.ends ?? endsOf(body.hull) }, poser = this.poser = new Poser(standing, shape), P = this.pilot = new Pilot(W); this.W = W; this.track = new Tracking({ S: { mode: 'limbs' }, poser, puppet: poser.puppet, fighter: { info: { poses: { standing } } }, body: shape }, () => P.live(), () => W.mode === 'feet' && !!W.stride); P.desk = { puppet: poser.puppet, track: this.track }; this.limb = null; this.left = 0; }
+  constructor(W, standing = W.S.rest, body = W.whole ?? W.body) { const shape = { ...body, ends: body.ends ?? endsOf(body.hull), pairs: body.pairs ?? felt(W.S, body) }, poser = this.poser = new Poser(standing, shape), P = this.pilot = new Pilot(W); this.W = W; this.track = new Tracking({ S: { mode: 'limbs' }, poser, puppet: poser.puppet, fighter: { info: { poses: { standing } } }, body: shape }, () => P.live(), () => W.mode === 'feet' && !!W.stride); P.desk = { puppet: poser.puppet, track: this.track }; this.limb = null; this.left = 0; }
   // From the pose he has now, `f(poser)` says what is to change. All of it at once: this takes 20 to 60 thousandths of a second. The order for execute() of the walker, without the speed.
   make(f) { const { poser: P, track: T, pilot } = this; pilot.begin(); f(P); P.release(); P.settle(); for (let i = 0; i < 3; i++) { P.follow(pilot.live()); P.settle(); } const o = pilot.order(); pilot.close(); return o; }
 

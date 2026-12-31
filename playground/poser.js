@@ -71,12 +71,12 @@ export class Poser {
     // How far his weight may be from the middle of the one foot he stands on, which depends on how broad his feet are.
     const wide = max(0, ...SIDES.map(s => { const x = (P.hull['ankle_' + s] || [[0, 0, 0]]).map(p => p[0]); return (max(...x) - min(...x)) / 2; })); this.wide = wide; this.toes = max(0, ...(P.hull.ankle_l || [[0, 0, 0]]).map(p => p[2])); this.slack = max(1.5, .8 * wide); this.sway = clip(wide, 4, 11); this.apart = hypot(this.home.leg_l.at[0] - this.home.leg_r.at[0], this.home.leg_l.at[2] - this.home.leg_r.at[2]);
     for (const s of SIDES) { const L = this.limb['arm_' + s], h = (P.hull[L.mid] || []).filter(p => p[1] < .85 * L.end[1]); L.thick = max(1, ...h.map(p => hypot(p[0] - L.end[0], p[2] - L.end[2]))); }      // how thick the end of an arm is
-    const skull = P.solids.filter(c => c.j === 'neck'), mean = i => (skull.length ? skull.reduce((n, c) => n + c.a[i] + c.b[i], 0) / 2 / skull.length : i === 2 ? 6 : 0); this.face = [mean(0), mean(1), mix(mean(2), max(mean(2), ...(P.hull.neck || []).map(p => p[2])), .8)];      // a point at the front of his head
-    this.mass = P.solids.map(c => c.r * c.r * (2 * c.half + 4 / 3 * c.r)); this.reset();
+    const solids = ORDER.flatMap(j => (shape.solids?.[j] || []).map(c => ({ j, ...c }))), skull = solids.filter(c => c.j === 'neck'), mean = i => (skull.length ? skull.reduce((n, c) => n + c.a[i] + c.b[i], 0) / 2 / skull.length : i === 2 ? 6 : 0); this.face = [mean(0), mean(1), mix(mean(2), max(mean(2), ...(P.hull.neck || []).map(p => p[2])), .8)];      // a point at the front of his head
+    this.heavy = solids.map(({ j, a, b, r }) => ({ j, at: scale(add(a, b), .5), m: r * r * (len(sub(b, a)) + 4 / 3 * r) })); this.reset();      // where his weight is
   }
 
   reset() {
-    this.puppet.reset(); this.calmly = this.as = false; this.open = new Set(); this.trust = 1; this.went = null; this.heading = 0; this.balance = [0, 0]; this.raised = this.low = this.age = this.late = this.loose = 0; this.tried = 0; this.held = this.fix = this.eased = this.pulled = this.turning = null;
+    this.puppet.reset(); this.calmly = this.as = false; this.open = new Set(); this.trust = 1; this.went = this.hips = null; this.heading = 0; this.balance = [0, 0]; this.raised = this.low = this.age = this.late = this.loose = 0; this.tried = 0; this.held = this.fix = this.eased = this.pulled = this.turning = null;
     // For every part: whether the player has put it somewhere (`set`), where it points (`way`; an arm in the world, a leg from the way he faces) and how far it is stretched (`out`, 0 to 1).
     this.want = { arm_l: { set: false, ...this.home.arm_l }, arm_r: { set: false, ...this.home.arm_r }, leg_l: { set: false, way: [0, -1, 0], out: 1, up: false }, leg_r: { set: false, way: [0, -1, 0], out: 1, up: false }, body: { set: false, yaw: 0, pitch: 0, out: 1, base: null }, head: { set: false, yaw: 0, pitch: 0 }, ...Object.fromEntries(SIDES.flatMap(s => [['elbow_' + s, { set: false, round: 0, along: false }], ['knee_' + s, { set: false, round: 0, sink: 0, toe: 0, along: false }]])) };      // `round`: how far an elbow or a knee is turned round the line to the hand or foot, away from where it would go by itself. `along`: its arm or leg was only put somewhere because it was pulled
     this.now = null; this.#follow(1, true); return this;
@@ -257,7 +257,7 @@ export class Poser {
     this.#steady(); if (easing) this.age = this.late = 0; else if (this.low > -1 || ++this.late > 80) this.age++;      // not while part of him is in the ground
     // Never faster than his joints could plausibly go, a little behind what is asked, and at rest after a while, whatever still pushes.
     // When he wants to go back and forth between two answers, each step counts for less until that stops.
-    const way = ORDER.map((j, i) => sub(P.at[j].pos, spots[i])), far = max(...way.map(len)); let same = 0; if (this.went) way.forEach((v, i) => { same += dot(v, this.went[i]); }); this.trust = same < 0 ? max(.1, this.trust * .55) : min(1, this.trust * 1.12); this.went = way;
+    const way = ORDER.map((j, i) => sub(P.at[j].pos, spots[i])), far = max(...way.map(len)); let same = 0; if (this.went) way.forEach((v, i) => { same += dot(v, this.went[i]); }); this.trust = same < 0 ? max(touch ? .05 : .1, this.trust * .55) : min(1, this.trust * (touch ? 1.05 : 1.12)); this.went = way;
     const k = min(SMOOTH * this.trust, most * dt * 60 / max(1e-6, far)) * (this.age > SETTLE ? .86 ** (this.age - SETTLE) : 1);
     const go = { pos: P.pos, face: P.face, s: { ...P.s } }; let some = k; for (let i = 0; i < 12 && some < 1; i++) {
       P.pos = blend(was.pos, go.pos, some); P.face = mix(was.face, go.face, i < 2 ? max(some, .5) : some); for (const j of ORDER) { const a = was.s[j], b = go.s[j]; P.s[j] = b.q ? { q: qmul(a.q, part(qmul(qinv(a.q), b.q), some)) } : { bend: mix(a.bend, b.bend, some), twist: mix(a.twist, b.twist, some) }; }
@@ -335,7 +335,7 @@ export class Poser {
       const to = blend([low[0], low[1] + n.lift, low[2]], air, soft(n.up)), v = sub(to, hip), far = len(v); let lo = 0, hi = L.most; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (L.reach(m) > far) lo = m; else hi = m; } const { up, by } = put(L, Qp, unit(v), lo, n.round + over(front - face) * (1 - soft(n.up))), shin = qmul(qmul(up, P.straight[L.mid]), about(X, s[L.mid].bend * RAD));
       const flat = about(Y, (face + this.home[k].yaw + n.toe + (F.feet['ankle_' + f]?.turn || 0)) * RAD), still = n.up < .02 && n.lift < .05; s['ankle_' + f] = { q: own('ankle_' + f, part(qmul(qinv(qmul(shin, R['ankle_' + f].quat)), flat), 1 - high * soft(n.up))) }; planted['ankle_' + f] = still ? { pos: low, quat: flat } : null; if (!still) points.push({ j: 'ankle_' + f, local: [0, 0, 0], to: add(to, by), weight: 2 });
     }
-    const raw = Object.fromEntries(ORDER.map(j => [j, { ...s[j] }])), now = P.s; P.s = s; P.clamp(); const can = P.s; P.s = now;      // ask only for what his joints can do
+    this.hips = pos; const raw = Object.fromEntries(ORDER.map(j => [j, { ...s[j] }])), now = P.s; P.s = s; P.clamp(); const can = P.s; P.s = now;      // ask only for what his joints can do
     return { start: { pos, face: P.face, s: can }, raw, points, feet: planted, face: front };
   }
 
@@ -345,11 +345,14 @@ export class Poser {
     let low = 0; for (const j of ORDER) for (const p of this.puppet.hull[j] || []) low = min(low, this.puppet.point(j, p)[1]); this.low = low; this.raised = min(16, this.raised * .985 + (low < -.6 ? min(4, -low) * .12 : 0));      // whatever else is in the ground: his hips come up
     let d = this.#tilt(); if (this.eased) { const v = turnY([this.eased.lean[0], 0, this.eased.lean[1]], this.now.face); d = [d[0] - v[0], d[1] - v[2]]; }      // how far a pulled pose leans is what the player wanted
     const one = SIDES.filter(f => this.now['leg_' + f].up < .5).length === 1, far = hypot(...d), slack = one ? this.slack : 4; const fading = this.eased && !this.fix;      // a pulled pose that is given back: his balance waits until it is gone
-    for (const i of [0, 1]) { const push = far > slack && !fading ? d[i] * (1 - slack / far) : 0; this.balance[i] = clip((this.balance[i] + push * .12) * (push ? 1 : .95), -14, 14); } this.off = max(0, far - slack);
+    for (const i of [0, 1]) { let push = far > slack && !fading ? d[i] * (1 - slack / far) : 0;
+      // The leg he stands on does not always let his hips go there. Then it does not ask for more, or a raised leg would be aimed from a place where his hips never get to.
+      const lag = push && this.hips ? (this.hips[2 * i] - this.puppet.pos[2 * i]) * Math.sign(push) : 0; if (lag > 2) push = -Math.sign(push) * max(0, lag - 4);
+      this.balance[i] = clip((this.balance[i] + push * .12) * (push ? 1 : .95), -14, 14); } this.off = max(0, far - slack);
   }
   // From the middle of his weight to the nearest place above his feet.
   #tilt() {
-    const P = this.puppet, c = [0, 0]; let sum = 0; P.solids.forEach((v, i) => { const p = P.point(v.j, scale(add(v.a, v.b), .5)), m = this.mass[i]; c[0] += p[0] * m; c[1] += p[2] * m; sum += m; }); c[0] /= sum; c[1] /= sum; this.weight = c;
+    const P = this.puppet, c = [0, 0]; let sum = 0; this.heavy.forEach(({ j, at, m }) => { const p = P.point(j, at); c[0] += p[0] * m; c[1] += p[2] * m; sum += m; }); c[0] /= sum; c[1] /= sum; this.weight = c;
     const on = SIDES.filter(f => this.now['leg_' + f].up < .5).map(f => P.point('ankle_' + f, [0, 0, 4])).map(p => [p[0], p[2]]); let near = c; if (on.length === 1) near = on[0]; else if (on.length === 2) { const u = [on[1][0] - on[0][0], on[1][1] - on[0][1]], l = u[0] * u[0] + u[1] * u[1] || 1, t = clip(((c[0] - on[0][0]) * u[0] + (c[1] - on[0][1]) * u[1]) / l, .12, .88); near = [on[0][0] + u[0] * t, on[0][1] + u[1] * t]; }
     return [near[0] - c[0], near[1] - c[1]];
   }
