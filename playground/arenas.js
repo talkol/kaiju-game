@@ -4,15 +4,18 @@
 //   backdrop  its name in stage.js
 //   lost      what becomes of someone who falls over the edge, if it is no chasm
 //   awake     for how many milliseconds the picture goes on when nobody moves, if not for 20 seconds. Then it rests, to save the battery
+// Where a plan has no BUILDINGS, helicopters circle the fight (flight.js).
 //   card      its picture in the menu, arenas/<id>.jpg
 import * as city from './arena-plan.js';
 import * as desert from './desert-plan.js';
 import * as beach from './beach-plan.js';
+import * as cliff from './cliff-plan.js';
 
 export const ARENAS = [
   { id: 'city', name: 'City', backdrop: 'arena', plan: city, says: 'in the city' },
-  { id: 'desert', name: 'Desert', backdrop: 'desert', plan: desert, says: 'in the desert' },
+  { id: 'desert', name: 'Desert', backdrop: 'desert', plan: desert, says: 'in the desert', awake: 180000 },
   { id: 'beach', name: 'Beach', backdrop: 'beach', plan: beach, says: 'on the beach', lost: 'sank into the deep', awake: 180000 },
+  { id: 'cliff', name: 'Cliff', backdrop: 'cliff', plan: cliff, says: 'on the cliff', lost: 'went over the cliff', awake: 180000 },
 ];
 export const arenaOf = id => ARENAS.find(a => a.id === id) || ARENAS[0];
 // What the physics and the walker need to know of the ground (ring.js).

@@ -8,9 +8,9 @@ import { NAMES, TRUNK } from './ears.js'; import { mixOf } from './tune.js'; imp
 
 const LIMB = { leg_l: 'knee_l', leg_r: 'knee_r', arm_l: 'elbow_l', arm_r: 'elbow_r', trunk: 'waist' };
 // Which setting of the player (tune.js) a sound belongs to.
-const LAYER = Object.fromEntries(Object.entries({ move: 'oil', valves: 'surge valve clunk', steel: 'strain', pump: 'pump', hum: 'hum', steps: 'step toe hit blow boom wade plunge rush shingle sand thud pour', grunt: 'grunt', growl: 'growl', roar: 'roar moan', breath: 'inhale exhale', hide: 'sinew' }).flatMap(([l, s]) => s.split(' ').map(q => [q, l])));
+const LAYER = Object.fromEntries(Object.entries({ move: 'oil', valves: 'surge valve clunk', steel: 'strain', pump: 'pump', hum: 'hum', steps: 'step toe hit blow boom wade plunge rush shingle sand thud pour brush rustle', grunt: 'grunt', growl: 'growl', roar: 'roar moan', breath: 'inhale exhale', hide: 'sinew' }).flatMap(([l, s]) => s.split(' ').map(q => [q, l])));
 // What loose ground adds: under a foot, when all of him falls, and when something is drawn through it. The sounds of a place are only there in that arena.
-const GROUND = { desert: { step: 'sand', fall: 'thud', rub: 'pour', much: .9 }, beach: { step: 'shingle' } };
+const GROUND = { desert: { step: 'sand', fall: 'thud', rub: 'pour', much: .9 }, beach: { step: 'shingle' }, cliff: { step: 'brush', rub: 'rustle', much: .7 } };
 const rise = (v, from, to) => within((v - from) / (to - from), 0, 1);
 
 class Cast {

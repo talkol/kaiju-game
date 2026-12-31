@@ -52,7 +52,7 @@ export class Ears {
 
   #body(at, was, dt, out) {
     const y = at.pelvis.pos[1], v = (y - was.pelvis.pos[1]) / dt; const soft = 1 - exp(-dt / .08), n = (at.neck.pos[1] - was.neck.pos[1]) / dt; this.sink += (v - this.sink) * soft; this.nod += (n - this.nod) * soft; const high = y / this.tall; this.low = min(this.low, high) + (high > this.low ? dt * .04 : 0);
-    out.down = high < .55; out.rising = this.sink > 1.2 && this.low < .6 && high < .97; const tilt = Math.acos(within(qrot(at.pelvis.quat, [0, 1, 0])[1], -1, 1)) / RAD;      // a walk also bobs up and down, so he only falls when he tips over or goes far down
+    out.down = high < .55; out.rising = this.sink > 1.2 && this.low < .74 && high < .97; const tilt = Math.acos(within(qrot(at.pelvis.quat, [0, 1, 0])[1], -1, 1)) / RAD;      // a walk also bobs up and down, so he only falls when he tips over or goes far down
     if (!this.falling && (this.sink < -6 && high < .72 || this.nod < -9 && tilt > 32)) { this.falling = true; out.falling = true; } else if (this.falling && this.sink > -1.5 && this.nod > -2) this.falling = false; out.speed = hypot(at.pelvis.pos[0] - was.pelvis.pos[0], at.pelvis.pos[2] - was.pelvis.pos[2]) / dt; out.sink = this.sink; out.high = high;
   }
 

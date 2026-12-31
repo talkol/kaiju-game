@@ -13,7 +13,7 @@ export class Bank {
     const x = buffer.getChannelData(0); let top = 0, zero = 0; for (let i = 0; i < Math.min(x.length, buffer.sampleRate * .15); i++) if (Math.abs(x[i]) > top) { top = Math.abs(x[i]); zero = i; } this.sets[name] = { buffer, zero: zero / buffer.sampleRate, sounds: F.sounds };
   }
   // Which sounds there are by a name: his own come before the shared ones, and last those of a single arena.
-  find(kind, sound) { for (const s of [kind, 'shared', 'beach', 'desert']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
+  find(kind, sound) { for (const s of [kind, 'shared', 'beach', 'desert', 'cliff', 'air']) { const S = this.sets[s], f = S?.sounds[sound]; if (f) return { buffer: S.buffer, ring: f.ring, at: f.at, zero: S.zero }; } return null; }
 }
 
 // The echo of a city: single slaps from the fronts of houses, then a tail in which the deep notes hang longest.
@@ -63,6 +63,6 @@ export class Mixer {
   #quiet(key, l, when, now = false) { if (l.quiet === null) { l.quiet = when; l.set = {}; l.g.gain.setTargetAtTime(0, when, .07); } if (now || when - l.quiet > 1.5) { l.src.stop(when + (now ? .4 : 0)); this.loops.delete(key); l.src.onended = () => l.g.disconnect(); } }
   // Everything that goes on stops, and what has begun rings out.
   hush(when) { for (const [key, l] of this.loops) this.#quiet(key, l, when); }
-  // What is heard all around, whoever is there: { wind: { loud, at } … }. Without `at` it comes from everywhere.
-  around(all, when) { for (const [sound, { loud, at = null, dull = 0 }] of Object.entries(all)) if (loud > 0) this.#loop('around-' + sound, { sound, loud, pace: 1, dull, at }, 'shared', when); else { const l = this.loops.get('around-' + sound); if (l) this.#quiet('around-' + sound, l, when); } }
+  // What is heard all around, whoever is there: { wind: { loud, at } … }. Without `at` it comes from everywhere. With `sound` the name only tells two of the same apart.
+  around(all, when) { for (const [name, { sound = name, loud, at = null, dull = 0, pace = 1 }] of Object.entries(all)) if (loud > 0) this.#loop('around-' + name, { sound, loud, pace, dull, at }, 'shared', when); else { const l = this.loops.get('around-' + name); if (l) this.#quiet('around-' + name, l, when); } }
 }

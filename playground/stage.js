@@ -14,6 +14,7 @@ import { Overlay } from './overlay.js';
 import * as City from './arena.js';
 import { DAY, Desert } from './desert.js';
 import { GROUND, RAINY, Beach } from './beach.js';
+import { NOON, Cliff } from './cliff.js';
 import { hear } from './sound.js';
 
 const SUN = new THREE.Vector3(-.88, .37, .26).normalize();      // where the sun stands, in both backdrops
@@ -36,16 +37,18 @@ const BACKDROPS = {
   arena: { ...City.DAWN, make: City.Arena, light: City.LIGHT, reach: City.REACH, middle: City.MIDDLE, air: City.hazed },      // the ruined city (arena.js)
   desert: { ...DAY, make: Desert },                             // open sand with hills (desert.js)
   beach: { ...RAINY, make: Beach },                              // a bay with a street, sand and water (beach.js). `fog`: what lies before everything, if it is more than one colour: here also what the water does to what is in it. `behind`: the sky as it is seen, with mist before it. `soft`: how wide the edges of shadows are under a covered sky, in metres
+  cliff: { ...NOON, make: Cliff },                               // a jungle on a tall rock in the sea (cliff.js)
 };
 
 // Shadow edges. Both compare many points round the one that counts, turned a little differently for every pixel.
 // `reach` is half of what the map covers in metres: one number, or two where it is wider than high.
-const shadowEdge = ({ edge, samples, soft = 0 }, span, reach = REACH) => Fn(({ depthTexture, shadowCoord, shadow }) => {
+const shadowEdge = ({ edge, samples: most, soft = 0 }, span, reach = REACH) => Fn(({ depthTexture, shadowCoord, shadow }, builder) => {
+  const leafy = builder.material?.userData.leafy;               // leaves, thousands of them behind each other: five points are enough, nobody sees more on them
   const at = (uv, lift = 0) => texture(depthTexture, uv).compare(shadowCoord.z.sub(lift)), turn = interleavedGradientNoise(screenCoordinate.xy).mul(Math.PI * 2);
-  if (edge === 'hard' && !soft) return at(shadowCoord.xy); if (soft) samples = Math.max(samples, 6);
+  if (edge === 'hard' && !soft) return at(shadowCoord.xy); const samples = leafy ? Math.min(5, most) : soft ? Math.max(most, 6) : most;
   const over = m => (Array.isArray(reach) ? m.div(vec2(2 * reach[0], 2 * reach[1])) : m.div(2 * reach));
   let wide = float(soft || .22);                          // soft: 22 cm everywhere
-  if (edge === 'contact') {                                      // contact: as wide as the sun makes it at this distance from what casts the shadow
+  if (edge === 'contact' && !leafy) {                                      // contact: as wide as the sun makes it at this distance from what casts the shadow
     const size = shadow.mapSize.x, blockers = float(0).toVar(), found = float(0).toVar();
     for (let i = 0; i < 12; i++) {
       const p = shadowCoord.xy.add(over(vogelDiskSample(i, 12, turn).mul(soft * 1.5 || 1.6))).mul(size), z = texture(depthTexture).load(p.toIVec2()).r, near = z.lessThan(shadowCoord.z.sub(1.5 / span));

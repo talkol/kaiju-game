@@ -23,7 +23,7 @@ export class Tape {
     if (n % BLOCK === 0 && n - this.keep > BLOCK) this.#drop(Math.floor((n - this.keep) / BLOCK));
   }
   // What is older than needed goes. What lasts stays, or nobody would know how things looked later.
-  #drop(b) { this.first = b * BLOCK; for (const T of this.tracks) for (let i = b - 1; i >= 0 && T[i]; i--) T[i] = undefined; this.notes = this.notes.filter(n => n.lasts || n.t >= this.first); this.moments = this.moments.filter(m => m.t >= this.first); this.gaps = this.gaps.filter(g => g[1] > this.first); }
+  #drop(b) { this.first = b * BLOCK; for (const T of this.tracks) for (let i = b - 1; i >= 0 && T[i]; i--) T[i] = undefined; this.notes = this.notes.filter(n => n.lasts || n.t >= this.first); this.moments = this.moments.filter(m => m.t >= this.first); this.gaps = this.gaps.filter(g => g[1] > this.first); for (const P of this.pieces.values()) { let k = 0; while (k < P.t.length - 1 && P.t[k + 1] <= this.first) k++; if (k) { P.t.splice(0, k); P.at.splice(0, k); } } }
 
   // Something that can be seen or heard happens now. `lasts`: it changes how things look from then on.
   note(what, args = [], lasts = false) { this.notes.push({ t: this.now + 1, what, args, lasts }); }
