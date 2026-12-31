@@ -1,6 +1,7 @@
 // The tape of a fight, and what plays it again (section 6 of the brief, "Instant replays"). After every step of the simulation the tape takes down how everybody stands and where cut-off limbs lie. Whatever else can be
 // seen or heard, such as sparks, wounds and houses that break, is noted as a call with its arguments. So a replay works nothing out again: it cannot hurt anybody and cannot end in another way.
 // No interface and no 3D library, so the game and Node can use this file as it is. sections/view-mode.js records and plays.
+import { breakAt } from './damage.js';
 import { ORDER } from './rig.js';
 import { add, blend, ease, hypot, max, min, qmix, qrot, sqrt, wrap } from './turns.js';
 
@@ -76,7 +77,7 @@ export class Replay {
 // `what` and `d` are what the ring tells of the walker `W`, who is number `i`. `other`: the number of the one he struck.
 export function moment(what, d, W, i, other) {
   const kind = what; if (what === 'blow') { const much = min(2.2, sqrt(d.energy / 300)) + (d.out ? 1 : 0); return much > .35 ? { kind, at: [d.x, d.y, d.z], who: other, by: i, much, long: .3 } : null; }
-  if (what === 'cut') { const A = W.doll.at[d.snap.joint]; return { kind, at: add(A.pos, qrot(A.quat, [0, d.snap.y, 0])), who: i, by: 1 - i, much: 3.5, long: 1.2 }; }
+  if (what === 'cut') { const A = W.doll.at[d.snap.joint]; return { kind, at: add(A.pos, qrot(A.quat, breakAt(d.snap))), who: i, by: 1 - i, much: 3.5, long: 1.2 }; }
   if (what === 'dead') return { kind, at: [W.now.pelvis[0], W.now.pelvis[1] + 14, W.now.pelvis[2]], who: i, by: 1 - i, much: 3, long: 2 };
   if (what === 'fall') return { kind, at: [...W.now.pelvis], who: i, by: 1 - i, much: 1.1, long: 1.5 };
   return null;

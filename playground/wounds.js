@@ -7,6 +7,7 @@
 //   Cuts     sort the triangles of his mesh: his own come first, and what came off behind them. So nothing is copied, and every figure of him loses the same limb
 import * as THREE from 'three';
 import { Fn, If, Loop, abs, attribute, cos, cross, dFdx, dFdy, dot, float, fract, hash, int, materialMetalness, materialNormal, materialRoughness, max, min, mix, normalGeometry, normalView, normalViewGeometry, normalize, positionGeometry, positionLocal, positionView, select, sign, sin, smoothstep, texture, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
+import { beyond, breakAt } from './damage.js';
 import { JOINTS } from './rig.js';
 
 const SOFT = 6;      // blows that a Kaiju's skin gives way to at the same time
@@ -142,7 +143,7 @@ export class Wounds {
     const k = this.gashes.at(-1); if (k === undefined || this.clock - this.last > SOON) return false; const a = this.at[k], q = this.plane[k]; if (c.distanceTo(a) > a.w * 1.2 + 1) return false; a.w = Math.min(a.w * 1.2, 9); q.w = Math.min(q.w * 1.25, 2.2); this.last = -9; this.#mark(s, js, new THREE.Vector3(a.x, a.y, a.z), a.w * 1.25, d => [(1 - d) * .15, 0, this.steel ? 0 : (1 - d) * .2, 0], 1); return true;
   }
   // What carries a place of his now, `p` as the joint `j` sees it: that joint, or the same one of the piece that was cut off with it.
-  holder(j, p) { return (this.pieces.find(({ snap: c }) => c.gone.includes(j) || (c.joint === j && (p.y - c.y) * c.up > 0)) ?? this.shown).joints[j]; }
+  holder(j, p) { return (this.pieces.find(({ snap: c }) => c.gone.includes(j) || (c.joint === j && beyond(c, p.toArray()))) ?? this.shown).joints[j]; }
   // A cut opens: `long` metres to each side of `c`, `wide` to each side of its middle, `flat` the way across it, `depth` below 1 for a shallow one. When there is no room for one more, the shortest gives way.
   #open(s, js, c, way, flat, long, wide, hard, down, far, depth = 1) {
     let k = this.next; if (this.gashes.length < GASHES) this.next++; else k = this.at.reduce((b, a, i) => (a.w < this.at[b].w ? i : b), 0); if (!this.gashes.includes(k)) this.gashes.push(k); this.at[k].set(c.x, c.y, c.z, long); this.plane[k].set(flat.x, flat.y, flat.z, wide); this.depth[k].x = depth; if (this.steel) { const run = new THREE.Vector3().crossVectors(flat, way).normalize(); this.run[k].set(run.x, run.y, run.z, 0); this.depth[k].set(depth > 1 ? 1 : 0, 1, Math.abs(c.x * .37 + c.y * .61 + c.z * .23) % 1, depth > 1 ? 1.7 : Math.min(1.7, .55 + wide * .9)); } this.many.value = Math.max(this.many.value, k + 1); this.heat.value = 1; this.last = this.clock; this.gashes.push(...this.gashes.splice(this.gashes.indexOf(k), 1));
@@ -174,19 +175,21 @@ export class Wounds {
   #remember(h, { s, c, out }, torn) { const to = s.to[h.joint].own, at = c.clone().applyMatrix4(to), away = out.clone().transformDirection(to), old = this.bad.find(b => b.joint === h.joint && b.at.distanceTo(at) < 5); if (old) old.much += h.harm; else this.bad.push({ joint: h.joint, at, out: away, much: h.harm, cut: h.type !== 'blunt' || (this.steel && torn), next: 0 }); this.bad.sort((a, b) => b.much - a.much); this.bad.length = Math.min(this.bad.length, 6); }
 
   // ---- A limb comes off
-  // `snap` says where (damage.js, ring.js). The triangles beyond it go to the end of the list, and the piece is a figure of its own that only draws those.
+  // `snap` says where (damage.js, ring.js). All of this is worked out with the joint turned so that the cut is level (`own`), and `level` turns it back. The triangles beyond it go to the end of the list, and the piece is a figure of its own that only draws those.
   cut(snap) {
-    const { joint: j, y, up, gone } = snap, piece = this.shown.twin(), all = [], drop = []; piece.group.traverse(o => { if (o.isSprite) drop.push(o); }); for (const o of drop) o.removeFromParent();
+    const { joint: j, y, up, gone, across = [0, 1, 0] } = snap, level = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...across).normalize()), flat = new THREE.Matrix4().makeRotationFromQuaternion(level.clone().invert()), piece = this.shown.twin(), all = [], drop = [];
+    // The torn ends of earlier cuts: those on what comes off now go with it, and all others stay on him.
+    const goes = o => { const c = this.cuts[o.userData.end]; return !!c && (gone.includes(c.joint) || (c.joint === j && beyond(snap, breakAt(c)))); }; piece.group.traverse(o => { if (o.isSprite || (o.userData.end !== undefined && !goes(o))) drop.push(o); }); for (const o of drop) o.removeFromParent(); for (const F of this.figures) F.group.traverse(o => { if (goes(o)) o.visible = false; });
     for (const s of this.skins) {
-      const v = new THREE.Vector3(), own = s.to[j].own, me = s.names.indexOf(j), lost = new Uint8Array(s.names.length); for (const k of gone) lost[s.names.indexOf(k)] = 1; const far = new Float32Array(s.owner.length).fill(-1e3), P = s.g.attributes.position; for (const i of s.by[j]) { v.fromBufferAttribute(P, i).applyMatrix4(own); far[i] = (v.y - y) * up + JAG * rag(v); }
+      const v = new THREE.Vector3(), own = flat.clone().multiply(s.to[j].own), me = s.names.indexOf(j), lost = new Uint8Array(s.names.length); for (const k of gone) lost[s.names.indexOf(k)] = 1; const far = new Float32Array(s.owner.length).fill(-1e3), P = s.g.attributes.position; for (const i of s.by[j]) { v.fromBufferAttribute(P, i).applyMatrix4(own); far[i] = (v.y - y) * up + JAG * rag(v); }
       const ix = s.g.index.array, mine = [], theirs = [], split = [], off = i => lost[s.owner[i]] || (s.owner[i] === me && far[i] > 0); for (let t = 0; t < s.kept; t += 3) { const n = off(ix[t]) + off(ix[t + 1]) + off(ix[t + 2]); if (n === 0 || n === 3 || ![ix[t], ix[t + 1], ix[t + 2]].every(i => s.owner[i] === me)) (n > 1 ? theirs : mine).push(ix[t], ix[t + 1], ix[t + 2]); else split.push(ix[t], ix[t + 1], ix[t + 2]); }
       const was = s.kept; ix.set(mine, 0); ix.set(theirs, mine.length); ix.set(split, mine.length + theirs.length); s.kept = mine.length; s.g.index.needsUpdate = true; s.g.setDrawRange(0, s.kept); const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(s.g.attributes)) g.setAttribute(k, a); g.setIndex(s.g.index); g.setDrawRange(s.kept, theirs.length); all.push(g); const [a, b] = this.#split(s, split, i => (v.set(...i).applyMatrix4(own), (v.y - y) * up + JAG * rag(v)));
       const skin = piece.skins.find(o => o.name === s.o.name); if (skin) { skin.geometry = g; skin.visible = theirs.length > 0; }
       if (a) for (const F of this.figures) { const o = F === this.shown ? s.o : F.skins.find(q => q.name === s.o.name); if (o) this.ends.push(this.#strip(a, o)); } if (b && skin) this.#strip(b, skin);
-      if (s.o.material.map) { const near = i => s.owner[i] === me && Math.abs(far[i]) < JAG * 3.2, inner = l => { const out = []; for (let t = 0; t < l.length; t += 3) if (near(l[t]) && near(l[t + 1]) && near(l[t + 2])) out.push(l[t], l[t + 2], l[t + 1]); return out; }; this.#close(s, snap, own, far, inner(mine), inner(theirs), piece); }
+      if (s.o.material.map) { const near = i => s.owner[i] === me && Math.abs(far[i]) < JAG * 3.2, inner = l => { const out = []; for (let t = 0; t < l.length; t += 3) if (near(l[t]) && near(l[t + 1]) && near(l[t + 2])) out.push(l[t], l[t + 2], l[t + 1]); return out; }; this.#close(s, snap, own, level, far, inner(mine), inner(theirs), piece); }
     }
-    for (const F of this.figures) for (const k of [j, ...gone]) for (const o of F.joints[k]?.children ?? []) if (o.isSprite && o.visible && (k !== j || (o.position.y - y) * up > 0)) { o.visible = false; this.hidden.push(o); }
-    this.bad = this.bad.filter(b => !gone.includes(b.joint) && (b.joint !== j || (b.at.y - y) * up < 0)); this.bad.unshift({ joint: j, at: new THREE.Vector3(this.middle.x, y, this.middle.y), out: new THREE.Vector3(0, up, 0), much: 1e4, cut: true, next: 0 }); this.cuts.push(snap); this.heat.value = 1; const L = { ...piece, snap, geometries: all, frozen: Object.fromEntries(Object.entries(this.shown.joints).map(([k, o]) => [k, { pos: o.position.clone(), quat: o.quaternion.clone() }])) }; this.pieces.push(L); return L;
+    for (const F of this.figures) for (const k of [j, ...gone]) for (const o of F.joints[k]?.children ?? []) if (o.isSprite && o.visible && (k !== j || beyond(snap, o.position.toArray()))) { o.visible = false; this.hidden.push(o); }
+    this.bad = this.bad.filter(b => !gone.includes(b.joint) && (b.joint !== j || !beyond(snap, b.at.toArray()))); this.bad.unshift({ joint: j, at: new THREE.Vector3(this.middle.x, y, this.middle.y).applyQuaternion(level), out: new THREE.Vector3(0, up, 0).applyQuaternion(level), much: 1e4, cut: true, next: 0 }); this.cuts.push(snap); this.heat.value = 1; const L = { ...piece, snap, geometries: all, frozen: Object.fromEntries(Object.entries(this.shown.joints).map(([k, o]) => [k, { pos: o.position.clone(), quat: o.quaternion.clone() }])) }; this.pieces.push(L); return L;
   }
   // The triangles that the cut goes through, cut in two along a ragged line: a list of points for each side. `far(place)` says on which side a place is. Large ones are divided first, so that the line is fine on every model.
   #split(s, list, far) {
@@ -201,9 +204,9 @@ export class Wounds {
   // A shape of its own from such points, with the same kinds of numbers as his mesh, so that it is drawn in the same way.
   #shape(s, l) { const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(s.g.attributes)) { const from = a.data?.array ?? a.array, b = new THREE.BufferAttribute(new from.constructor(l.length * a.itemSize), a.itemSize, a.normalized); l.forEach((p, i) => { for (let c = 0; c < a.itemSize; c++) b.setComponent(i, c, p[k][c]); }); g.setAttribute(k, b); } return g.setIndex([...l.keys()]); }
   // Draws it on a figure, on the same bones.
-  #strip(g, o) { const m = new THREE.SkinnedMesh(g, o.material); m.bindMode = o.bindMode; m.bind(o.skeleton, o.bindMatrix); m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale); m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.frustumCulled = false; m.raycast = () => {}; o.parent.add(m); return m; }
+  #strip(g, o) { const m = new THREE.SkinnedMesh(g, o.material); m.bindMode = o.bindMode; m.bind(o.skeleton, o.bindMatrix); m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale); m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.frustumCulled = false; m.raycast = () => {}; m.userData.end = this.cuts.length; o.parent.add(m); return m; }
   // The torn ends: a surface that closes the hole on each side, and the inside of the ragged edge.
-  #close(s, { joint: j, y, up }, own, far, mine, theirs, piece) {
+  #close(s, { joint: j, y, up }, own, level, far, mine, theirs, piece) {
     const P = s.g.attributes.position, v = new THREE.Vector3(), ring = []; for (const i of s.by[j]) if (Math.abs(far[i]) < 1.1) { v.fromBufferAttribute(P, i).applyMatrix4(own); ring.push([v.x, v.z]); } if (ring.length < 6) return; const lo = [0, 1].map(k => Math.min(...ring.map(p => p[k]))), hi = [0, 1].map(k => Math.max(...ring.map(p => p[k]))), c = [0, 1].map(k => (lo[k] + hi[k]) / 2), B = 48, wide = new Float32Array(B);
     this.middle = new THREE.Vector2(...c); for (const [x, z] of ring) { const a = Math.atan2(z - c[1], x - c[0]), k = Math.floor((a / (2 * Math.PI) + 1) * B) % B; wide[k] = Math.max(wide[k], Math.hypot(x - c[0], z - c[1])); } for (let n = 0; n < B; n++) for (let k = 0; k < B; k++) if (!wide[k]) wide[k] = Math.max(wide[(k + 1) % B], wide[(k + B - 1) % B]) * .98;
     const mean = wide.reduce((a, b) => a + b) / B, rnd = random(Math.round(Math.abs(y) * 100)), rows = 9, build = (side, inner) => {      // `side`: 1 for the end that stays on him, which looks along `up`, and -1 for that of the piece
@@ -212,7 +215,7 @@ export class Wounds {
       const base = at.length / 3, seen = new Map(); for (const i of inner) { if (!seen.has(i)) { seen.set(i, base + seen.size); v.fromBufferAttribute(P, i).applyMatrix4(own); at.push(v.x, v.y, v.z); const l = Math.hypot(v.x - c[0], v.z - c[1]) || 1; q.push((v.x - c[0]) / l, (v.z - c[1]) / l, mean); } ix.push(seen.get(i)); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('q', new THREE.Float32BufferAttribute(q, 3)); g.setIndex(ix); g.computeVertexNormals(); return g;
     };
-    const put = (g, to) => { const m = new THREE.Mesh(g, this.torn); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {}; to.add(m); this.ends.push(m); }, a = build(1, mine), b = build(-1, theirs); for (const F of this.figures) put(a, F.joints[j]); put(b, piece.joints[j]);
+    const put = (g, to) => { const m = new THREE.Mesh(g, this.torn); m.quaternion.copy(level); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {}; m.userData.end = this.cuts.length; to.add(m); this.ends.push(m); }, a = build(1, mine), b = build(-1, theirs); for (const F of this.figures) put(a, F.joints[j]); put(b, piece.joints[j]);
   }
   // Torn metal with pipes and cables in it, some of them hot.
   #metal() {
@@ -232,7 +235,7 @@ export class Wounds {
     for (const k of L.snap.gone) if (pose[k] && pose[JOINTS[k].parent]) L.joints[k].quaternion.set(...pose[JOINTS[k].parent].quat).invert().multiply(new THREE.Quaternion(...pose[k].quat));
   }
   // Whether a point of his skin is gone, for the dots in control mode (ghost.js). `bone`: the bone that moves it most, `p`: where it is at rest.
-  lost(o, bone, p) { const s = this.skins.find(s => s.o === o); if (!s || !this.cuts.length) return false; const b = o.skeleton.bones[bone], j = b.userData.follows ?? b.name, v = new THREE.Vector3(); return this.cuts.some(c => c.gone.includes(j) || (c.joint === j && (v.copy(p).applyMatrix4(o.bindMatrixInverse).applyMatrix4(s.to[j].own).y - c.y) * c.up > 0)); }
+  lost(o, bone, p) { const s = this.skins.find(s => s.o === o); if (!s || !this.cuts.length) return false; const b = o.skeleton.bones[bone], j = b.userData.follows ?? b.name, v = new THREE.Vector3(); return this.cuts.some(c => c.gone.includes(j) || (c.joint === j && beyond(c, v.copy(p).applyMatrix4(o.bindMatrixInverse).applyMatrix4(s.to[j].own).toArray()))); }
 
   // Hot metal cools down, and flesh swings back.
   tick(dt) { this.clock += dt; if (this.blows?.length) this.#swing(dt); if (this.steel) for (const k of this.gashes) this.depth[k].y *= Math.exp(-dt / 3.2); if (this.heat.value > .002) this.heat.value *= Math.exp(-dt / 2.4); }

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Stage } from '../stage.js';
 import * as Fighter from '../fighter.js';
 import { arenaOf, groundOf } from '../arenas.js';
+import { breakAt, breakOut } from '../damage.js';
 import { TIERS } from '../tiers.js';
 import { chosen } from '../chosen.js';
 import { DIFFICULTIES } from '../difficulty.js';
@@ -55,7 +56,8 @@ export async function openView(main, mode) {
   main.innerHTML = page(mode, place) + (mode.control ? DIALOG : mode.watch ? PAGE : ''); const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen() }; if (!TIERS[S.tier]) S.tier = 'high';
   const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); }, tell = text => { if ($('say').textContent !== text) $('say').textContent = text; };
   const canvas = $('picture'), stage = new Stage(canvas), houses = stage.houses = new Houses(plan.BUILDINGS), view = new WalkView(houses.solids, land, { water: plan.WATER, open: plan.open }), cinema = new Cinema(view.camera, houses.solids, { level: land, inside: plan.inside, water: plan.DRY }); const cast = mode.cast(S, plan).map(m => ({ ...m, W: null, K: null, shown: null, see: null })), me = cast[0], fight = cast.length > 1; let closed = false, W = null, ring = null, until = 0, last = 0, spare = 0, seen = null, control = null, pilot = null, health = null, poses = null, film = false, pace = 1; const wake = (ms = place.awake ?? 20000) => { until = Math.max(until, performance.now() + ms); };
-  const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
+  // The page's own <main> stays when he leaves. Whoever left in a replay found the next fight marked as one, with a Skip that did nothing (Tal, 31 December 2026), so both marks go with this view.
+  const shut = [() => off.abort(), () => { delete main.dataset.replay; delete main.dataset.film; }], close = () => { closed = true; for (const f of shut.reverse()) f(); };
 
   // ---- What the player does
   // All of it goes through his pilot (pilot.js), who also knows what counts while control mode is open.
@@ -144,7 +146,7 @@ export async function openView(main, mode) {
       else if (open) show('burst', 'fluid', { from, power: (cut ? .5 : .2) + hard * .7, colour: colour(m) });
     },
     cut(m, { snap, loose }) {
-      const L = m.wounds?.cut(snap); if (L) { tape.note('cut', [no(m), m.wounds.clock, snap, loose, L.frozen], true); loose.figure = L; stage.scene.add(L.group); m.wounds.place(L, loose.pose()); } const A = m.W.doll.at[snap.joint], q = new THREE.Quaternion(...A.quat), at = new THREE.Vector3(0, snap.y, 0).applyQuaternion(q).add(new THREE.Vector3(...A.pos)).toArray(), out = new THREE.Vector3(0, snap.up, 0).applyQuaternion(q).toArray(), from = { i: no(m), joint: snap.joint, at: new THREE.Vector3(0, snap.y, 0), out: new THREE.Vector3(0, snap.up, 0) };
+      const L = m.wounds?.cut(snap); if (L) { tape.note('cut', [no(m), m.wounds.clock, snap, loose, L.frozen], true); loose.figure = L; stage.scene.add(L.group); m.wounds.place(L, loose.pose()); } const A = m.W.doll.at[snap.joint], q = new THREE.Quaternion(...A.quat), at = new THREE.Vector3(...breakAt(snap)).applyQuaternion(q).add(new THREE.Vector3(...A.pos)).toArray(), out = new THREE.Vector3(...breakOut(snap)).applyQuaternion(q).toArray(), from = { i: no(m), joint: snap.joint, at: new THREE.Vector3(...breakAt(snap)), out: new THREE.Vector3(...breakOut(snap)) };
       if (m.steel) { show('burst', 'fire', { at, out, power: 1.5 }); show('burst', 'sparks', { at, out, power: 2 }); show('burst', 'scrap', { at, out, power: 1.6 }); show('burst', 'spray', { from, power: 1.2 }); show('burst', 'smoke', { from: { ...from, rise: [0, 1.2] }, power: 1.4 }); } else { show('burst', 'fluid', { from, power: 2.4, colour: colour(m) }); show('burst', 'drip', { from, power: 1.8, colour: colour(m) }); }
       show('struck', no(m), { part: snap.joint, at, power: 2.2 }); show('shake', 1); tell(`${his(m) ? 'He loses his' : `${m.name} loses the`} ${limb(snap.part.id)}`); control?.lose();
     },

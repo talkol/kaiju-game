@@ -6,7 +6,7 @@
 import start from './lib/jolt/jolt-physics.wasm.js';
 import { over } from './ground.js';
 import { JOINTS, ORDER } from './rig.js';
-import { RAD, add, atan2, cos, cross, dot, len, max, min, mix3, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sin, sub } from './turns.js';
+import { RAD, add, atan2, cos, cross, dot, len, max, min, mix3, qexp, qinv, qlog, qmul, qnorm, qrot, scale, sin, sub, unit } from './turns.js';
 
 export const ARMS = ['shoulder_l', 'elbow_l', 'shoulder_r', 'elbow_r'];
 const CHAINS = [['shoulder_l', 'elbow_l'], ['shoulder_r', 'elbow_r']];      // what the animation leads by its speed, and what is in the way pushes aside
@@ -74,10 +74,10 @@ function blockOf(rim, down) {
   P.forEach(([x, z], i) => { const [u, w] = P[(i + 1) % P.length]; out.push([[x, 0, z], [u, 0, w], [u, down, w]], [[x, 0, z], [u, down, w], [x, down, z]]); }); return out;
 }
 
-// What is left of a shape above the height `y`, or below it (`side` 1 or -1): the points on that side, and the outline of the cut.
-export function trim(points, y, side) {
-  const on = points.filter(p => (p[1] - y) * side >= 0), off = points.filter(p => (p[1] - y) * side < 0), cut = on.flatMap(a => off.map(b => mix3(a, b, (y - a[1]) / (b[1] - a[1])))), rim = new Set(); if (!cut.length) return on;
-  for (let i = 0; i < 16; i++) { const x = cos(i * Math.PI / 8), z = sin(i * Math.PI / 8); rim.add(cut.reduce((a, b) => (b[0] * x + b[2] * z > a[0] * x + a[2] * z ? b : a))); } return [...on, ...rim];
+// What is left of a shape above the height `y`, or below it (`side` 1 or -1): the points on that side, and the outline of the cut. `across`: the way that counts as up.
+export function trim(points, y, side, across = [0, 1, 0]) {
+  const high = p => dot(p, across), on = points.filter(p => (high(p) - y) * side >= 0), off = points.filter(p => (high(p) - y) * side < 0), cut = on.flatMap(a => off.map(b => mix3(a, b, (y - high(a)) / (high(b) - high(a))))), rim = new Set(), one = unit(sub([1, 0, 0], scale(across, across[0]))), two = cross(one, across); if (!cut.length) return on;
+  for (let i = 0; i < 16; i++) { const x = cos(i * Math.PI / 8), z = sin(i * Math.PI / 8); const way = add(scale(one, x), scale(two, z)); rim.add(cut.reduce((a, b) => (dot(b, way) > dot(a, way) ? b : a))); } return [...on, ...rim];
 }
 
 export class Ragdoll {
@@ -210,8 +210,8 @@ export class Ragdoll {
   }
   // The bone of part `j` breaks at the height `y`, in its own axes. What is left of it stays his and goes on working, and the joints in `gone`, which hang on the other end, are his no longer.
   // `pose` is the one he has. Returns what came off, the broken part first: [{ j, shape, mass, pos, quat, v, w, com }], and `join`, which holds two of them together as before (severed.js).
-  sever(j, y, gone, pose) {
-    const { shape, B } = this, awake = !this.asleep, A = awake ? this.read().at : this.S.world(pose.turns, pose.pelvis), up = JOINTS[j].up ? 1 : -1, [mine, theirs] = [trim(shape.hull[j], y, -up), trim(shape.hull[j], y, up)], size = p => this.#hull(p).GetVolume(), part = size(theirs) / (size(mine) + size(theirs));
+  sever(j, y, gone, pose, across) {
+    const { shape, B } = this, awake = !this.asleep, A = awake ? this.read().at : this.S.world(pose.turns, pose.pelvis), up = JOINTS[j].up ? 1 : -1, [mine, theirs] = [trim(shape.hull[j], y, -up, across), trim(shape.hull[j], y, up, across)], size = p => this.#hull(p).GetVolume(), part = size(theirs) / (size(mine) + size(theirs));
     const how = k => { const { pos, quat, v = [0, 0, 0], w = [0, 0, 0], mid = pos } = A[k]; return { pos, quat, w, v: add(v, cross(w, sub(pos, mid))) }; }, off = [{ j, points: theirs, mass: shape.mass[j] * part, ...how(j) }, ...gone.map(k => ({ j: k, points: shape.hull[k], mass: shape.mass[k], ...how(k) }))], own = how(j);
     if (awake) for (const k of [j, ...gone]) { this.world.system.RemoveConstraint(this.joint[k].joint); B.RemoveBody(this.part[k].GetID()); } for (const k of [j, ...gone]) { this.joint[k].joint.Release(); delete this.joint[k]; }
     this.#drop(j); this.live = this.live.filter(k => !gone.includes(k)); shape.hull[j] = mine; shape.mass[j] *= 1 - part; for (const k of gone) { shape.hull[k] = [[0, 0, 0]]; shape.mass[k] = 0; if (shape.solids?.[k]) shape.solids[k] = []; } this.mass = this.live.reduce((s, k) => s + shape.mass[k], 0);

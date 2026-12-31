@@ -1,5 +1,6 @@
 // What each of the two has just been told to do, in a mode where one only watches: whenever he executes a pose, a small figure of him in that pose, in thin amber lines, stands above the button for his health (Tal).
 // It stays for two seconds and fades, and for the first half second it is brighter. The next pose takes its place at once, and has two seconds of its own.
+import { beyond } from '../damage.js';
 import { ORDER } from '../rig.js';
 import { add, cross, floor, hypot, max, min, qmul, qrot, scale, sub, turnX, turnY } from '../turns.js';
 import { meshOf } from './health.js';
@@ -45,7 +46,7 @@ export function poseMarks(boxes, people) {
   // His triangles in this pose, as one who looks at him sees them, in metres from his hips.
   function posed({ W, way, shape: { corners, faces } }, { turns }) {
     const H = W.health, at = W.S.world({ ...turns, pelvis: qmul(qmul(turnX(LOOK.down), turnY(way * LOOK.round - W.face)), turns.pelvis) }, [0, 0, 0]), low = [Infinity, Infinity], high = [-Infinity, -Infinity], out = [];
-    const cuts = Object.fromEntries(H.snapped.filter(s => s.up).map(s => [s.joint, s])), gone = ({ j, p }) => H.lost.has(j) || cuts[j] && (p[1] - cuts[j].y) * cuts[j].up > 0, places = corners.map(({ by }) => { if (by.some(gone)) return null; const s = [0, 0, 0]; for (const { j, p, w } of by) { const A = at[j], q = qrot(A.quat, p); for (const k of [0, 1, 2]) s[k] += (A.pos[k] + q[k]) * w; } return s; });
+    const cuts = Object.fromEntries(H.snapped.filter(s => s.up).map(s => [s.joint, s])), gone = ({ j, p }) => H.lost.has(j) || cuts[j] && beyond(cuts[j], p), places = corners.map(({ by }) => { if (by.some(gone)) return null; const s = [0, 0, 0]; for (const { j, p, w } of by) { const A = at[j], q = qrot(A.quat, p); for (const k of [0, 1, 2]) s[k] += (A.pos[k] + q[k]) * w; } return s; });
     for (const { c, both, line } of faces) {
       const v = c.map(i => places[i]); if (v.includes(null)) continue; for (const p of v) for (const k of [0, 1]) { low[k] = min(low[k], p[k]); high[k] = max(high[k], p[k]); }
       const n = cross(sub(v[1], v[0]), sub(v[2], v[0])), l = hypot(...n) || 1, front = both ? Math.abs(n[2]) : n[2]; if (line || front > 0) out.push({ v, z: v[0][2] + v[1][2] + v[2][2], rim: line ? 1 : 1 - front / l });

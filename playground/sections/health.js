@@ -1,6 +1,7 @@
 // The health of all of him, over the whole window: his mesh from the front in an A pose, a red percentage on every limb, and a small circle with a percentage at every joint. Limbs and joints have the colour of their health, from yellow over orange to red. A whole limb is cyan, and every 100 % is green. It opens
 // from the health bar in control mode, and the fight rests meanwhile. A switch at the top right shows the same of his opponent. What he has lost is drawn faintly. The mesh is made from his contact shapes, which are loaded in every tier.
 import { choice, part as label } from '../choice.js';
+import { beyond } from '../damage.js';
 import { cover } from '../dialog.js';
 import { JOINTS, ORDER, upright } from '../rig.js';
 import { add, cross, qinv, qmul, qrot, sub } from '../turns.js';
@@ -59,7 +60,7 @@ export function healthView(main, { me, foe, closed }) {
     const world = (j, p) => add(at[j].pos, qrot(at[j].quat, p)), low = [Infinity, Infinity], high = [-Infinity, -Infinity]; for (const j in mesh) for (const { p } of mesh[j]) for (const q of p) { const v = world(j, q); for (const k of [0, 1]) { low[k] = min(low[k], v[k]); high[k] = max(high[k], v[k]); } } const RINGS = 7;      // metres that the rings on the ground reach down below his feet
     const edge = 14, glow = h < 450 ? 16 : 28, scale = min((w - 2 * edge) / (high[0] - low[0]), (h - edge - glow) / (high[1] - low[1] + RINGS), 11), on = v => [w / 2 + (v[0] - (low[0] + high[0]) / 2) * scale, (h + glow - edge) / 2 - (v[1] - (low[1] - RINGS + high[1]) / 2) * scale];
     // What is gone: everything that hung on a broken bone, and the bone itself from the break on.
-    const gone = new Set(H.lost), cuts = Object.fromEntries(H.snapped.filter(s => s.up).map(s => [s.joint, s])), off = (j, p) => gone.has(j) || (cuts[j] && ((p[0][1] + p[1][1] + p[2][1]) / 3 - cuts[j].y) * cuts[j].up > 0);
+    const gone = new Set(H.lost), cuts = Object.fromEntries(H.snapped.filter(s => s.up).map(s => [s.joint, s])), off = (j, p) => gone.has(j) || (cuts[j] && beyond(cuts[j], [0, 1, 2].map(k => (p[0][k] + p[1][k] + p[2][k]) / 3)));
     const faces = [], sums = {}, face = (v, part, line, off) => { const n = cross(sub(v[1], v[0]), sub(v[2], v[0])), l = hypot(...n); if (!line && !(n[2] > l * .02)) return null; faces.push({ s: v.map(on), z: v[0][2] + v[1][2] + v[2][2], n: line ? [0, 0, .5] : n.map(q => q / l), off, hue: hue(H.bone(part)) }); return n; };
     const stretched = {}; for (const { q, j, part } of skin) (stretched[j] ||= []).push({ part, p: q.map(c => c.reduce((s, e) => add(s, world(e.j, e.p).map(x => x * e.w)), [0, 0, 0])) });
     for (const j in stretched) for (const { p, part, line } of coarser(stretched[j], FINE / scale)) if (!line) face(p, part, false, off(j, p.map(q => qrot(qinv(at[j].quat), sub(q, at[j].pos)))));

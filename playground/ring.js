@@ -1,7 +1,7 @@
 // Two or more fighters in one place. They share the physics, so their bodies feel each other, and to each of them the others are in the way like houses that move.
 // With labels (labels.js) they can also be hurt: this file says who hit what, where and how hard, damage.js what that does to him, ragdoll.js how it weakens him, and severed.js what becomes of what is cut off.
 // No interface and no 3D library, so the game and Node can use this file as it is.
-import { Health, collide, into, turned } from './damage.js';
+import { Health, along, collide, into, turned } from './damage.js';
 import { over } from './ground.js';
 import { Ragdoll, World } from './ragdoll.js';
 import { Loose } from './severed.js';
@@ -112,10 +112,10 @@ export class Ring {
   #tell(W, hurt, { at, n }, by, side, edge = null, gives = false) {
     if (!hurt || !(hurt.harm > 0)) return; const out = scale(n, side); W.on('hurt', { ...hurt, x: at[0], y: at[1], z: at[2], out, by, edge: hurt.type === 'slash' ? edge : null, gives }); if (hurt.snapped) this.cut(W, hurt.snapped, scale(out, -1), hurt.energy); if (hurt.dead && !W.ended) this.kill(W, hurt.dead, by);
   }
-  // The bone is through: what hangs on it falls off, thrown a little by the blow. A cut goes across the bone where it was hit, but not so near to its ends that nothing would be left.
+  // The bone is through: what hangs on it falls off, thrown a little by the blow. A cut goes across the bone where it was hit, but not so near to its ends that nothing would be left. A head that hangs in front of him comes off with eyes and mouth, wherever it was hit.
   cut(W, snap, way = [0, 0, 0], energy = 300) {
-    const { joint: j, gone, part } = snap, H = W.body.hull[j], ys = H.map(p => p[1]), up = snap.up = Math.max(...ys) > -Math.min(...ys) && (j === 'neck' || j === 'waist') || j === 'neck' ? 1 : -1, next = gone[0] ? W.S.rest[gone[0]].pos[1] : up > 0 ? max(...ys) : min(...ys), top = part.begins ? part.begins[1][1] : 0; snap.y = up > 0 ? min(next * .7, max(next * .12, snap.y)) : max(top + (next - top) * .85, min(top + (next - top) * (part.begins ? .06 : .18), snap.y));
-    const cut = W.doll.sever(j, snap.y, gone, W.now), fast = min(9, 2 + Math.sqrt(energy) / 6), L = new Loose(this.world, cut, W, snap, add(scale(unit(way), fast), [0, 1.5, 0]), scale(unit(cross([0, 1, 0], way)), .5)); this.loose.push(L); if (W.hold) { W.hold.mass = W.doll.mass; if (W.hold.mids) { const c = W.doll.part[j].GetShape().GetCenterOfMass(); W.hold.mids[j] = [c.GetX(), c.GetY(), c.GetZ()]; } } W.on('cut', { snap, loose: L }); return L;
+    const { joint: j, gone, part } = snap, H = W.body.hull[j], ys = H.map(p => along(snap, p)), up = snap.up = Math.max(...ys) > -Math.min(...ys) && (j === 'neck' || j === 'waist') || j === 'neck' ? 1 : -1, next = gone[0] ? W.S.rest[gone[0]].pos[1] : up > 0 ? max(...ys) : min(...ys), top = part.begins ? part.begins[1][1] : 0; const [from, to] = part.breaks ?? (up > 0 ? [.12, .7] : [part.begins ? .06 : .18, .85]); snap.y = top + (next - top) * min(to, max(from, (snap.y - top) / (next - top)));
+    const cut = W.doll.sever(j, snap.y, gone, W.now, snap.across), fast = min(9, 2 + Math.sqrt(energy) / 6), L = new Loose(this.world, cut, W, snap, add(scale(unit(way), fast), [0, 1.5, 0]), scale(unit(cross([0, 1, 0], way)), .5)); this.loose.push(L); if (W.hold) { W.hold.mass = W.doll.mass; if (W.hold.mids) { const c = W.doll.part[j].GetShape().GetCenterOfMass(); W.hold.mids[j] = [c.GetX(), c.GetY(), c.GetZ()]; } } W.on('cut', { snap, loose: L }); return L;
   }
   // The end of him: he goes down and does not move again. `cause`: core, head or chasm.
   kill(W, cause, by = null) { W.ended = cause; W.endedAt = this.clock; W.health.dead ??= cause; W.on('dead', { cause, by }); if (W.mode !== 'gone') { W.knockOut(); W.asleep = Infinity; } }

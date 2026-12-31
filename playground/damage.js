@@ -32,6 +32,10 @@ export const childrenOf = j => ORDER.filter(k => JOINTS[k].parent === j);
 export const below = j => childrenOf(j).flatMap(k => [k, ...below(k)]);      // every joint that hangs on this one
 export const outward = j => (JOINTS[j].up ? 1 : -1);      // the way a bone leads away from the body, along y
 
+// Where a bone broke is a plane: `across` is the way that looks straight out of it, `y` how far along that way it is, and `up` on which side of it everything is gone, 1 or -1.
+const UP = [0, 1, 0];
+export const along = ({ across = UP }, p) => dot(p, across), beyond = (snap, p) => (along(snap, p) - snap.y) * snap.up > 0, breakAt = ({ across = UP, y }) => scale(across, y), breakOut = ({ across = UP, up }) => scale(across, up);
+
 // Whether a blade cuts or stabs. `p`: where it touches, `v`: how it moves against what it touches, `n`: the way out of what it touches, all in the axes of its joint. For a cut also which way the edge runs there.
 export function sharpness(labels, part, p, v, n) {
   const fast = len(v); if (fast < 1e-6 || (n && -dot(v, n) / fast < COS(DAMAGE.glance))) return ['blunt'];
@@ -79,7 +83,7 @@ export class Health {
   #snap(part, joint, p, out) {
     const id = part.id, gone = part.begins ? [] : below(joint).filter(j => !this.lost.has(j)), sword = this.labels.partsOn(joint).filter(q => q.begins && q.id !== id), dead = part.zone === 'head'; this.bones[id].stub = true; for (const j of gone) { this.lost.add(j); this.joints[j].left = 0; }
     for (const j of gone) for (const q of this.labels.partsOn(j)) { this.bones[q.id].left = 0; this.bones[q.id].stub = true; this.blunted.add(q.id); } for (const q of [part, ...sword]) { this.blunted.add(q.id); this.bones[q.id].stub = true; this.bones[q.id].left = 0; }      // what is left of a sword strikes bluntly
-    const chunk = this.full * DAMAGE.chunk[kind(id)]; this.core = max(0, this.core - chunk); out.core += min(chunk, this.full); if (dead) this.dead = 'head'; const snap = { part, joint, gone, y: p[1], p, type: out.type }; this.snapped.push(snap); return snap;
+    const chunk = this.full * DAMAGE.chunk[kind(id)]; this.core = max(0, this.core - chunk); out.core += min(chunk, this.full); if (dead) this.dead = 'head'; const { across = UP } = part, snap = { part, joint, gone, across, y: along({ across }, p), p, type: out.type }; this.snapped.push(snap); return snap;
   }
 
   // ---- What it means for how he moves

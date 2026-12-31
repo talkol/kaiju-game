@@ -4,6 +4,7 @@ import { JOINTS } from './rig.js';
 import { add, blend, cross, dot, max, min, qmix, qrot, scale, sub } from './turns.js';
 
 const FREE = 1.5, GONE = -75;      // seconds before it feels the one it belonged to, because it starts inside him, and the height below which it has fallen into the chasm
+const DOWN = 4, SOFT = 5;      // a head is round but soft: after so many seconds, when it has come down, it turns more and more slowly, instead of rolling away like a ball
 
 export class Loose {
   // `cut` is what Ragdoll.sever() returned, `of` the walker it belonged to, `snap` how the bone broke (damage.js). `away`: the speed that the blow gave it, in m/s, and `spin`, how it turns.
@@ -31,6 +32,7 @@ export class Loose {
   // After every step of the world.
   step(dt) {
     if (this.over) return; this.before = this.now; this.time += dt; if (this.awake) this.read(); if (this.at[1] < GONE) { this.end(); return; }
+    if (!this.calm && this.snap.up > 0 && this.time > DOWN) { this.calm = true; for (const o of this.off) o.body.GetMotionProperties().SetAngularDamping(SOFT); }
     if (!this.apart && this.time > FREE && Math.floor(this.time * 4) !== Math.floor((this.time - dt) * 4) && this.#clear()) { this.apart = true; for (const [i, o] of this.off.entries()) { const g = o.body.GetCollisionGroup(); g.SetGroupID(1000 + (this.id ??= Loose.next++)); g.SetSubGroupID(i); } }
   }
   static next = 0;
