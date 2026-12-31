@@ -26,7 +26,8 @@ export const HARM = { fall: 6, rise: 12, self: 15, own: .35, mine: 30, gait: [2,
 // He is heavy. `up`: whatever hits or pushes him, his weight never goes up faster than this, in m/s, and once nothing of him is on the ground it only gets slower, as gravity wants. `away`: along the ground nothing makes
 // him faster than this. Without it a blade that got caught under him threw him 100 m into the air, because the arms of someone who walks push as hard as they have to.
 // `rises`: the same for one who is getting up, which he does by his own strength.
-export const HEAVY = { up: 3.5, rises: 9, away: 10, ground: .6 };
+// `struck`: a blow pushes him off at up to this speed. One step can still catch 10 m/s, but not this. `fades`: of what is faster than `away` while he falls, so much is left after every step.
+export const HEAVY = { up: 3.5, rises: 9, away: 10, ground: .6, struck: 18, fades: .9 };
 
 // What breaks a house (houses.js). `run`: so much of what a running fighter carries goes into the house he runs into. `walk` and `skid`: what one who walks or slides into it does, in megajoules, so that a wall gives way to somebody who keeps pushing.
 // `least`: slower than this, in m/s, a part of him that lands on a house does nothing to it. `again`: seconds until the same part can break something again. `through`: a part that broke what was in its way keeps this share of its speed.
@@ -45,7 +46,7 @@ export class Ring {
   #free(W) { const from = S => Math.min(...this.all.filter(o => o !== W && o.mode !== 'gone').map(o => Math.hypot(o.root[0] - S.x, o.root[1] - S.z))); if (this.all.length > 1 && from(W.home) < 75) W.ground.start = this.all.map(o => o.home).reduce((a, b) => from(b) > from(a) ? b : a); else W.ground.start = W.home; }
   // One step of the simulation for all of them: what each one wants, one step of the physics, and what came of it.
   step() {
-    for (const W of this.all) { if (W.mode === 'gone') this.#free(W); W.meet(this.all); if (W.health && !W.company) W.company = W.health.hanging.length > 0 || this.loose.some(L => hypot(L.at[0] - W.root[0], L.at[2] - W.root[1]) < 60); this.#watch(W); } for (const W of this.all) W.start(); this.clock += RULES.tick; this.world.met.length = 0;
+    for (const W of this.all) { if (!W.went) W.own = max(abs(W.speed || 0), (W.own ?? 0) - 1); if (W.mode === 'gone') this.#free(W); W.meet(this.all); if (W.health && !W.company) W.company = W.health.hanging.length > 0 || this.loose.some(L => hypot(L.at[0] - W.root[0], L.at[2] - W.root[1]) < 60); this.#watch(W); } for (const W of this.all) W.start(); this.clock += RULES.tick; this.world.met.length = 0;
     if (this.all.some(W => W.bodily) || this.loose.some(L => L.awake)) { this.world.step(RULES.tick); for (const W of this.all) this.#weigh(W); } this.#blows(); for (const W of this.all) W.finish(); for (const W of this.all) if (W.health) this.#suffer(W); for (const L of this.loose) L.step(RULES.tick); if (this.loose.some(L => L.over)) this.loose = this.loose.filter(L => !L.over); if (this.smashed.length) this.#ruin();
   }
   // He runs, slides or walks into a house, with the wall that is ahead of him.
@@ -66,8 +67,9 @@ export class Ring {
     }
   }
   // Keeps his whole weight from being thrown about (HEAVY). All of him loses the same speed, so his pose and his turning stay as they are.
+  // `own`: how fast he was going himself before he was free. In the first moment a blow has already moved him: up to `struck` he keeps that, for it is what topples him, and once he falls it fades to `away`. Before that was so, blows threw him 100 m.
   #weigh(W) {
-    const D = W.doll; if (!W.bodily || D.asleep || D.holding) { W.went = null; return; } D.read(); const [x, y, z] = D.go, was = W.went || D.go, fast = hypot(x, z), most = max(HEAVY.away, hypot(was[0], was[2])), k = fast > most ? most / fast - 1 : 0, high = D.live.every(j => over(D.shape, D.at[j].pos) > 25 || D.low(j) > HEAVY.ground), top = W.mode === 'body' && W.state === 'rising' ? HEAVY.rises : HEAVY.up, up = high ? min(top, max(0, was[1] - 8 * RULES.tick)) : top, down = y > up ? up - y : 0;
+    const D = W.doll; if (!W.bodily || D.asleep || D.holding) { W.went = null; return; } D.read(); const [x, y, z] = D.go, was = W.went || D.go, fast = hypot(x, z), old = hypot(was[0], was[2]), own = max(HEAVY.away, W.own = min(W.own ?? 0, old)), first = W.went ? old : min(old, max(HEAVY.struck, own)), most = W.mode === 'body' ? own + max(0, first - own) * HEAVY.fades : max(HEAVY.away, first), k = fast > most ? most / fast - 1 : 0, high = D.live.every(j => over(D.shape, D.at[j].pos) > 25 || D.low(j) > HEAVY.ground), top = W.mode === 'body' && W.state === 'rising' ? HEAVY.rises : HEAVY.up, up = high ? min(top, max(0, was[1] - 8 * RULES.tick)) : top, down = y > up ? up - y : 0;
     if (k || down) { D.kick([x * k, down, z * k]); D.read(); } W.went = D.go;
   }
   // Who has somebody striking near him keeps his own balance from then on, and can lose it.
