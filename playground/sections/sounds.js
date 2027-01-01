@@ -4,6 +4,7 @@ import * as Fighter from '../fighter.js';
 import * as plan from '../arena-plan.js';
 import { TIERS } from '../tiers.js';
 import { chosen } from '../chosen.js';
+import { painted, waiting } from '../waiting.js';
 import { choice, part } from '../choice.js';
 import { qmul, turnX } from '../turns.js';
 import { tune } from '../sound.js';
@@ -25,7 +26,7 @@ const ease = (t, a, b) => { const u = Math.min(1, Math.max(0, (t - a) / (b - a))
 
 export async function open(main) {
   main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen(), does: 'walk' }; if (!TIERS[S.tier]) S.tier = 'high';
-  const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); }, canvas = $('picture'), stage = new Stage(canvas), view = new WalkView([]); stage.sounds = 'arena';      // the echo of the city, as in Walking
+  const { say, prepare } = waiting(main), canvas = $('picture'), stage = new Stage(canvas), view = new WalkView([]); stage.sounds = 'arena';      // the echo of the city, as in Walking
   let closed = false, shown = null, W = null, last = 0, spare = 0, arms = 0, beat = 0, kind = null, mix = null; const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
 
   // ---- What he does. A run costs energy, which would end it, so here he always has enough.
@@ -67,10 +68,10 @@ export async function open(main) {
   try { await stage.start({ webgl: asked.has('webgl') }); shut.push(() => stage.end()); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
   if (closed) return close;
   try {
-    const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id; kind = people.find(p => p.id === S.fighter).kind === 'kaiju' ? 'kaiju' : 'jaeger'; mix = kept(kind); say(`Preparing ${TIERS[S.tier].name}`);
-    const [{ Walker }, { load }, { Skeleton }, f] = await Promise.all([import('../walker.js'), import('../ragdoll.js'), import('../skeleton.js'), Fighter.load(S.fighter, S.tier)]), [J, moves] = await Promise.all([load(), Fighter.moves(S.fighter)]); if (closed) { f.dispose(); return close; } shown = f; shut.push(() => f.dispose()); f.pose('standing');
+    const people = await Fighter.list(); if (!people.some(p => p.id === S.fighter && p.ready)) S.fighter = people.find(p => p.ready).id; kind = people.find(p => p.id === S.fighter).kind === 'kaiju' ? 'kaiju' : 'jaeger'; mix = kept(kind); const at = prepare(`Preparing ${TIERS[S.tier].name}`, { file: 800 }, { unpack: 300, draw: 1000 });
+    const [{ Walker }, { load }, { Skeleton }, f] = await Promise.all([import('../walker.js'), import('../ragdoll.js'), import('../skeleton.js'), Fighter.load(S.fighter, S.tier, d => at.done('file', d))]), [J, moves] = await Promise.all([load(), Fighter.moves(S.fighter)]); if (closed) { f.dispose(); return close; } shown = f; at.done('unpack'); shut.push(() => f.dispose()); f.pose('standing');
     W = new Walker(J, new Skeleton(f.info.poses.standing), moves, { rim: plan.EDGE, solids: [], inside: () => 1, start: START }, (what, d) => { if (what === 'step') view.thump(d.power * .35); }); shut.push(() => { const w = W; W = null; w.end(); });
-    await new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); }); if (closed) return close; layers(); $('panel').hidden = false; stage.show(f); stage.set({ tier: S.tier, look: S.look, backdrop: 'dawn', camera: view.camera }); stage.ask(); fit(); view.jump(eye(), W.face); draw(TICK); await stage.finish(); say(''); if (closed) return close;
+    await painted(); if (closed) return close; layers(); $('panel').hidden = false; stage.show(f); stage.set({ tier: S.tier, look: S.look, backdrop: 'dawn', camera: view.camera }); stage.ask(); fit(); view.jump(eye(), W.face); draw(TICK); await stage.finish(); say(''); if (closed) return close;
   } catch (e) { console.error(e); say(`Sounds did not load. ${e.message}`, true); return close; }
   const watch = new ResizeObserver(fit); watch.observe(canvas); watch.observe($('panel')); shut.push(() => watch.disconnect()); go(S.does); stage.renderer.setAnimationLoop(frame);
   window.sounds = { stage, view, S, W, go, get mix() { return mix; }, kind }; shut.push(() => delete window.sounds);      // for tools and the console

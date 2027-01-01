@@ -5,8 +5,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from './lib/meshopt/meshopt_decoder.js';      // unpacks the shape: tools/shrink.mjs packs it for the download
 
-const HOME = new URL('fighters/', import.meta.url), files = new Map(), get = async (u, as) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u.pathname ?? u} did not load (${r.status})`); return r[as](); };
-const kept = (u, as) => { const k = String(u); if (!files.has(k)) files.set(k, get(u, as).catch(e => { files.delete(k); throw e; })); return files.get(k); };
+const HOME = new URL('fighters/', import.meta.url), files = new Map(), get = async (u, as, told) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u.pathname ?? u} did not load (${r.status})`); return as === 'model' ? model(r, told) : r[as](); };
+// Each file is fetched once. `told` hears how much of a model is there, also when somebody else has asked for it before.
+const kept = async (u, as, told) => { const k = String(u); if (!files.has(k)) { const F = { ears: new Set(), share: 0 }; files.set(k, F); F.data = get(u, as, share => { F.share = share; for (const f of F.ears) f(share); }).catch(e => { files.delete(k); throw e; }); } const F = files.get(k); if (told) { told(F.share); F.ears.add(told); } try { const data = await F.data; told?.(1); return data; } finally { F.ears.delete(told); } };
+// A model, as it comes in. The file says in its first twelve bytes how long it is, so it goes straight into one piece of memory of that size. The server only knows the length of the packed file, which is another one.
+async function model(r, told) {
+  const from = r.body?.getReader(); if (!from) return r.arrayBuffer(); let all = null, n = 0, early = [];
+  for (let c; !(c = await from.read()).done;) {
+    let v = c.value; if (!all) { early.push(v); if (early.reduce((s, e) => s + e.length, 0) < 12) continue; v = new Uint8Array(await new Blob(early).arrayBuffer()); early = null; all = new Uint8Array(new DataView(v.buffer).getUint32(8, true)); }
+    if (n + v.length > all.length) throw new Error('a model is longer than it says'); all.set(v, n); n += v.length; told?.(n / all.length);
+  }
+  if (!all || n < all.length) throw new Error('a model did not arrive completely'); return all.buffer;
+}
 
 // Adds to `to` a share of the bend in turn `q` and another share of its twist about the bone, the y axis.
 const NONE = new THREE.Quaternion(), Q = NONE.clone(), T = NONE.clone(), PART = NONE.clone();
@@ -69,8 +79,9 @@ export const labels = async id => kept(new URL(`${await folder(id)}/labels.json`
 // What the computer knows about his strikes when it plays him (brain.js), made by tools/learn.mjs.
 export const strikes = async id => kept(new URL(`${await folder(id)}/strikes.json`, HOME), 'json');
 
-export async function load(id, tier) {
-  const info = await about(id), url = new URL(`${await folder(id)}/${info.files[tier]}`, HOME), bytes = await kept(url, 'arrayBuffer');
+// `told` hears how much of the model has been downloaded, from 0 to 1. Unpacking it comes after that.
+export async function load(id, tier, told) {
+  const info = await about(id), url = new URL(`${await folder(id)}/${info.files[tier]}`, HOME), bytes = await kept(url, 'model', told);
   const { scene: group } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.slice(0), new URL('.', url).href), joints = {}, meshes = [], shapes = []; let triangles = 0;
   group.traverse(o => { if (o.name in info.poses.standing) joints[o.name] = o; if (o.userData.shape) { o.visible = false; shapes.push(o); } else if (o.isMesh) { meshes.push(o); if (o.isSkinnedMesh) o.raycast = () => {}; for (const v of pictures(o)) v.anisotropy = 8; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; } });
   const missing = Object.keys(info.poses.standing).filter(j => !joints[j]); if (missing.length) throw new Error(`${id}, ${tier}: the file has no node for ${missing.join(', ')}`);

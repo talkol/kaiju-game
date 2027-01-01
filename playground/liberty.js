@@ -27,7 +27,10 @@ const { BRIDGE, BUILDINGS, EDGE, FORT, ISLAND, SOLIDS, STAR, STATUE, STREETS, WA
 
 // A map of the ground from above. Red: how far it is to the water's edge, 32 m to either side of the middle value. Green: the same to the wall of the fort, 16 m. Blue: 1 in Manhattan, .5 on a path of the island. Alpha: how far it is to the rim, up to 64 m.
 const WIDE = 660, SIZE = 768; let chart; export const map = () => {
-  if (chart) return chart; const a = new Uint8Array(SIZE * SIZE * 4), byte = v => Math.max(0, Math.min(255, Math.round(v * 255))); for (let j = 0, k = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) { const x = ((i + .5) / SIZE - .5) * WIDE, z = ((j + .5) / SIZE - .5) * WIDE, d = land(x, z), f = fort(x, z), town = manhattan(x, z) > island(x, z); a[k++] = byte(d / 64 + .5); a[k++] = byte(f / 32 + .5); a[k++] = town ? 255 : 255 * .5 * path(x, z, d, f); a[k++] = byte(inside(x, z) / 64); }
+  if (chart) return chart; const a = new Uint8Array(SIZE * SIZE * 4), byte = v => Math.max(0, Math.min(255, Math.round(v * 255)));
+  // How far it is to the rim has to be measured to each of its 184 pieces, which took two seconds for all points. Only a strip along the rim needs it: one look at the middle of a square of 8 by 8 points tells whether all of it is outside, 0, or farther in than 64 m, 255.
+  const B = 8, N = SIZE / B, px = WIDE / SIZE, half = B * px * Math.SQRT1_2, far = Float64Array.from({ length: N * N }, (_, n) => inside(((n % N + .5) * B / SIZE - .5) * WIDE, ((Math.floor(n / N) + .5) * B / SIZE - .5) * WIDE)), rim = (i, j, x, z) => { const c = far[Math.floor(j / B) * N + Math.floor(i / B)]; return c < -half ? 0 : c > 64 + half ? 255 : byte(inside(x, z) / 64); };
+  for (let j = 0, k = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) { const x = ((i + .5) / SIZE - .5) * WIDE, z = ((j + .5) / SIZE - .5) * WIDE, d = land(x, z), f = fort(x, z), town = manhattan(x, z) > island(x, z); a[k++] = byte(d / 64 + .5); a[k++] = byte(f / 32 + .5); a[k++] = town ? 255 : 255 * .5 * path(x, z, d, f); a[k++] = rim(i, j, x, z); }
   chart = new THREE.DataTexture(a, SIZE, SIZE); chart.magFilter = chart.minFilter = THREE.LinearFilter; chart.needsUpdate = true; return chart; };
 export const onMap = P => P.div(WIDE).add(.5);
 

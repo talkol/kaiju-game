@@ -8,6 +8,7 @@ import { KINDS } from '../bursts.js';
 import { FAR } from '../arena.js';
 import * as Fighter from '../fighter.js';
 import { chosen, choose } from '../chosen.js';
+import { painted, waiting } from '../waiting.js';
 import { talking } from '../dialog.js';
 import { choice, part } from '../choice.js';
 import { bench } from '../bench.js';
@@ -46,7 +47,7 @@ export async function open(main) {
   const asked = new URLSearchParams(location.search);
   const S = { view: 'picture', pose: 'stance', backdrop: 'dawn', wire: false, ...chosen() }; for (const k of ['view', 'pose', 'backdrop']) if (asked.get(k)) S[k] = asked.get(k);
   if (!TIERS[S.tier]) S.tier = 'high'; if (!VIEWS[S.view]) S.view = 'picture'; if (S.pose !== 'standing') S.pose = 'stance'; if (!PLACES[S.backdrop]) S.backdrop = 'dawn'; if (!LOOKS[S.look]) S.look = 'medium';
-  const say = (text, bad) => { $('wait').textContent = text || ''; $('wait').hidden = !text; $('wait').classList.toggle('bad', !!bad); };
+  const { say, prepare: getting } = waiting(main);
 
   const canvas = $('picture'), stage = new Stage(canvas), camera = new THREE.PerspectiveCamera(30, 1, 2, FAR), hold = new OrbitControls(camera, canvas); let shown = null, turn = 0, closed = false;
   Object.assign(hold, { enableDamping: true, dampingFactor: .12, minDistance: 22, maxDistance: 320, maxPolarAngle: Math.PI * .497, zoomSpeed: .8 }); hold.target.set(0, 42, 0); hold.enablePan = true;
@@ -86,13 +87,13 @@ export async function open(main) {
   }
 
   // The page stands still while a tier is drawn for the first time, so the message has to be on screen before that starts.
-  const ready = new Set(), painted = () => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); });      // a covered window gets no frames, so do not wait for long
+  const ready = new Set();
   let loading = null, testing = false, spot = null; const put = (change, hand) => loading = prepare(change, hand);      // `hand`: the player chose the tier himself, so it also stays when old lockouts are thrown away (chosen.js)
   async function prepare(change = {}, hand = false) {
     Object.assign(S, change); choose({ fighter: S.fighter, look: S.look, maximal: S.maximal, ...!S.maximal && { tier: S.tier }, ...change.tier && { quality: forgive(chosen().quality, S.tier) }, ...hand && { own: S.tier } }); mark(S.tier); $('mode').value = S.maximal ? 'maximal' : 'dynamic'; $('look').value = S.look; $('backdrop').value = S.backdrop; const mine = ++turn, moved = place();
     try {
-      const who = S.fighter, key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
-      const f = shown?.id === who && shown.info.files[shown.tier] === shown.info.files[S.tier] ? shown : await Fighter.load(who, S.tier); if (mine === turn && !closed && fresh) await painted();
+      const who = S.fighter, key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key), same = shown?.id === who && shown.info.files[shown.tier] === shown.info.files[S.tier], at = fresh ? getting(`Preparing ${TIERS[S.tier].name}`, same ? {} : { file: 800 }, { ...!same && { unpack: 300 }, draw: 1000 }) : null;
+      const f = same ? shown : await Fighter.load(who, S.tier, d => at?.done('file', d)); at?.done('unpack'); if (mine === turn && !closed && fresh) await painted();
       if (mine !== turn || closed) { if (f !== shown) f.dispose(); return; }
       const old = shown, first = !old || old.id !== f.id; if (f !== old) { shown = f; if (!f.info.poses[S.pose]) S.pose = 'standing'; $('pose').value = S.pose; $('pose').disabled = Object.keys(f.info.poses).length < 2; f.pose(S.pose); stage.show(f); old?.dispose(); } const went = spot !== moved.face; spot = moved.face; f.group.position.set(moved.x, 0, moved.z); f.group.rotation.y = moved.face * Math.PI / 180; stage.set({ tier: S.tier, backdrop: S.backdrop, camera, look: S.look }); if (!old) stage.ask(); stage.centre(moved.x, moved.z); $('play').querySelector('[value=thump]').disabled = S.backdrop !== 'arena'; if (first || went) look(S.view === 'own' ? 'picture' : S.view); fit(); pace = 0; wake(); facts();
       await stage.finish(); if (closed) return; ready.add(key); if (mine === turn) say('');
