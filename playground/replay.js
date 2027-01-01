@@ -59,7 +59,9 @@ export class Replay {
   go(dt) { let left = dt * RATE; for (const [a, b] of this.gaps) { if (a < this.t) continue; if (this.t + left < a) break; left -= a - this.t; this.t = a; this.#shows(a); this.catch(b); this.t = b; } this.t = min(this.to, this.t + left); this.#shows(Math.floor(this.t) + 1); return this.t < this.to; }
   #shows(t) { const N = this.tape.notes; while (this.next < N.length && N[this.next].t <= t) { const { what, args } = N[this.next++]; this.acts[what]?.(args, false); } }
   // Which step it is `s` seconds from now, and how many seconds there are between two steps.
-  after(s) { let t = this.t, left = s * RATE; for (const [a, b] of this.gaps) { if (a < t) continue; if (t + left < a) break; left -= a - t; t = b; } return min(this.to, t + left); }
+  after(s, t = this.t) { let left = s * RATE; for (const [a, b] of this.gaps) { if (a < t) continue; if (t + left < a) break; left -= a - t; t = b; } return min(this.to, t + left); }
+  // The `s` seconds up to what is shown now, or the first ones if it has not come that far: { from, to }. If it is hardly longer, all of it.
+  part(s) { if (this.seconds < s + 1) return { from: this.from, to: this.to }; return this.span(this.from, this.t) < s ? { from: this.from, to: this.after(s, this.from) } : { from: max(this.from, this.tape.back(this.t, s)), to: this.t }; }
   span(a, b) { return (b - a - this.gaps.reduce((s, [c, d]) => s + max(0, min(d, b) - max(c, a)), 0)) / RATE; }
   // Fighter `i` at a step, as from the tape. Where something was left out he goes over into how he stands afterwards.
   who(i, t = this.t) {

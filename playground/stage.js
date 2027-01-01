@@ -211,8 +211,8 @@ export class Stage {
   show(...fighters) { for (const f of this.fighters) this.scene.remove(f.group); this.fighters = fighters.filter(Boolean); this.fighter = this.fighters[0] ?? null; this.bursts?.clear(); this.flashes?.clear(); for (const f of this.fighters) this.scene.add(f.group); this.wires(this.wire); }
   wires(on) { this.wire = on; for (const f of this.fighters) f.wires(on); }
 
-  // This screen: width and height in points, and pixels per point.
-  get screen() { return [this.canvas.clientWidth, this.canvas.clientHeight, devicePixelRatio || 1]; }
+  // This screen: width and height in points, and pixels per point. For a recording the picture has a size of its own, `format`, whatever the screen is like.
+  get screen() { return this.format ?? [this.canvas.clientWidth, this.canvas.clientHeight, devicePixelRatio || 1]; }
   resize() { const [w, h] = this.screen; if (!w || !h) return; const [x, y, n] = picture(this.tier, ...this.screen); this.renderer.setPixelRatio(n); this.renderer.setSize(w, h, false); this.pixels = [x, y]; }
 
   // Shaders are built when something is drawn for the first time, one after the other, and somebody who comes for the first time waits long for a hundred of them. After `ask()` every picture only asks for those it needs and leaves out what is not built yet, so the browser builds many at once.
@@ -228,7 +228,7 @@ export class Stage {
     if (this.ended) return;      // somebody left while it was still loading
     const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.arena?.tread?.(this.fighters); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace);
     if (O) { O.draw(); this.scene.updateMatrixWorld(); this.film.seen = null; meter.rests(); hear(this); return; }      // footprints, steam and sounds still need to know where everything is. The first picture of the arena afterwards is a cut, in which nothing smears
-    this.film.before(dt, { fighters: this.#where(), strong: (B.shafts || 0) * (1 + 1.6 * (this.arena?.windy ?? 0)), key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });
+    this.film.before(dt, { fighters: this.#where(), strong: (B.shafts || 0) * (1 + 1.6 * (this.arena?.windy ?? 0)), key: B.key, size: this.pixels, points: this.pixels[0] / this.screen[0] });
     const time = ++this.frames > 12 && !this.busy && this.frames % 6 === 0;      // the first pictures after a change also build shaders
     if (time) { this.busy = true; this.timer.begin(); }
     this.pipeline.render(); this.film.after(); if (this.eye === 'cinema') meter.rests(); else meter.drew(this); hear(this);

@@ -64,6 +64,9 @@ export function downed(what, at, power) {
 }
 export function fly(at) { if (on && ctx) ruins.push({ due: performance.now() + 120, sound: 'wings', loud: .5, pace: .92 + Math.random() * .16, at }); }
 
+// What is heard, for a recording (clip.js): { stream, off }. Nothing if the player has the sound off.
+export function tap() { if (!on || !mixer) return null; const d = ctx.createMediaStreamDestination(); mixer.out.connect(d); return { stream: d.stream, off: () => mixer.out.disconnect(d) }; }
+
 // The picture jumps to another moment, as a replay does: nobody is heard for having moved there, and what was still to be heard is not.
 export function skip() { for (const who of all) who.ears?.forget(); blows.length = ruins.length = 0; }
 
