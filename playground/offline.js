@@ -8,10 +8,10 @@ import { ask } from './dialog.js';
 
 const HOME = new URL('./', import.meta.url), K = kept(HOME.href), SITE = HOME.pathname !== '/' && location.hostname !== 'localhost', LIVE = SITE && 'serviceWorker' in navigator && 'caches' in self, AT_ONCE = 3, TRIES = 3, nap = ms => new Promise(r => setTimeout(r, ms));
 const tierOf = f => f.match(/[/-](low|medium|high|ultra)\.glb$/)?.[1];
-// What the line in the menu says. On an iPhone it also leads to how the game stays: Safari throws away what a site has kept after seven days without a tap on it, but not if it is on the Home Screen.
+// What the line in the menu says. On an iPhone or iPad it also leads to how the game stays: Safari throws away what a site has kept after seven days without a tap on it, but not if it is on the Home Screen. Safari on a Mac knows `standalone` too, but has no Home Screen.
 function line(el, { share, ready } = {}) {
   el.dataset.state = ready ? 'ready' : share === undefined ? 'none' : 'saving'; if (share !== undefined && !ready) { if (!el.querySelector('i')) el.replaceChildren('Saving for offline play ', Object.assign(document.createElement('i'), { ariaHidden: 'true' })); el.querySelector('i').textContent = `${Math.floor(share * 100)}%`; return; }
-  el.replaceChildren(ready ? 'Ready to play offline' : ''); if (!ready || navigator.standalone !== false) return; const b = part('button', 'Keep it'); b.type = 'button'; el.append(b);
+  el.replaceChildren(ready ? 'Ready to play offline' : ''); if (!ready || navigator.standalone !== false || !navigator.maxTouchPoints) return; const b = part('button', 'Keep it'); b.type = 'button'; el.append(b);
   b.onclick = async () => { await ask({ id: 'keep', title: 'Keep it on this device', yes: 'OK', text: ['Safari deletes a saved game after seven days without a visit. On the Home Screen it stays.', 'Tap Share, then Add to Home Screen. Open it there once while you are online, because it saves the game again for itself.'] }); b.focus({ preventScroll: true }); };
 }
 // Without a connection the tier is the one that is kept. `when`: 'open', the page opens, and the worker knows already whether anybody answered. 'start', before a simulation: the server is only asked if that decides on the tier. 'judge', before the tier may change. navigator.onLine alone is not enough, because it only says that there is some network.

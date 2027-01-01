@@ -14,9 +14,11 @@
 #menu [role=radio] { border: 1px solid var(--edge); background: rgba(233, 230, 223, .05); border-radius: 3px; text-align: left; } #menu [role=radio][aria-checked=true] { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
 #menu strong, #menu small { display: block; }
 #modes button { padding: 12px 14px 14px; min-height: 48px; display: grid; align-content: start; gap: 2px; } #modes strong { font-size: 18px; } #modes small { font-size: 14px; }
+/* In every picture the heads begin at the same height (tools/portrait.mjs), and a card that is too low for all of it shows the part from there on: nobody loses his head. In a very low one that would be only Hightide's fin, so there it shows the face (Tal), which lies further down with some: `face` in fighters/index.json. */
+.mn-cards button { container-type: size; } @container (min-aspect-ratio: 1.6) { .mn-cards:not(.mn-arena *) img { object-position: 50% var(--face, 14%) !important; } }
 /* In a low window the cards get lower, so that Start is on the screen with everything else. In one that is lower still the menu scrolls: the list may never shrink on its own, or its cards lie over Start. */
 .mn-cards button { position: relative; padding: 0; height: clamp(120px, 100dvh - 377px, 300px); overflow: hidden; } [data-arena] .mn-cards button { height: clamp(96px, 64dvh - 272px, 220px); } [data-arena] .mn-arena .mn-cards button { height: clamp(60px, 36dvh - 153px, 124px); }
-.mn-cards img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; pointer-events: none; } .mn-arena img { object-position: 50% 50%; }
+.mn-cards img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 14%; pointer-events: none; } .mn-arena img { object-position: 50% 50%; }
 .mn-cards [aria-checked=true]::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--amber); pointer-events: none; }
 .mn-cards strong { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 12px 10px; font-size: 18px; background: linear-gradient(transparent, rgba(17, 21, 24, .85)); } .mn-cards small { position: absolute; left: 12px; right: 12px; top: 12px; }
 .mn-cards :disabled { background: none !important; border-style: dashed !important; } .mn-cards :disabled strong { color: var(--soft); font-weight: 500; background: none; }

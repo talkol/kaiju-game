@@ -13,7 +13,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export function menu(el, modes, all, { changed, start }) {
   el.innerHTML = PAGE; const seats = el.querySelector('#seats'); let mode = null;
-  const picture = url => { const i = new Image(); i.src = new URL(url, import.meta.url); i.alt = ''; i.draggable = false; return i; }, face = p => (p.ready ? picture(`fighters/${p.look ?? p.id}/portrait.jpg`) : part('small', 'Not modelled yet'));
+  const picture = url => { const i = new Image(); i.src = new URL(url, import.meta.url); i.alt = ''; i.draggable = false; return i; }, face = p => { if (!p.ready) return part('small', 'Not modelled yet'); const i = picture(`fighters/${p.look ?? p.id}/portrait.jpg`); if (p.face) i.style.setProperty('--face', `${p.face * 100}%`); return i; };
   // Brings the chosen card into the middle of its row, as far as the row can be scrolled. Only the row moves, never the page. `more`: not all of it fits, as measured without it, because it makes the cards wider.
   const show = (row, smooth) => { const at = row.scrollLeft; row.classList.remove('more'); if (row.scrollWidth > row.clientWidth + 1) { row.classList.add('more'); row.scrollLeft = at; } const b = row.querySelector('[aria-checked=true]'); if (b && row.scrollWidth > row.clientWidth) row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2, behavior: smooth && !calm.matches ? 'smooth' : 'instant' }); };
   // A heading and a row of cards of which one is chosen. What is chosen is kept as `id`.

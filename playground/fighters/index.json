@@ -1,6 +1,6 @@
 [
  { "id": "jaeger01", "name": "Longwatch", "kind": "jaeger", "ready": true, "look": "jaeger01-meshy" },
  { "id": "jaeger02", "name": "Breakwater", "kind": "jaeger", "ready": true },
- { "id": "kaiju01", "name": "Hightide", "kind": "kaiju", "ready": true },
- { "id": "kaiju02", "name": "Quern", "kind": "kaiju", "ready": true }
+ { "id": "kaiju01", "name": "Hightide", "kind": "kaiju", "ready": true, "face": 0.44 },
+ { "id": "kaiju02", "name": "Quern", "kind": "kaiju", "ready": true, "face": 0.38 }
 ]
