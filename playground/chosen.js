@@ -23,5 +23,7 @@ if (!LEVELS.includes(now.look)) now.look = first.look; for (const k of ['difficu
 if (!asked.tier) { const safe = top(device, now.quality); if (ORDER.indexOf(now.tier) < ORDER.indexOf(safe)) now.tier = safe; }
 // Whether the tier is still the one everybody starts with: no fight has been judged and the player has not chosen another. Then the benchmark of the first visit may set it, see first.js.
 const usual = ORDER[Math.max(ORDER.indexOf(first.tier), ORDER.indexOf(top(device)))]; export const guessed = () => !now.quality && now.tier === usual;
-export const chosen = () => ({ ...now, tier: now.maximal ? ORDER[0] : now.tier, dynamic: now.tier });      // `tier`: the one to draw in. `dynamic`: the one that the Dynamic graphics mode goes on from
-export const choose = change => { Object.assign(now, change); if (runs) note(); try { localStorage.setItem(KEY, JSON.stringify(now)); } catch {} };
+// Without a connection there is only the tier that is kept on the device, so it stays there, whatever was chosen, and what was chosen counts again later (Tal, 1 January 2027: "when you're offline you won't switch between quality modes"). offline.js sets it. `later`: this is to count as soon as there is a connection.
+let held = null; export const hold = tier => { held = tier; }, holding = () => held;
+export const chosen = () => ({ ...now, tier: held ?? (now.maximal ? ORDER[0] : now.tier), maximal: !held && now.maximal, dynamic: now.tier });      // `tier`: the one to draw in. `dynamic`: the one that the Dynamic graphics mode goes on from
+export const choose = (change, later) => { const { tier, maximal, own, ...rest } = change; Object.assign(now, held && !later ? rest : change); if (runs) note(); try { localStorage.setItem(KEY, JSON.stringify(now)); } catch {} };

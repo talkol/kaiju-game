@@ -7,7 +7,8 @@ import { chosen, choose } from './chosen.js';
 const PAGE = `
 <section class="mn-mode"><h2 id="mn-mode">Mode</h2><div id="modes" class="mn-row" role="radiogroup" aria-labelledby="mn-mode"></div></section>
 <div class="mn-seats" id="seats"></div>
-<button type="button" id="start">Start simulation</button>`;
+<button type="button" id="start">Start simulation</button>
+<p id="mn-kept" role="status" data-state="none"></p>`;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export function menu(el, modes, all, { changed, start }) {

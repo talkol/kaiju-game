@@ -1,0 +1,26 @@
+{
+  "id": "/playground/",
+  "name": "Jaeger vs Kaiju",
+  "short_name": "Jaeger vs Kaiju",
+  "description": "Two slow giants, one fight.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#14181b",
+  "theme_color": "#14181b",
+  "categories": [
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "title/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "title/icon-512.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

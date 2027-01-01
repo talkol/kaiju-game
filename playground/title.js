@@ -2,7 +2,7 @@
 //   Downloading   every file in manifest.json, which every mode needs. The percentage counts bytes that have really arrived. Fighters are not in it, because nobody knows yet which ones are wanted: their mode downloads them, with a bar of its own (waiting.js).
 //   Preparing     the code starts, and on the first visit the benchmark runs (first.js).
 //   Ready         a tap, a click or Enter leads to the menu. It is also the tap without which browsers allow no sound.
-//   Failed        Retry goes on where it stopped. What has arrived completely is not downloaded or counted again.
+//   Failed        Retry goes on where it stopped, or, if the whole game is kept on the device (offline.js), opens the page again, which then plays from there. What has arrived completely is not downloaded or counted again.
 // Whoever goes back from a simulation to the menu does not come past here. `?menu` leaves the title out, and so does `?start`, which goes straight into a simulation: then index.html has removed it. This file imports nothing before the download, so that it can begin at once.
 const el = document.getElementById('title'), $ = id => document.getElementById('tt-' + id), here = p => new URL(p, import.meta.url), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const AT_ONCE = 10, TRIES = 3, QUIET = 20000;      // downloads at the same time. How often one file is tried before the player is asked. After how many ms in which nothing at all arrives the connection counts as lost
@@ -28,7 +28,7 @@ async function download(told) {
 const show = (state, words, button, press) => { el.dataset.state = state; el.querySelector('[role=status]').textContent = words; $('go').textContent = button ?? ''; $('go').hidden = !button; el.onclick = press ? e => { if (state === 'ready' || e.target === $('go')) press(e); } : null; };
 const share = x => { const now = Math.floor(x * 100); el.dataset.sizes = 'known'; $('share').textContent = `${now}%`; $('bar').setAttribute('aria-valuenow', now); $('bar').firstChild.style.transform = `scaleX(${x.toFixed(4)})`; };
 async function run() {
-  show('downloading', 'Downloading'); try { await download(share); } catch (e) { console.warn(`The download stopped. ${e.message}`); return show('failed', 'The download stopped. Check your connection.', 'Retry', run); }
+  show('downloading', 'Downloading'); try { await download(share); } catch (e) { console.warn(`The download stopped. ${e.message}`); return show('failed', 'The download stopped. Check your connection.', 'Retry', async () => (await globalThis.caches?.match(here('whole').href).catch(() => null) ? location.reload() : run())); }
   show('preparing', 'Preparing…'); try { await (await import('./waiting.js')).painted(); const app = await import('./app.js'); await app.ready; ready(app); } catch (e) { console.error(e); show('failed', 'The game did not open.', 'Retry', () => location.reload()); }      // code that failed once stays failed in some browsers, until the page is loaded again. The download is still there
 }
 function ready({ welcome }) {

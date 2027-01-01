@@ -1,7 +1,7 @@
 // What the player reads about the graphics quality: after a fight, after the benchmark, and after the browser closed the page. The rules themselves are in quality.js.
 import { ORDER, TIERS } from './tiers.js';
 import { judge, learn, best, expect, top, closings, shutIn, forgive, NEEDS, TARGET } from './quality.js';
-import { chosen, choose, device } from './chosen.js';
+import { chosen, choose, device, holding } from './chosen.js';
 import { ask } from './dialog.js';
 
 const name = t => TIERS[t].name, whole = Math.round;
@@ -42,6 +42,6 @@ export async function advice(chip, screen, now) {
 
 // At the start, when the browser closed the page in the middle of a simulation in tier `from`.
 export async function fallen(from) {
-  if (from === ORDER.at(-1) || !TIERS[from]) return; const quality = shutIn(chosen().quality, from), to = top(device, quality); choose({ tier: to, quality, maximal: false });
+  if (from === ORDER.at(-1) || !TIERS[from]) return; const quality = shutIn(chosen().quality, from), to = top(device, quality); choose({ tier: to, quality, maximal: false }, true); if (holding()) return;      // without a connection there is no other tier to go to
   await ask({ id: 'fallen', title: `Graphics quality goes down to ${name(to)}`, text: [`The browser closed the page while a simulation ran in ${name(from)}. Most likely it needed more memory than this device gives a page.`, 'In View you can still choose any quality.'] });
 }

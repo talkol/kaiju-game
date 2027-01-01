@@ -7,7 +7,7 @@ import { LEVELS, LOOKS, EFFECTS } from '../looks.js';
 import { KINDS } from '../bursts.js';
 import { FAR } from '../arena.js';
 import * as Fighter from '../fighter.js';
-import { chosen, choose } from '../chosen.js';
+import { chosen, choose, holding } from '../chosen.js';
 import { painted, waiting } from '../waiting.js';
 import { talking } from '../dialog.js';
 import { choice, part } from '../choice.js';
@@ -45,6 +45,7 @@ const PAGE = `
 export async function open(main) {
   main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o });
   const asked = new URLSearchParams(location.search);
+  const only = holding();      // without a connection there is only this tier
   const S = { view: 'picture', pose: 'stance', backdrop: 'dawn', wire: false, ...chosen() }; for (const k of ['view', 'pose', 'backdrop']) if (asked.get(k)) S[k] = asked.get(k);
   if (!TIERS[S.tier]) S.tier = 'high'; if (!VIEWS[S.view]) S.view = 'picture'; if (S.pose !== 'standing') S.pose = 'stance'; if (!PLACES[S.backdrop]) S.backdrop = 'dawn'; if (!LOOKS[S.look]) S.look = 'medium';
   const { say, prepare: getting } = waiting(main);
@@ -83,7 +84,7 @@ export async function open(main) {
     $('facts-title').textContent = T.name; const list = (box, rows) => $(box).replaceChildren(...rows.map(([k, v, bad]) => { const d = document.createElement('div'); d.append(part('dt', k), part('dd', v)); if (bad) d.className = 'over'; return d; })), said = city => SETTINGS.filter(s => !!s.city === city).map(s => [s.name, s.say(T, stage.edge)]);
     list('settings', [...said(false), ['Textures', f.textures ? `${f.textures[0] / 1024}K colour, ${f.textures[1] / 1024}K relief` : 'None']]); list('settings-city', said(true)); $('film-title').textContent = `Post-processing, ${LOOKS[S.look].name}`; list('settings-film', EFFECTS.map(e => [e.name, e.say(LOOKS[S.look], T)]));
     list('numbers', [['Triangles', whole(f.triangles), over], ['Resolution', `${w} × ${h}`], ['Draw calls', f.draws], ['Model file', (f.bytes / 1e6).toFixed(1) + ' MB'], ['GPU time', stage.gpu ? stage.gpu.toFixed(1) + ' ms' : stage.renderer.backend.hasTimestamp === false ? 'Not available here' : 'Measuring'], ['Frames a second', pace ? Math.round(1000 / pace) : 'Measuring'], ['Drawn with', stage.backend]]);
-    $('note').textContent = `${f.info.stage}.${same ? ' All four tiers still use the same model, so they differ only in light, shadow, reflections and sharpness.' : ''}`;
+    $('note').textContent = `${f.info.stage}.${same ? ' All four tiers still use the same model, so they differ only in light, shadow, reflections and sharpness.' : ''}${only ? ` Without a connection there is only ${T.name}, which is saved on this device.` : ''}`;
   }
 
   // The page stands still while a tier is drawn for the first time, so the message has to be on screen before that starts.
@@ -114,13 +115,13 @@ export async function open(main) {
     if (joint) { shown.joints[joint].getWorldPosition(at); at.addScaledVector(to, 5); if (kind === 'steam') at.y += 6; } else at.set(x, 70, z).addScaledVector(side, 26); stage.burst(kind, { at: at.toArray(), out: out.toArray(), power, colour: kind === 'fluid' || kind === 'drip' ? shown.info.blood : undefined });
   }
 
-  const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', TIERS[t].triangles / 1000 + 'k')] })), v => put({ tier: v, maximal: false }, true)); mark(S.tier);      // a tier chosen by hand ends the Maximal graphics mode
+  const mark = choice($('tiers'), ORDER.map(t => ({ id: t, off: only && t !== only, parts: [part('strong', TIERS[t].name), part('small', TIERS[t].triangles / 1000 + 'k')] })), v => put({ tier: v, maximal: false }, true)); mark(S.tier); if (only) $('mode').disabled = $('test').disabled = true;      // a tier chosen by hand ends the Maximal graphics mode
   $('view').value = S.view; $('pose').value = S.pose; $('backdrop').value = S.backdrop;
   on($('view'), 'change', e => look(e.target.value)); on($('pose'), 'change', e => { S.pose = e.target.value; shown?.pose(S.pose); if (S.view === 'picture' && S.pose !== shown?.info.picture?.pose) own(); wake(); }); on($('backdrop'), 'change', e => put({ backdrop: e.target.value })); on($('look'), 'change', e => put({ look: e.target.value })); on($('play'), 'change', e => { play(e.target.value); e.target.value = ''; });
   on($('mode'), 'change', async e => { if (e.target.value === 'dynamic') return put({ maximal: false, tier: chosen().dynamic }); const yes = await maximal(); if (closed) return; if (yes) put({ maximal: true, tier: ORDER[0] }); else $('mode').value = 'dynamic'; });
   on($('wire'), 'click', () => { S.wire = !S.wire; $('wire').setAttribute('aria-pressed', S.wire); stage.wires(S.wire); wake(); }); on($('test'), 'click', test); on($('more'), 'click', () => { const o = $('facts').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
   const own = () => { S.view = 'own'; $('view').value = 'own'; }; hold.addEventListener('start', () => { own(); wake(); }); for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown']) on(main, ev, () => wake(), { passive: true });
-  on(document, 'keydown', e => { if (testing || talking() || e.target.matches('select, input') || e.metaKey || e.ctrlKey || e.altKey) return; const t = ORDER['1234'.indexOf(e.key)]; if (t && t !== S.tier) put({ tier: t, maximal: false }, true); }); on(document, 'visibilitychange', () => wake());
+  on(document, 'keydown', e => { if (testing || talking() || e.target.matches('select, input') || e.metaKey || e.ctrlKey || e.altKey) return; const t = ORDER['1234'.indexOf(e.key)]; if (t && t !== S.tier && !only) put({ tier: t, maximal: false }, true); }); on(document, 'visibilitychange', () => wake());
   const watch = new ResizeObserver(() => { if (S.view !== 'own') look(S.view); else { aim(); fit(); } wake(); }); watch.observe(canvas);
 
   try { await stage.start({ webgl: asked.has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return () => { closed = true; off.abort(); watch.disconnect(); }; }
