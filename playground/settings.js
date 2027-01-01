@@ -16,5 +16,6 @@ if (button) button.onclick = async () => {
   await ask({ id: 'set', title: 'Settings', yes: 'Done', parts: [
     row('Sound', [['on', 'On'], ['off', 'Off']], audible() ? 'on' : 'off', v => turn(v === 'on')),
     ...both ? [level('Jaeger difficulty', 'jaegerDifficulty'), level('Kaiju difficulty', 'kaijuDifficulty')] : [level('Difficulty', 'difficulty')],
+    Object.assign(part('p', 'Privacy: we count how many people play, what they play and for how long. No cookies, and nothing that says who you are is kept.'), { id: 'set-privacy' }),
   ] }); button.focus({ preventScroll: true });
 };

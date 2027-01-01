@@ -7,6 +7,9 @@
 const el = document.getElementById('title'), $ = id => document.getElementById('tt-' + id), here = p => new URL(p, import.meta.url), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const AT_ONCE = 10, TRIES = 3, QUIET = 20000;      // downloads at the same time. How often one file is tried before the player is asked. After how many ms in which nothing at all arrives the connection counts as lost
 
+// Where the player came from is for the counter alone (playlog.js, which has run by now and takes it out of the address). Without a connection, or if the browser blocks it, this does.
+if (/[?&]from=/.test(location.search)) history.replaceState(history.state, '', location.pathname + location.search.replace(/([?&])from=[^&]*(&|$)/, (_, a, z) => (z ? a : '')) + location.hash);
+
 const got = new Map(); let list = null, sum = 0;      // how many bytes of each file are there, and of all of them
 const count = (file, n) => { sum += n - (got.get(file) ?? 0); got.set(file, n); };
 async function download(told) {

@@ -3,4 +3,5 @@
 import { computer } from './computer.js';
 import { duel, openView } from './view-mode.js';
 
-export const open = main => openView(main, { name: 'Fight', handle: 'fight', control: true, cast: duel({}, computer('difficulty', 1)) });
+// `match`: it counts as a match that the player has played (playlog.js).
+export const open = main => openView(main, { name: 'Fight', handle: 'fight', control: true, match: true, cast: duel({}, computer('difficulty', 1)) });
