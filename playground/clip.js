@@ -15,16 +15,16 @@ const kinds = sound => ['avc1.64001F', 'avc1.640020', 'avc1.640028', 'avc1.4D001
 // Whether this browser can write such a video. Firefox, for one, only writes WebM, which Instagram does not take.
 export const able = () => !!known(kinds(true)) && !!HTMLCanvasElement.prototype.captureStream;
 
-// Where one can play it, as Tal wants it (1 January 2027): "play free on", and under it the name of the game in the letters of the title, with .com. VS and .com are smaller and amber and stand on the same line, the names plain white (Tal's choice): at this size worn steel and skin could not be read.
+// Where one can play it, as Tal wants it (1 January 2027): "play free on", and under it the name of the game in the letters and colours of the title, with .com: JAEGER like steel, VS gold, KAIJU plum with a light edge, because plum alone is lost before a dark street. Worn steel and skin could not be read at this size. VS and .COM have one size and stand on the same line as the names.
 // It is where neither Instagram nor TikTok puts buttons or text over the picture, and where the small pictures of a profile do not cut it off.
-const MARK = [22, 156], TALL = 30, WHITE = '#f6f4ef', GOLD = '#f2c766', WORDS = [['JAEGER', TALL, WHITE, 10], ['VS', 17, GOLD, 10], ['KAIJU', TALL, WHITE, 5], ['.COM', 17, GOLD, 0]];      // text, height, colour, room after it
+const MARK = [22, 156], TALL = 30, SMALL = 17, WHITE = '#f6f4ef', DARK = 'rgba(12, 14, 18, .8)', LIGHT = 'rgba(244, 238, 248, .92)';
+const WORDS = [['JAEGER', TALL, ['#f4f5f7', '#b9c0c9'], DARK, 10], ['VS', SMALL, ['#f2c766', '#f2c766'], DARK, 10], ['KAIJU', TALL, ['#6d4a8c', '#46305f'], LIGHT, 5], ['.COM', SMALL, [WHITE, WHITE], DARK, 0]];      // text, height, colour at the top and at the foot, edge, room after it
 export function mark() {
-  const c = document.createElement('canvas'), g = c.getContext('2d'), edge = 14, top = 34, all = WORDS.map(([text, tall, colour, room]) => ({ ...word(text, tall), colour, room })); c.width = Math.ceil(all.reduce((x, w) => x + w.wide + w.room, 2 * edge)); c.height = edge + top + TALL + edge;
-  // First a dark edge with a soft shadow round everything, so that it can be read before snow and a bright sky, then the letters.
-  for (const dark of [true, false]) {
-    g.lineJoin = 'miter'; g.miterLimit = 3; g.strokeStyle = 'rgba(12, 14, 18, .8)'; g.shadowColor = dark ? 'rgba(0, 0, 0, .7)' : 'transparent'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.font = FONT; g.textBaseline = 'alphabetic'; const draw = (colour, width, stroke, fill) => { if (dark) { g.lineWidth = width; stroke(); } else { g.fillStyle = colour; fill(); } };
-    draw(WHITE, 3, () => g.strokeText(ABOVE, edge, edge + 20), () => g.fillText(ABOVE, edge, edge + 20)); let x = edge; for (const w of all) { g.save(); g.translate(x, edge + top + TALL); draw(w.colour, 3, () => g.stroke(w.path), () => g.fill(w.path, 'evenodd')); g.restore(); x += w.wide + w.room; }
-  }
+  const c = document.createElement('canvas'), g = c.getContext('2d'), edge = 14, top = 34, foot = edge + top + TALL, all = WORDS.map(([text, tall, colours, rim, room]) => ({ ...word(text, tall), tall, colours, rim, room })); c.width = Math.ceil(all.reduce((x, w) => x + w.wide + w.room, 2 * edge)); c.height = foot + edge;
+  const words = draw => { let x = edge; for (const w of all) { g.save(); g.translate(x, foot); draw(w); g.restore(); x += w.wide + w.room; } }; g.font = FONT; g.textBaseline = 'alphabetic'; g.lineJoin = 'miter'; g.miterLimit = 3;
+  // First an edge with a soft shadow round everything, so that it can be read before snow and a bright sky, then the letters.
+  g.shadowColor = 'rgba(0, 0, 0, .7)'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.lineWidth = 3; g.strokeStyle = DARK; g.strokeText(ABOVE, edge, edge + 20); words(w => { g.strokeStyle = w.rim; g.lineWidth = w.rim === LIGHT ? 3.4 : 3; g.stroke(w.path); });
+  g.shadowColor = 'transparent'; g.fillStyle = WHITE; g.fillText(ABOVE, edge, edge + 20); words(w => { const f = g.createLinearGradient(0, -w.tall, 0, 0); w.colours.forEach((colour, i) => f.addColorStop(i, colour)); g.fillStyle = f; g.fill(w.path, 'evenodd'); });
   return c;
 }
 
