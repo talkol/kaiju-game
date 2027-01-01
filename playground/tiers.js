@@ -36,7 +36,7 @@ export const TIERS = {
 // The size of the picture in a tier, in pixels, on a screen of `w` by `h` points with `dpr` pixels each way in a point. Third: pixels per point.
 export const picture = (T, w, h, dpr = 1) => { const n = Math.min(T.sharp, dpr, Math.sqrt(T.pixels * 1e6 / (w * h))); return [Math.round(w * n), Math.round(h * n), n]; };
 
-// Every setting of a tier in words, for the Details in Fighter. `of` names what it describes, so that tools/test-quality.mjs can tell when a new setting has no line here.
+// Every setting of a tier in words, for the Details in View. `of` names what it describes, so that tools/test-quality.mjs can tell when a new setting has no line here.
 const whole = n => Math.round(n).toLocaleString('en-US'), size = s => ({ 1: 'Full size', .5: 'Half size', .25: 'Quarter size' })[s] ?? `${s * 100}% size`;
 export const SETTINGS = [
   { of: ['device'], name: 'Made for', say: T => T.device || 'Between Ultra and Medium' },

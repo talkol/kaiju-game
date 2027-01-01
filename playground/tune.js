@@ -1,5 +1,5 @@
 // How the player wants him to sound: for every layer of his sound how loud (1 is as made) and how deep (in half tones, below 0 is deeper).
-// It is set in the Sounds mode, kept in this browser, and heard in every mode. cast.js plays by it. No interface here, so Node can use this file as it is.
+// It is set in the Sound mode, kept in this browser, and heard in every mode. cast.js plays by it. No interface here, so Node can use this file as it is.
 const steps = { name: 'Footsteps and falls' }, KEY = 'kaiju-recorded-sounds';      // `kaiju-sounds` was for the sounds made by code, up to 28 December 2026
 export const LAYERS = {
   jaeger: { move: { name: 'Movement' }, valves: { name: 'Valves' }, steel: { name: 'Groaning steel' }, pump: { name: 'Pump' }, hum: { name: 'Reactor' }, steps },

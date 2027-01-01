@@ -19,7 +19,7 @@ const note = () => { try { if (runs) tab?.setItem(NOTE, JSON.stringify({ tier: c
 export const fell = (() => { try { const n = JSON.parse(tab.getItem(NOTE)); return holds(n) ? n.tier : null; } catch { return null; } })(); note(); delete now.open;
 export const running = on => { runs = on; note(); };
 if (!LEVELS.includes(now.look)) now.look = first.look; for (const k of ['difficulty', 'kaijuDifficulty', 'jaegerDifficulty']) if (!(now[k] in DIFFICULTIES)) now[k] = first[k];
-// A tier from the last visit that takes more memory than is safe here is not used again. In Fighter the player can still choose it.
+// A tier from the last visit that takes more memory than is safe here is not used again. In View the player can still choose it.
 if (!asked.tier) { const safe = top(device, now.quality); if (ORDER.indexOf(now.tier) < ORDER.indexOf(safe)) now.tier = safe; }
 // Whether the tier is still the one everybody starts with: no fight has been judged and the player has not chosen another. Then the benchmark of the first visit may set it, see first.js.
 const usual = ORDER[Math.max(ORDER.indexOf(first.tier), ORDER.indexOf(top(device)))]; export const guessed = () => !now.quality && now.tier === usual;

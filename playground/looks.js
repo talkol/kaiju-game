@@ -9,7 +9,7 @@ export const LOOKS = {
   medium: { name: 'Medium', focus: 'cinema', shutter: 1 / 110, grain: .014, bend: .012, flare: .45 },
   high:   { name: 'High',   focus: 'always', shutter: 1 / 48,  grain: .032, bend: .03,   flare: 1 },
 };
-// Everything of a level in words, for the Details in Fighter. `T` is the tier: it can switch a costly effect off.
+// Everything of a level in words, for the Details in View. `T` is the tier: it can switch a costly effect off.
 const strength = v => v ? v === LOOKS.high.grain || v === LOOKS.high.bend ? 'Full' : 'Subtle' : 'Off';
 export const EFFECTS = [
   { name: 'Depth of field', say: (L, T) => L.focus === 'never' ? 'Off' : !T.film ? 'Off in this tier' : `${L.focus === 'always' ? 'Always' : 'In replays'}, ${T.film.focus} samples` },

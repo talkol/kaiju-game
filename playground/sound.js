@@ -29,7 +29,7 @@ function meet(f, stage) {
     const city = await groundAt(stage.backdrop, stage.houses?.solids); mine.kind = kind; mine.cast = kind === 'kaiju' ? new Beast() : new Machine(); mine.cast.mix = kept(kind); mine.cast.place = stage.backdrop; mine.ears = new Ears(shape, f.info.poses.standing, city); bank?.load('shared', kind, ...(SETS[stage.backdrop] ?? [])).catch(e => { failed = e; console.error(e); });
   })().catch(e => { failed = e; console.error(e); }); return mine;
 }
-// The player's settings (tune.js) for one who is heard. tune() is what the Sounds mode calls for every change: it is heard at once, and in every mode from then on.
+// The player's settings (tune.js) for one who is heard. tune() is what the Sound mode calls for every change: it is heard at once, and in every mode from then on.
 export function tune(kind, mix) { keep(kind, mix); for (const who of all) if (who.cast && who.kind === kind) who.cast.mix = mix; }
 const place = m => { const e = m.elements, v = i => unit([e[i], e[i + 1], e[i + 2]]); return { pos: [e[12], e[13], e[14]], quat: qbasis(v(0), v(4), v(8)) }; };
 

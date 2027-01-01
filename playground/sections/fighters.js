@@ -1,4 +1,4 @@
-// Fighter: look at the chosen fighter in every graphics tier.
+// View: look at the chosen fighter in every graphics tier.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Stage } from '../stage.js';

@@ -1,4 +1,4 @@
-// Sounds: he moves by himself, and the player sets what he sounds like. Every change is heard at once and stays, in every mode. The settings themselves are in tune.js.
+// Sound: he moves by himself, and the player sets what he sounds like. Every change is heard at once and stays, in every mode. The settings themselves are in tune.js.
 import { Stage } from '../stage.js';
 import * as Fighter from '../fighter.js';
 import * as plan from '../arena-plan.js';
@@ -26,7 +26,7 @@ const ease = (t, a, b) => { const u = Math.min(1, Math.max(0, (t - a) / (b - a))
 
 export async function open(main) {
   main.innerHTML = PAGE; const $ = q => main.querySelector('#' + q), off = new AbortController(), on = (el, ev, f, o) => el.addEventListener(ev, f, { signal: off.signal, ...o }), asked = new URLSearchParams(location.search), S = { ...chosen(), does: 'walk' }; if (!TIERS[S.tier]) S.tier = 'high';
-  const { say, prepare } = waiting(main), canvas = $('picture'), stage = new Stage(canvas), view = new WalkView([]); stage.sounds = 'arena';      // the echo of the city, as in Walking
+  const { say, prepare } = waiting(main), canvas = $('picture'), stage = new Stage(canvas), view = new WalkView([]); stage.sounds = 'arena';      // the echo of the city, as in Walk
   let closed = false, shown = null, W = null, last = 0, spare = 0, arms = 0, beat = 0, kind = null, mix = null; const shut = [() => off.abort()], close = () => { closed = true; for (const f of shut.reverse()) f(); };
 
   // ---- What he does. A run costs energy, which would end it, so here he always has enough.
@@ -72,7 +72,7 @@ export async function open(main) {
     const [{ Walker }, { load }, { Skeleton }, f] = await Promise.all([import('../walker.js'), import('../ragdoll.js'), import('../skeleton.js'), Fighter.load(S.fighter, S.tier, d => at.done('file', d))]), [J, moves] = await Promise.all([load(), Fighter.moves(S.fighter)]); if (closed) { f.dispose(); return close; } shown = f; at.done('unpack'); shut.push(() => f.dispose()); f.pose('standing');
     W = new Walker(J, new Skeleton(f.info.poses.standing), moves, { rim: plan.EDGE, solids: [], inside: () => 1, start: START }, (what, d) => { if (what === 'step') view.thump(d.power * .35); }); shut.push(() => { const w = W; W = null; w.end(); });
     await painted(); if (closed) return close; layers(); $('panel').hidden = false; stage.show(f); stage.set({ tier: S.tier, look: S.look, backdrop: 'dawn', camera: view.camera }); stage.ask(); fit(); view.jump(eye(), W.face); draw(TICK); await stage.finish(); say(''); if (closed) return close;
-  } catch (e) { console.error(e); say(`Sounds did not load. ${e.message}`, true); return close; }
+  } catch (e) { console.error(e); say(`Sound did not load. ${e.message}`, true); return close; }
   const watch = new ResizeObserver(fit); watch.observe(canvas); watch.observe($('panel')); shut.push(() => watch.disconnect()); go(S.does); stage.renderer.setAnimationLoop(frame);
   window.sounds = { stage, view, S, W, go, get mix() { return mix; }, kind }; shut.push(() => delete window.sounds);      // for tools and the console
   return close;

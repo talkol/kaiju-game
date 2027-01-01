@@ -1,5 +1,5 @@
 // The benchmark of the first visit. It runs by itself while the player is in the menu, takes about a second and says nothing, so that even the first simulation starts in a tier that suits the device.
-// It runs once on a device. What it found is kept, and from then on the fights correct it (verdict.js). Benchmark in Fighter repeats it at any time.
+// It runs once on a device. What it found is kept, and from then on the fights correct it (verdict.js). Benchmark in View repeats it at any time.
 import { bench } from './bench.js';
 import { best, expect, top } from './quality.js';
 import { chosen, choose, device, guessed } from './chosen.js';

@@ -43,5 +43,5 @@ export async function advice(chip, screen, now) {
 // At the start, when the browser closed the page in the middle of a simulation in tier `from`.
 export async function fallen(from) {
   if (from === ORDER.at(-1) || !TIERS[from]) return; const quality = shutIn(chosen().quality, from), to = top(device, quality); choose({ tier: to, quality, maximal: false });
-  await ask({ id: 'fallen', title: `Graphics quality goes down to ${name(to)}`, text: [`The browser closed the page while a simulation ran in ${name(from)}. Most likely it needed more memory than this device gives a page.`, 'In Fighter you can still choose any quality.'] });
+  await ask({ id: 'fallen', title: `Graphics quality goes down to ${name(to)}`, text: [`The browser closed the page while a simulation ran in ${name(from)}. Most likely it needed more memory than this device gives a page.`, 'In View you can still choose any quality.'] });
 }
