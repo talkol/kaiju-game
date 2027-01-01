@@ -128,6 +128,12 @@ export class Poser {
   #turn() {
     const P = this.puppet, T = this.turning, { of } = PARTS[T.k], held = this.pulled; T.due = false; if (held) P.drop(); P.turn(this.limb[of].mid, 'bend', T.value, held ? P.mark() : T.from); if (held) { this.turning = null; this.#take(); } else this.#adopt(T.k);
   }
+  // Turns an elbow so many degrees round the line from his shoulder to his hand, away from where it would be by itself, and says how far it is turned. The hand stays, as when the elbow is pulled.
+  round(k, deg = null) { const w = this.want[k]; if (deg !== null) { w.set = true; w.round = wrap(deg); this.calm = 0; } return w.round; }
+  // How far a limb has to be stretched, from 0 to 1, for its end to be `far` metres away from its root.
+  outTo(k, far) { const L = this.limb[k]; let lo = 0, hi = 1; for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (L.reach((1 - m) * L.most) < far) lo = m; else hi = m; } return hi; }
+  // How both joints of an arm will be turned against what they hang on once it is where it is wanted, with its elbow `round` degrees from where it would be by itself. Or how they would be with another `chest`, pointing along `way` and stretched as far as `out`.
+  lay(k, round, { chest = this.#hangs(k), way = this.want[k].way, out = this.want[k].out } = {}) { const L = this.limb[k], bend = (1 - out) * L.most; return { [L.root]: this.#swing(L, qrot(qinv(chest), unit(way)), bend, round), [L.mid]: qmul(this.puppet.straight[L.mid], about(X, L.lag[2] * bend * RAD)) }; }
   finish() { if (this.turning?.due) this.#turn(); this.turning = null; }
 
   // He stays as he is now. The five parts take over what they can say about it, and the rest is remembered.

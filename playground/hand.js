@@ -16,7 +16,7 @@ export const towards = (W, foe, limb, part) => { const at = foe.S.world(foe.now.
 export const endsOf = hull => Object.fromEntries(['elbow_l', 'elbow_r'].filter(j => hull[j]?.length).map(j => [j, tipOf(hull[j])]));
 
 // So many small steps make a pose. After about thirty he is as near as he gets.
-export const STEPS = 44;
+export const STEPS = 44, LAST = 7;
 // One who poses a fighter. `standing` and `shape` are the fighter's, as for Poser.
 export class Hand {
   constructor(W, standing = W.S.rest, body = W.whole ?? W.body) { const shape = { ...body, ends: body.ends ?? endsOf(body.hull), pairs: body.pairs ?? felt(W.S, body) }, poser = this.poser = new Poser(standing, shape), P = this.pilot = new Pilot(W); this.W = W; this.track = new Tracking({ S: { mode: 'limbs' }, poser, puppet: poser.puppet, fighter: { info: { poses: { standing } } }, body: shape }, () => P.live(), () => W.mode === 'feet' && !!W.stride); P.desk = { puppet: poser.puppet, track: this.track }; this.limb = null; this.left = 0; }
@@ -25,13 +25,14 @@ export class Hand {
 
   // The same bit by bit, in control mode, so that no picture has to wait for it. `reach`: the end of a limb is to get to a place in the arena, or, if that is too far, as near as it can.
   // `work` goes on with it for so many small steps, and says whether there is more to do. The place may move meanwhile (`aim`). `first(poser)` puts other parts of him somewhere before that: a step, a bow.
-  reach(limb, at, first = null) { this.#open(limb); if (first) { first(this.poser); this.poser.release(); } this.poser.grab(limb, this.poser.tip(limb)); this.aim(at); }
+  // `also(poser, last)` is asked again and again on the way there, for what depends on how the arm comes to lie, and one `last` time when it is there, LAST steps before the end.
+  reach(limb, at, first = null, also = null) { this.#open(limb); this.also = also; if (first) { first(this.poser); this.poser.release(); } this.poser.grab(limb, this.poser.tip(limb)); this.aim(at); }
   // He draws an arm back for a blow, bit by bit too. `way`: outwards, up and ahead, as seen the way he faces, and how far the arm is stretched, 0 to 1.
   // `first`: as for `reach`, for a foot that he sets ahead meanwhile.
-  draw(limb, [out, up, ahead, long], first = null) { this.#open(limb); const { poser: P } = this; if (first) { first(P); P.release(); } P.grab(limb, P.tip(limb)); this.at = null; P.aim(limb, unit([limb.endsWith('l') ? out : -out, up, ahead])); P.stretch(limb, long - P.want[limb].out); }
+  draw(limb, [out, up, ahead, long], first = null, also = null) { this.#open(limb); this.also = also; const { poser: P } = this; if (first) { first(P); P.release(); } P.grab(limb, P.tip(limb)); this.at = null; P.aim(limb, unit([limb.endsWith('l') ? out : -out, up, ahead])); P.stretch(limb, long - P.want[limb].out); }
   #open(limb) { if (this.pilot.open) this.track.begin(); else this.pilot.begin(); this.limb = limb; this.left = STEPS; }
-  aim(at) { this.at = at; const { W, poser: P, limb } = this, to = qrot(turnY(-this.pilot.face), sub(at, [W.root[0], W.base, W.root[1]])), way = sub(to, P.centre(limb)), far = len(way), L = P.limb[limb]; let lo = 0, hi = 1; for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (L.reach((1 - m) * L.most) < far) lo = m; else hi = m; } P.aim(limb, way); P.stretch(limb, hi - P.want[limb].out); }
-  work(steps) { const { poser: P } = this; for (let i = 0; i < steps; i++) { if (this.left-- <= 0) break; if (this.left === 12) { P.release(); this.track.step(1 / 60); } else if (this.at && this.left > 12 && this.left % 6 === 0) this.aim(this.at); if (!P.tick(1 / 60) && this.left < 12) this.left = 0; } return this.left > 0; }
+  aim(at) { this.at = at; const { W, poser: P, limb } = this, to = qrot(turnY(-this.pilot.face), sub(at, [W.root[0], W.base, W.root[1]])), way = sub(to, P.centre(limb)); P.aim(limb, way); P.stretch(limb, P.outTo(limb, len(way)) - P.want[limb].out); }
+  work(steps) { const { poser: P } = this; for (let i = 0; i < steps; i++) { if (this.left-- <= 0) break; if (this.left === LAST) this.also?.(P, true); if (this.left === 12) { P.release(); this.track.step(1 / 60); } else if (this.left > 12 && this.left % 6 === 0) { if (this.at) this.aim(this.at); if (this.left < 36) this.also?.(P); } if (!P.tick(1 / 60) && this.left < 12) this.left = 0; } return this.left > 0; }
   // How far the end of the limb is from where it should be.
   get miss() { const { W, poser: P } = this; return sub(add(qrot(turnY(this.pilot.face), P.tip(this.limb)), [W.root[0], W.base, W.root[1]]), this.at); }
 }
