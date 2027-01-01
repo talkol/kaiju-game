@@ -7,3 +7,10 @@ export const DIFFICULTIES = {
   hard: { name: 'Hard', rate: .2, gain: 8 },
   extreme: { name: 'Extreme', rate: .75, gain: 6 },
 };
+// How far time slows down in control mode, a setting of its own in Fight (Tal, 1 January 2027). By difficulty, which is the standard, or always as far as at the difficulty in `as`, whatever the difficulty is. It changes nothing else.
+export const SLOWDOWNS = {
+  difficulty: { name: 'By difficulty' },
+  maximal: { name: 'Maximal', as: 'easy' },
+  minimal: { name: 'Minimal', as: 'extreme' },
+};
+export const rate = (difficulty, slowdown = 'difficulty') => DIFFICULTIES[SLOWDOWNS[slowdown].as ?? difficulty].rate;

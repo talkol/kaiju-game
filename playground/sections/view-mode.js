@@ -10,7 +10,7 @@ import { breakAt, breakOut } from '../damage.js';
 import { TIERS } from '../tiers.js';
 import { chosen } from '../chosen.js';
 import { painted, waiting } from '../waiting.js';
-import { DIFFICULTIES } from '../difficulty.js';
+import { DIFFICULTIES, rate } from '../difficulty.js';
 import { WalkView } from './walking-view.js';
 import { Cinema } from '../cinema.js';
 import { Knocks } from '../knocks.js';
@@ -54,6 +54,7 @@ ${mode.watch ? `<div class="wk-pad wk-who" role="group" aria-label="Health">${['
 //   name     for messages
 //   handle   the name in `window` under which tools and the console find it
 //   control  whether the player can open control mode
+//   slowdown whether the player's own setting for how far time slows down there counts, or only the difficulty
 //   knock    whether there is a button that knocks him out, to try how he falls and gets up
 //   watch    nobody plays: the camera can be the cinematic one, and two buttons show how each of them is
 //   cast     (chosen, plan) => [{ id, start, each }]: who is there, the player's fighter first. `start` is a place { x, z, face } from the plan of the arena (arenas.js), and `each(m, foe)` runs before every step and plays that fighter. `m` and `foe` are { W, shown, name, … }, and there may be no `foe`. `computer`: a brain plays him (computer.js)
@@ -219,7 +220,7 @@ export async function openView(main, mode) {
   const moves = () => ring.loose.some(L => L.awake) || cast.some(({ W }) => W && !(W.mode === 'gone' && W.ended && W.doll.asleep) && (W.mode !== 'feet' && !(W.ended && W.asleep > 0 && W.doll.restless < .5) && !(W.mode === 'act' && W.hold.still) || W.stride || Object.keys(W.held).length)), busy = () => !!control?.open || W.energy < 100 && !W.ended || !over && cast.some(m => m.computer) || moves();
   // Time in which the player only thinks in control mode is marked on the tape, and no replay shows it. A device that cannot keep up with a fight at four times its speed plays it as fast as it can.
   const advance = dt => { spare = Math.min(spare + dt, TICK * 6 * pace); const t = performance.now(); let n = 0; while (spare >= TICK) { if (pace > 1 && performance.now() - t > 24) { spare %= TICK; break; } for (const m of cast) m.each?.(m, cast.find(o => o !== m)); ring.step(); const idle = !!control?.open && !moves(); if (!idle) flight?.step(ring.all, (tape.now + 1) / RATE); tape.step(ring.all, flight ? [...ring.loose, ...flight.all.filter(c => c.now)] : ring.loose, idle); spare -= TICK; n++; } if (n) for (const { K, W } of cast) if (K) for (const k of K.look(W.S.world(W.now.turns, W.now.pelvis), n * TICK)) show('knock', k); };
-  const frame = now => { if (closed || !W) return; if (play || busy()) wake(4000); if (now > until || document.hidden || talking()) { last = 0; return; } if (clip && last && now - last < 1000 / PICTURES - 4) return; const dt = clip && !clip.on ? 0 : last ? Math.min(.1, (now - last) / 1000) : TICK; last = now; if (play) { stage.pace = pace; const on = play.go(dt * pace); draw(dt, now); shoots(); if (!on) finish(true); return; } const D = DIFFICULTIES[chosen().difficulty]; if (!mode.watch) W.gain = D.gain; stage.pace = control?.open ? D.rate : film ? pace : 1; advance(dt * stage.pace); if (control?.open && !able()) control.close(); draw(dt, now); ends(); };
+  const frame = now => { if (closed || !W) return; if (play || busy()) wake(4000); if (now > until || document.hidden || talking()) { last = 0; return; } if (clip && last && now - last < 1000 / PICTURES - 4) return; const dt = clip && !clip.on ? 0 : last ? Math.min(.1, (now - last) / 1000) : TICK; last = now; if (play) { stage.pace = pace; const on = play.go(dt * pace); draw(dt, now); shoots(); if (!on) finish(true); return; } const { difficulty, slowdown } = chosen(); if (!mode.watch) W.gain = DIFFICULTIES[difficulty].gain; stage.pace = control?.open ? rate(difficulty, mode.slowdown ? slowdown : undefined) : film ? pace : 1; advance(dt * stage.pace); if (control?.open && !able()) control.close(); draw(dt, now); ends(); };
   // The fighters as the cinematic camera wants them (cinema.js), now or, in a replay, also in some seconds. `who`: (m, i) => how he stands.
   const people = who => cast.map((m, i) => m.sticks.person(who(m, i), m.W.tall * HEAD, high));
   const ahead = { who: s => people((m, i) => play.who(i, play.after(s))), coming: s => play.coming(s), get left() { return play.left; } };
