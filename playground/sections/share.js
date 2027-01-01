@@ -1,6 +1,6 @@
 // What one can do with a recorded replay: look at it, save it, and post it on X, Instagram or Reddit. clip.js makes the video.
 // No page can put a file straight into one of these apps, for that each of them wants a server and the player's account. So on a phone its own list of apps opens with the video in it,
-// and on a computer the video is saved and the place where one writes a post opens beside it, for the player to drop it there. Nothing is sent anywhere by the game itself.
+// and on a computer the player first saves the video, and then there are links to where one writes a post, to add it there (Tal, 1 January 2027). Nothing is sent anywhere by the game itself.
 import { ask } from '../dialog.js';
 import { part } from '../choice.js';
 
@@ -21,12 +21,11 @@ export function shareClip(making, title) {
   const done = ask({ id: 'share-video', title: 'Share video', parts: [box], yes: 'Close' }).then(() => { open = false; if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); });      // a browser may still be saving it
   making.then(({ file, seconds }) => {
     if (!open) return; url = URL.createObjectURL(file); const film = document.createElement('video'), row = document.createElement('div'), sheet = hands(file), tell = t => { says.textContent = t; }; Object.assign(film, { src: url, controls: true, loop: true, muted: true, autoplay: true, playsInline: true }); film.setAttribute('aria-label', `The video: ${title}`);
-    const save = () => { const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove(); }, button = (id, name, icon, f) => { const b = part('button', ''); b.type = 'button'; b.id = `sh-${id}`; b.innerHTML = icon; b.append(part('span', name)); b.onclick = f; row.append(b); return b; }; row.className = 'sh-row';
-    button('save', 'Save video', SAVE, () => { save(); tell('Saved to your downloads.'); });
-    for (const [id, { name, icon, post }] of Object.entries(PLACES)) button(id, name, icon, async () => {
-      const by = () => { window.open(post(title), '_blank', 'noopener'); save(); tell(`The video is in your downloads. Add it to ${id === 'instagram' ? 'a new post on Instagram' : `the post that opened on ${name}`}.`); }; if (!sheet) return by();
-      tell(`Choose ${name} in the list.`); try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') by(); else tell(''); }
+    const save = () => { const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove(); }, add = (tag, id, name, icon) => { const b = part(tag, ''); b.id = `sh-${id}`; b.innerHTML = icon; b.append(part('span', name)); row.append(b); return b; }, button = (...a) => { const f = a.pop(), b = add('button', ...a); b.type = 'button'; b.onclick = f; }; row.className = sheet ? 'sh-row' : 'sh-row sh-steps';
+    const links = []; button('save', 'Save video', SAVE, () => { save(); if (sheet) return tell('Saved to your downloads.'); for (const [a, url] of links) Object.assign(a, { href: url, target: '_blank', rel: 'noopener' }); tell('Saved to your downloads. Now open one and add the video there.'); });
+    for (const [id, { name, icon, post }] of Object.entries(PLACES)) if (!sheet) links.push([add('a', id, name, icon), post(title)]); else button(id, name, icon, async () => {
+      tell(`Choose ${name} in the list.`); try { await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return tell(''); window.open(post(title), '_blank', 'noopener'); save(); tell(`The video is in your downloads. Add it to your post on ${name}.`); }      // the device did not open its list
     });
-    tell(sheet ? '' : `${Math.round(seconds)} seconds, ${(file.size / 1e6).toFixed(0)} MB`); box.replaceChildren(film, row, says); film.play().catch(() => {});
+    tell(sheet ? '' : `Save the video first, then open where you want to post it. ${Math.round(seconds)} seconds, ${(file.size / 1e6).toFixed(0)} MB.`); box.replaceChildren(film, row, says); film.play().catch(() => {});
   }, e => { console.warn(e); says.textContent = 'This browser could not make the video.'; }); return done;
 }
