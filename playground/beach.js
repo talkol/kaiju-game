@@ -44,8 +44,9 @@ export class Beach {
   get time() { return this.when ?? this.now; }
   fresh() { this.shore.fresh(); this.water.fresh(); }
   still() { this.shore.still(); this.water.still(); }
-  // Its shaders are there now. What ran while they were not has drawn nothing, so the foam begins once more.
-  built() { this.water.caps.warm = 90; }
+  // Its shaders are only being built, so nothing is drawn yet. And now they are there, so the foam can begin.
+  early() { this.water.caps.wait = true; }
+  built() { Object.assign(this.water.caps, { warm: 90, wait: false }); }
 
   // Something heavy hits the ground, or the water over it.
   thump(x, z, power) { if (inside(x, z) < 0 || level(x, z) < WATER - .4) this.water.thump(x, z, power); else this.shore.thump(x, z, power); }

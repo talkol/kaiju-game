@@ -26,7 +26,7 @@ export class Cloud {
   constructor(fighter) {
     this.fighter = fighter; this.spots = []; const cells = new Set(); fighter.group.updateMatrixWorld(true);
     fighter.group.traverse(o => {      // one point of his skin in every small cube of space, where he stands at rest
-      if (!o.isSkinnedMesh) return; const { position: P, normal: O, skinIndex: I, skinWeight: W } = o.geometry.attributes; for (let i = 0; i < P.count; i++) { o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld); const cell = [v.x, v.y, v.z].map(c => Math.round(c / EVERY)).join(); if (cells.has(cell)) continue; cells.add(cell); n.fromBufferAttribute(O, i);
+      if (!o.isSkinnedMesh) return; const { position: P, normal: O, skinIndex: I, skinWeight: W } = o.geometry.attributes; for (let i = 0; i < P.count; i++) { o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld); const cell = ((Math.round(v.x / EVERY) + 4096) * 8192 + Math.round(v.y / EVERY) + 4096) * 8192 + Math.round(v.z / EVERY) + 4096; if (cells.has(cell)) continue; cells.add(cell); n.fromBufferAttribute(O, i);
         this.spots.push({ o, at: v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix).clone(), out: n.clone().transformDirection(o.bindMatrix), by: [0, 1, 2, 3].map(k => [I.getComponent(i, k), W.getComponent(i, k)]).filter(([, w]) => w > .02), gone: false }); }
     });
     if (this.spots.length > MOST) { const step = this.spots.length / MOST; this.spots = Array.from({ length: MOST }, (_, i) => this.spots[Math.floor(i * step)]); }

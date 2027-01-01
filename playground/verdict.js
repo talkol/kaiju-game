@@ -1,6 +1,6 @@
 // What the player reads about the graphics quality: after a fight, after the benchmark, and after the browser closed the page. The rules themselves are in quality.js.
 import { ORDER, TIERS } from './tiers.js';
-import { judge, learn, best, expect, top, NEEDS, TARGET } from './quality.js';
+import { judge, learn, best, expect, top, closings, shutIn, forgive, NEEDS, TARGET } from './quality.js';
 import { chosen, choose, device } from './chosen.js';
 import { ask } from './dialog.js';
 
@@ -32,16 +32,16 @@ async function steady(run) {
   if (await ask({ id: 'verdict', title: 'Go back to Dynamic graphics?', text: [`${name(run.tier)} is too slow here. Dynamic would go on in ${name(chosen().dynamic)}.`], rows: measured(run), yes: 'Use Dynamic', no: 'Keep Maximal' })) choose({ maximal: false });
 }
 
-// After the benchmark. `chip` is what it found, `screen` the size of the picture. It replaces what earlier fights found about speed, but not about memory. Returns the tier to use.
+// After the benchmark. `chip` is what it found, `screen` the size of the picture. It replaces what earlier fights found about speed. Of the tiers in which the browser closed the page only those stay left out where that happened more than once. Returns the tier to use.
 export async function advice(chip, screen, now) {
-  const { burst } = chosen().quality || {}, quality = { chip, ...burst && { burst } }, fps = expect(chip, screen, chosen().look), highest = top(device, quality), to = best(fps, highest), above = ORDER.find(t => higher(t, highest)) && ORDER[ORDER.indexOf(highest) - 1]; choose({ quality });
+  const shut = forgive(chosen().quality, ORDER[0], { once: true })?.shut, quality = { chip, ...shut && { shut } }, fps = expect(chip, screen, chosen().look), highest = top(device, quality), to = best(fps, highest), above = ORDER.find(t => higher(t, highest)) && ORDER[ORDER.indexOf(highest) - 1]; choose({ quality });
   const rows = [...ORDER].reverse().map(t => [name(t), higher(t, highest) ? 'Too much memory' : `About ${whole(fps[t])} frames a second`, t === to ? 'best' : higher(t, highest) ? 'skip' : '']); rows.push(['Largest graphics buffer', chip.buffer ? `${whole(chip.buffer / 2 ** 20).toLocaleString('en-US')} MB` : 'Not available', 'skip']);
-  const text = [...above ? [burst?.[above] ? `The browser closed the page in ${name(above)} before.` : `${name(above)} takes about ${space(above)} of memory. ${device.handheld ? 'A phone or tablet closes a page that takes that much.' : 'That is too much for this device.'}`] : [], ...fps[to] < TARGET ? [`Even ${name(to)} would stay below the aim of ${TARGET}.`] : [], `The graphics chip manages ${(chip.flops / 1e12).toFixed(1)} TFLOPS here. From that, this is what a fight of two should reach:`];
+  const text = [...above ? [closings(quality, above).length ? `The browser closed the page in ${name(above)} ${closings(quality, above).length} times in the last month.` : `${name(above)} takes about ${space(above)} of memory. ${device.handheld ? 'A phone or tablet closes a page that takes that much.' : 'That is too much for this device.'}`] : [], ...fps[to] < TARGET ? [`Even ${name(to)} would stay below the aim of ${TARGET}.`] : [], `The graphics chip manages ${(chip.flops / 1e12).toFixed(1)} TFLOPS here. From that, this is what a fight of two should reach:`];
   const yes = await ask({ id: 'advice', title: `Recommended: ${name(to)}`, text, rows, yes: to === now ? 'OK' : `Use ${name(to)}`, no: to !== now && `Keep ${name(now)}` }); return yes ? to : now;
 }
 
 // At the start, when the browser closed the page in the middle of a simulation in tier `from`.
 export async function fallen(from) {
-  if (from === ORDER.at(-1) || !TIERS[from]) return; const q = chosen().quality, quality = { ...q, burst: { ...q?.burst, [from]: Date.now() } }, to = top(device, quality); choose({ tier: to, quality, maximal: false });
+  if (from === ORDER.at(-1) || !TIERS[from]) return; const quality = shutIn(chosen().quality, from), to = top(device, quality); choose({ tier: to, quality, maximal: false });
   await ask({ id: 'fallen', title: `Graphics quality goes down to ${name(to)}`, text: [`The browser closed the page while a simulation ran in ${name(from)}. Most likely it needed more memory than this device gives a page.`, 'In Fighter you can still choose any quality.'] });
 }

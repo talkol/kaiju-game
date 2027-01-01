@@ -16,7 +16,7 @@ import { DAY, Desert } from './desert.js';
 import { GROUND, RAINY, Beach } from './beach.js';
 import { NOON, Cliff } from './cliff.js';
 import { GOLDEN, Liberty } from './liberty.js';
-import { hear } from './sound.js';
+import { forget, hear } from './sound.js';
 
 const SUN = new THREE.Vector3(-.88, .37, .26).normalize();      // where the sun stands, in both backdrops
 const HARD = 1.8;                       // a blow against the ground from this power on is a hard fall
@@ -81,17 +81,29 @@ const box = (w, h, d, x = 0, y = 0, z = 0) => { const g = new THREE.BoxGeometry(
 const joined = list => { const g = new THREE.BufferGeometry(), out = { position: [], normal: [], index: [] }; for (const p of list) { const n = out.position.length / 3; out.position.push(...p.attributes.position.array); out.normal.push(...p.attributes.normal.array); out.index.push(...[...p.index.array].map(i => i + n)); }
   g.setAttribute('position', new THREE.Float32BufferAttribute(out.position, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(out.normal, 3)); g.setIndex(out.index); return g; };
 
+// Asks the browser to clean up soon. What binds a picture to a shader cannot be given back by hand, and in Safari's engine it keeps the picture until the next thorough clean-up, which may take minutes. That engine plans one when a window inside the page goes away. Measured after leaving High for the second, third and fourth time: 190 to 230 MB are left after two seconds, without it 570 to 690.
+function tidy() { for (let i = 0; i < 10; i++) { const f = document.createElement('iframe'); f.hidden = true; document.body.append(f); f.contentWindow?.Array; f.remove(); } }
+
+// Everything large that is made on a graphics device from now on, for the end. Weak, so that it keeps nothing alive.
+function noting(device) { const made = new Set(); if (device) for (const k of ['createTexture', 'createBuffer']) { const make = device[k]; device[k] = function (d) { const o = make.call(this, d); made.add(new WeakRef(o)); if (made.size % 2000 === 0) for (const w of made) if (!w.deref()) made.delete(w); return o; }; } return made; }
+
 export class Stage {
   constructor(canvas) { this.canvas = canvas; this.look = 'medium'; this.eye = 'game'; this.scene = new THREE.Scene(); this.fighter = null; this.fighters = []; this.wire = false; this.pace = 1; this.over = null; this.busy = false; this.gpu = this.wait = null; this.frames = 0; }      // gpu: ms the graphics chip works on a picture, where the browser tells. wait: ms until it is done with one, where it does not
 
   // `webgl` leaves WebGPU out, to test what older browsers get.
   async start({ webgl = false } = {}) {
     const R = this.renderer = new THREE.WebGPURenderer({ canvas: this.canvas, antialias: false, forceWebGL: webgl, powerPreference: 'high-performance' });
-    await R.init(); this.backend = R.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2'; this.timer = new THREE.GPUTimer(R);
+    await R.init(); this.backend = R.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2'; this.made = noting(R.backend.device); this.timer = new THREE.GPUTimer(R);
     R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; this.pipeline = new THREE.RenderPipeline(R); this.film = new Film(R);
     this.sun = new THREE.DirectionalLight(0xffffff, 1); this.sun.castShadow = true; this.sun.target.position.copy(MIDDLE); this.sun.position.copy(SUN).multiplyScalar(260).add(MIDDLE);
     Object.assign(this.sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 20, far: 900 }); this.sun.shadow.normalBias = .12; this.sun.shadow.bias = -.0002; this.scene.add(this.sun, this.sun.target); this.flashes = new Flashes(); this.scene.add(this.flashes);
     this.town = this.#town(); this.scene.add(this.town); return this;
+  }
+
+  // When a mode closes: gives back all it has on the graphics chip, at once. three.js leaves the graphics device open and keeps the renderer until the device is gone. So every fight kept its memory until the browser happened to clean up, and after a few of them a phone closed the page (until 1 January 2027). In Safari's engine closing the device alone takes six seconds to free it, and together with every texture and buffer less than two.
+  end() {
+    const R = this.renderer; this.ended = true; forget(); if (!R) return; const B = R.backend, gl = B.isWebGPUBackend ? null : B.gl; R.setAnimationLoop(null); this.timer?.dispose?.(); R.dispose(); const late = []; for (const w of this.made ?? []) { const o = w.deref(); if (o?.mapState === 'pending') late.push(o); else o?.destroy(); } this.made?.clear(); gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    const shut = () => { if (late.some(o => o.mapState === 'pending')) setTimeout(shut, 20); else B.device?.destroy(); }; shut(); setTimeout(tidy, 250);      // a time that is still being read from the chip comes in first, or three.js reports an error
   }
 
   // Cars for scale, and blocks of flats at waist height in the haze.
@@ -206,13 +218,14 @@ export class Stage {
   // Shaders are built when something is drawn for the first time, one after the other, and somebody who comes for the first time waits long for a hundred of them. After `ask()` every picture only asks for those it needs and leaves out what is not built yet, so the browser builds many at once.
   // `finish()` waits for them. Until then nobody may look: call `ask()` right after `set()`, behind a cover.
   // Only with WebGPU: in WebGL 2 three.js would wait for ever for a shader that is thrown away while it is being built.
-  ask() { if (this.asked || this.backend !== 'WebGPU') return; const B = this.renderer.backend, build = B.createRenderPipeline; this.asked = []; B.createRenderPipeline = (o, list) => build.call(B, o, list ?? (this.whole ? null : this.asked)); }
+  ask() { if (this.asked || this.backend !== 'WebGPU') return; const B = this.renderer.backend, build = B.createRenderPipeline; this.asked = []; this.arena?.early?.(); B.createRenderPipeline = (o, list) => build.call(B, o, list ?? (this.whole ? null : this.asked)); }
   async #built() { if (!this.asked) return; for (let i = 0; i < 6; i++) { this.draw(); if (!this.asked.length) break; await Promise.all(this.asked.splice(0)); } delete this.renderer.backend.createRenderPipeline; this.asked = null; this.arena?.built?.(); }
   // Draws one picture and waits until it can be seen. The first one in a tier also builds its shaders. An arena with something to load says in `ready` when it is there.
   async finish() { await this.arena?.ready; await this.#built(); this.draw(); await this.renderer.backend.device?.queue.onSubmittedWorkDone(); await new Promise(requestAnimationFrame); }
 
   // `pace`: how fast time runs in the scene, 1 is real time. Smoke and sparks slow down with everything else.
   draw() {
+    if (this.ended) return;      // somebody left while it was still loading
     const O = this.over?.on ? this.over : null, pace = this.pace; this.arena?.tick(pace); this.arena?.tread?.(this.fighters); this.bursts.tick(pace); this.#breathe(); const now = performance.now(), dt = this.last ? (now - this.last) / 1000 : 0, B = BACKDROPS[this.backdrop]; this.last = now; this.flashes.tick(dt * pace);
     if (O) { O.draw(); this.scene.updateMatrixWorld(); this.film.seen = null; meter.rests(); hear(this); return; }      // footprints, steam and sounds still need to know where everything is. The first picture of the arena afterwards is a cut, in which nothing smears
     this.film.before(dt, { fighters: this.#where(), strong: (B.shafts || 0) * (1 + 1.6 * (this.arena?.windy ?? 0)), key: B.key, size: this.pixels, points: this.pixels[0] / this.canvas.clientWidth });

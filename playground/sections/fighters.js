@@ -12,6 +12,7 @@ import { talking } from '../dialog.js';
 import { choice, part } from '../choice.js';
 import { bench } from '../bench.js';
 import { advice, maximal } from '../verdict.js';
+import { forgive } from '../quality.js';
 
 // Where the camera stands: degrees round him from his front towards his left, its height, distance, the height it looks at, its field of view, and how far ahead of his middle it looks. A fighter's file can have its own `views`.
 const VIEWS = { picture: 'Picture', front: 'Front', left: 'His left', back: 'Back', right: 'His right', head: 'Head', fight: 'In a fight' };
@@ -88,7 +89,7 @@ export async function open(main) {
   const ready = new Set(), painted = () => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); });      // a covered window gets no frames, so do not wait for long
   let loading = null, testing = false, spot = null; const put = change => loading = prepare(change);
   async function prepare(change = {}) {
-    Object.assign(S, change); choose({ fighter: S.fighter, look: S.look, maximal: S.maximal, ...!S.maximal && { tier: S.tier } }); mark(S.tier); $('mode').value = S.maximal ? 'maximal' : 'dynamic'; $('look').value = S.look; $('backdrop').value = S.backdrop; const mine = ++turn, moved = place();
+    Object.assign(S, change); choose({ fighter: S.fighter, look: S.look, maximal: S.maximal, ...!S.maximal && { tier: S.tier }, ...change.tier && { quality: forgive(chosen().quality, S.tier) } }); mark(S.tier); $('mode').value = S.maximal ? 'maximal' : 'dynamic'; $('look').value = S.look; $('backdrop').value = S.backdrop; const mine = ++turn, moved = place();
     try {
       const who = S.fighter, key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
       const f = shown?.id === who && shown.info.files[shown.tier] === shown.info.files[S.tier] ? shown : await Fighter.load(who, S.tier); if (mine === turn && !closed && fresh) await painted();
@@ -124,5 +125,5 @@ export async function open(main) {
   try { await stage.start({ webgl: asked.has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return () => { closed = true; off.abort(); watch.disconnect(); }; }
   await put(); stage.renderer.setAnimationLoop(frame); const clock = setInterval(() => performance.now() < until && !testing && facts(), 500);
   window.fighters = { stage, camera, hold, S, put, look, test, play, get shown() { return shown; }, wake };        // for tools/test.mjs and the console
-  return () => { closed = true; off.abort(); watch.disconnect(); clearInterval(clock); hold.dispose(); stage.renderer.setAnimationLoop(null); stage.renderer.dispose(); delete window.fighters; };
+  return () => { closed = true; off.abort(); watch.disconnect(); clearInterval(clock); hold.dispose(); shown?.dispose(); stage.end(); delete window.fighters; };
 }

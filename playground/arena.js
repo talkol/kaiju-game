@@ -38,7 +38,7 @@ const hazed = Fn(() => {
 export const DAWN = { sky: seen, sun: 0xffb36b, power: 5.2, fill: 2.3, haze: 0, exposure: 1.1, city: false, arena: true, shafts: .0016, key: -3.6 };
 
 // ---- Things in the streets
-const covered = (x, z, r) => [...SOLIDS, ...HEAPS].some(([a, b, w, d]) => Math.abs(x - a) < w + r && Math.abs(z - b) < d + r), free = (x, z, r) => inside(x, z) > r && !covered(x, z, r);
+const BLOCKS = [...SOLIDS, ...HEAPS], covered = (x, z, r) => { for (let i = 0; i < BLOCKS.length; i++) { const B = BLOCKS[i]; if (Math.abs(x - B[0]) < B[2] + r && Math.abs(z - B[1]) < B[3] + r) return true; } return false; }, free = (x, z, r) => inside(x, z) > r && !covered(x, z, r);
 
 const RIM = rimOf({ EDGE, inside }), { nearest, rock } = RIM, falls = () => RIM.falls(FALLS);
 const onStreet = (x, z, spare = 0) => STREETS.some(s => { const q = strip(s), t = (x - s.a[0]) * q.ux + (z - s.a[1]) * q.uz, o = Math.abs((x - s.a[0]) * -q.uz + (z - s.a[1]) * q.ux); return t > -4 && t < q.l + 4 && o < s.w / 2 + spare; });

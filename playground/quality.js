@@ -16,12 +16,14 @@ const cost = (t, screen, look = 'medium') => { const [w, h] = picture(TIERS[t], 
 export const expect = (chip, screen, look) => Object.fromEntries(ORDER.map(t => { const [fixed, pixels] = cost(t, screen, look); return [t, 1000 / (fixed * CHIP.triangles / chip.triangles + pixels * Math.max(CHIP.flops / chip.flops, CHIP.texels / chip.texels))]; }));
 
 // ---- Memory. No browser tells how much there is, and a phone closes a page that takes too much. MB for a fight of two in the ruined city, measured in Safari's engine at the size of a phone, at the worst moment while loading.
-export const NEEDS = { ultra: 2850, high: 1880, medium: 1280, low: 830 };
-// `device`: { handheld, memory }, a phone or tablet, and the GB of memory where the browser tells. iPhones with 12 GB close a page at 2048 MB. A page should not take more than a third of everything either. Most browsers never report more than 8 GB, so 8 means 8 or more and sets no limit.
-const space = ({ handheld, memory } = {}) => Math.min(handheld ? 2048 : Infinity, memory < 8 ? memory * 1024 / 3 : Infinity);
-// The best tier that is safe on this device. `memory.burst`: tiers in which the browser closed the page, { ultra: when }. They and all above them are left out for a month.
+export const NEEDS = { ultra: 2870, high: 2400, medium: 1820, low: 1220 };      // the page and its part of the graphics process together, 1 January 2027
+// `device`: { handheld, memory }, a phone or tablet, and the GB of memory where the browser tells. What an iPhone gives a page is not written down anywhere. High ran well on an iPhone 18 Pro in December 2026, when it took 2400 MB in this measurement, so that much is taken as safe, and Ultra is not. A page should not take more than half of everything either. Most browsers never report more than 8 GB, so 8 means 8 or more and sets no limit.
+const space = ({ handheld, memory } = {}) => Math.min(handheld ? 2500 : Infinity, memory < 8 ? memory * 1024 / 2 : Infinity);
+// Tiers in which the browser closed the page: `memory.shut`, { high: [when, ...] }. Once can have many reasons, so such a tier and all above it are only left out for a day. After the second time within a month it is a month.
+const AGAIN = 2; export const closings = (memory, t, now = Date.now()) => (memory?.shut?.[t] ?? []).filter(at => now - at < MONTH); const barred = (memory, t, now) => { const c = closings(memory, t, now); return c.length >= AGAIN || c.some(at => now - at < DAY); };
+// The best tier that is safe on this device.
 export function top(device, memory = {}, now = Date.now()) {
-  const fits = ORDER.findIndex(t => NEEDS[t] <= space(device)), below = ORDER.findLastIndex(t => now - (memory.burst?.[t] ?? 0) < MONTH) + 1;
+  const fits = ORDER.findIndex(t => NEEDS[t] <= space(device)), below = ORDER.findLastIndex(t => barred(memory, t, now)) + 1;
   return ORDER[Math.min(LAST, Math.max(fits < 0 ? LAST : fits, below))];
 }
 
@@ -31,7 +33,7 @@ export const best = (fps, highest = ORDER[0]) => ORDER.find((t, i) => i >= ORDER
 // What a fight says about its tier. `run` is the report of meter.js, `device` as above. `memory` holds what is known about this device:
 //   chip   the last result of bench.js
 //   slow   { high: when, ... }, tiers that were too slow in a fight. They are not tried again for a day, so that the quality does not go up and down for ever
-//   burst  tiers that took too much memory, as above
+//   shut   tiers in which the browser closed the page, as above
 // Returns the next tier `to`, the reason `why`, and where it matters `next`, the tier above, with the frames a second `hope` it can be expected to reach.
 export function judge(run, memory = {}, device = {}, now = Date.now()) {
   const i = ORDER.indexOf(run.tier), is = (why, to = run.tier, more = {}) => ({ from: run.tier, to, why, ...more }), heavier = k => sum(cost(ORDER[k], run.screen, run.look)) / sum(cost(run.tier, run.screen, run.look));
@@ -49,5 +51,8 @@ export function judge(run, memory = {}, device = {}, now = Date.now()) {
   return to < i ? is('room', ORDER[to]) : stop;
 }
 
+// What to remember when the browser closed the page in tier `t`, and what to forget when the player chooses `t` by hand: that it and those below it were left out. `once`: forget only what happened a single time.
+export const shutIn = (memory = {}, t, now = Date.now()) => ({ ...memory, shut: { ...memory?.shut, [t]: [...closings(memory, t, now), now].slice(-3) } });
+export const forgive = (memory, t, { once = false, now = Date.now() } = {}) => { if (!memory?.shut) return memory; const shut = Object.fromEntries(Object.entries(memory.shut).filter(([k]) => ORDER.indexOf(k) < ORDER.indexOf(t) || once && closings(memory, k, now).length >= AGAIN)), { shut: _, ...rest } = memory; return Object.keys(shut).length ? { ...rest, shut } : rest; };
 // What to remember after a verdict: a tier that had to be left.
 export const learn = (memory = {}, v, now = Date.now()) => ['slow', 'dips'].includes(v.why) ? { ...memory, slow: { ...memory.slow, [v.from]: now } } : memory;

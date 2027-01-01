@@ -74,6 +74,8 @@ export function hear(stage) {
   const c = stage.camera.matrixWorld.elements, P = PLACES[stage.sounds ?? stage.backdrop] ?? PLACES.dawn, when = ctx.currentTime + .005; mixer.listen([c[12], c[13], c[14]], unit([c[0], c[1], c[2]])); if (all.place !== P) { all.place = P; mixer.echo.gain.setTargetAtTime(P.echo, when, .2); }
   all.forEach((who, i) => { if (!who.ears) return; const at = {}; for (const j of ORDER) at[j] = place(who.f.joints[j].matrixWorld); const heard = who.ears.listen(at, dt * Math.max(1, stage.pace ?? 1)); heard.hits.push(...blows.filter(b => b.f === who.f)); const out = who.cast.react(heard, at, Math.min(dt, .1)); if (!i) for (let k = ruins.length; k--;) if (ruins[k].due <= now) { const { sound, loud, pace, at } = ruins.splice(k, 1)[0]; out.plays.push({ sound, loud, pace, at, dull: 0, bus: 'hits' }); } mixer.apply(out, who.kind, when, i ? i + ':' : ''); who.heard = heard; who.out = out; }); blows.length = 0; const windy = stage.arena?.windy ?? 0; mixer.around({ wind: { loud: P.wind + .6 * windy }, ...P.around?.([c[12], c[13], c[14]], windy), ...copters(stage.flyers) }, when);
 }
+// The mode was closed. Whoever was heard last would otherwise be kept, and with him his whole fight.
+export function forget() { all = []; blows.length = ruins.length = trees.land = 0; if (ctx) mixer.hush(ctx.currentTime); }
 // When no more pictures come, because the page rests or the mode was closed, it falls silent, and a little later the sound system sleeps too.
 setInterval(() => { if (!ctx || ctx.state !== 'running') return; const quiet = performance.now() - last; if (quiet > 350) mixer.hush(ctx.currentTime); if (quiet > 5000 || document.hidden && quiet > 800) ctx.suspend().catch(() => {}); }, 200);
 

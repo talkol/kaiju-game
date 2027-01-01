@@ -51,8 +51,9 @@ export const SOLIDS = BUILDINGS.flatMap(b => (b.parts || [[0, 0, b.w, b.d, b.h]]
 export const HEAPS = BUILDINGS.flatMap(b => (b.rubble || []).map(([x, z, w, d, h]) => [b.x + x, b.z + z, w * .7, d * .7, h * .6]));
 
 // How far a place is from the rim: positive on the ground, negative over the chasm.
+// It is asked hundreds of thousands of times while the city is built, so it makes no lists: with them that left 400 MB to clean up.
 export function inside(x, z) {
-  let near = Infinity, on = false; for (let i = 0, n = EDGE.length; i < n; i++) { const [ax, az] = EDGE[i], [bx, bz] = EDGE[(i + 1) % n], dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); near = Math.min(near, Math.hypot(x - ax - dx * t, z - az - dz * t)); if (az > z !== bz > z && x < ax + (z - az) / dz * dx) on = !on; }
+  let near = Infinity, on = false; for (let i = 0, n = EDGE.length; i < n; i++) { const A = EDGE[i], B = EDGE[i + 1 < n ? i + 1 : 0], ax = A[0], az = A[1], bx = B[0], bz = B[1], dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); near = Math.min(near, Math.hypot(x - ax - dx * t, z - az - dz * t)); if (az > z !== bz > z && x < ax + (z - az) / dz * dx) on = !on; }
   return on ? near : -near;
 }
 

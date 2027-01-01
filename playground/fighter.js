@@ -75,6 +75,9 @@ export async function load(id, tier) {
   group.traverse(o => { if (o.name in info.poses.standing) joints[o.name] = o; if (o.userData.shape) { o.visible = false; shapes.push(o); } else if (o.isMesh) { meshes.push(o); if (o.isSkinnedMesh) o.raycast = () => {}; for (const v of pictures(o)) v.anisotropy = 8; o.castShadow = o.receiveShadow = true; o.frustumCulled = false; triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; } });
   const missing = Object.keys(info.poses.standing).filter(j => !joints[j]); if (missing.length) throw new Error(`${id}, ${tier}: the file has no node for ${missing.join(', ')}`);
   const rests = halfway(group, joints), stand = who => name => { for (const [j, p] of Object.entries(info.poses[name])) { who[j].position.fromArray(p.pos); who[j].quaternion.fromArray(p.quat); } };
+  // Every picture is there twice, unpacked in the page and on the graphics chip. Once it is on the chip the other one goes: 100 MB for two fighters in Medium.
+  const inked = new Map(); for (const o of meshes) for (const t of pictures(o)) if (t.source.data?.close) { if (!inked.has(t.source)) inked.set(t.source, new Set()); inked.get(t.source).add(t); }
+  for (const [source, all] of inked) for (const t of all) t.onUpdate = () => { t.onUpdate = null; all.delete(t); if (all.size) return; const { width, height } = source.data; source.data.close(); source.data = { width, height }; };
   let round = []; if (info.glow || info.panels || info.lamps) for (const o of meshes) if (o.material.map) { shine(o, info); if (info.lamps) round = haloes(o, info.lamps); }
   let lines = null; const paint = meshes.map(o => o.material).find(m => m.map), textures = paint && [paint.map, paint.normalMap].map(t => t?.image.width ?? 0);      // pixels each way: colour, relief
   return { id, tier, info, group, joints, triangles, textures, draws: meshes.length + round.length, bytes: bytes.byteLength,

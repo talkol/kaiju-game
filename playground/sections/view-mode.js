@@ -214,7 +214,7 @@ export async function openView(main, mode) {
     stage.centre(x, z); stage.arena.when = play ? play.t / RATE : (tape.now + spare / TICK) / RATE; if (air) { const shows = stage.arena.when; air.show(flight, shows, c => (play ? tape.piece(c, play.t) : c.pose(spare / TICK))?.body); stage.flyers = air.seen; for (const s of air.seen) if (!s.flies) stage.arena.lies?.('copter' + s.no, HULL, s.at, s.quat); } if (mode.knock) $('out').disabled = W.asleep > 0 || W.mode === 'gone'; if (mode.control) $('take').disabled = !able(); $('replay').disabled = tape.seconds < 1; if (control?.open) return control.draw(now, spare / TICK); stage.draw(); tired.forEach((el, i) => flash(cast[i], el));
   };
 
-  try { await stage.start({ webgl: asked.has('webgl') }); shut.push(() => { stage.renderer.setAnimationLoop(null); stage.renderer.dispose(); }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
+  try { await stage.start({ webgl: asked.has('webgl') }); shut.push(() => stage.end()); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
   if (closed) return close;
   try {
     const people = await Fighter.list(); for (const m of cast) { const p = people.find(p => p.id === m.id && p.ready) || people.find(p => p.ready); Object.assign(m, { id: p.id, name: p.name, steel: p.kind === 'jaeger' }); } say(`Preparing ${TIERS[S.tier].name}`);

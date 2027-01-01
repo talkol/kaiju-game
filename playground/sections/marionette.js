@@ -11,7 +11,7 @@ const PAGE = `
 export async function open(main) {
   await style(); main.innerHTML = PAGE; let closed = false;
   const say = (text, bad) => { const w = main.querySelector('#wait'); w.textContent = text || ''; w.hidden = !text; w.classList.toggle('bad', !!bad); }, canvas = main.querySelector('#mr-picture'), stage = new Stage(canvas);
-  const P = posing(main, { canvas, scene: stage.scene, draw: () => stage.draw(), resize: () => stage.resize(), active: () => true }), close = () => { closed = true; P.close(); stage.renderer?.setAnimationLoop(null); stage.renderer?.dispose(); delete window.marionette; };
+  const P = posing(main, { canvas, scene: stage.scene, draw: () => stage.draw(), resize: () => stage.resize(), active: () => true }), close = () => { closed = true; P.close(); stage.end(); delete window.marionette; };
   try { await stage.start({ webgl: new URLSearchParams(location.search).has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return close; }
   try {
     const want = chosen(), tier = TIERS[want.tier] ? want.tier : 'high', people = await Fighter.list(), who = people.find(p => p.id === want.fighter && p.ready) || people.find(p => p.ready), [f, moves] = await Promise.all([Fighter.load(who.id, tier), Fighter.moves(who.id)]); if (closed) return close;
