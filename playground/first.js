@@ -1,11 +1,12 @@
-// The benchmark of the first visit. It runs by itself while the player is in the menu, takes about a second and says nothing, so that even the first simulation starts in a tier that suits the device.
+// The benchmark of the first visit. It runs by itself under the title screen, as the last thing before "Tap to start" (Tal, 1 January 2027), takes about a second and says nothing, so that even the first simulation starts in a tier that suits the device.
+// Whoever opens a link that leaves the title out gets it in the playground instead: in the menu with `?menu`, before the simulation with `?start`.
 // It runs once on a device. What it found is kept, and from then on the fights correct it (verdict.js). Benchmark in View repeats it at any time.
 import { bench } from './bench.js';
 import { best, expect, top } from './quality.js';
 import { chosen, choose, device, guessed } from './chosen.js';
 
-const LONG = 4000, asked = new URLSearchParams(location.search);      // ms after which it gives up; `?start` and `?tier=` are for tests and tools, and go without it
-let going = null, off = asked.has('start') || asked.has('tier');
+const LONG = 4000, asked = new URLSearchParams(location.search);      // ms after which it gives up. An address with `?tier=` has chosen already and goes without it
+let going = null, off = asked.has('tier');
 
 export const due = () => !off && !chosen().quality?.chip;
 async function measure() {

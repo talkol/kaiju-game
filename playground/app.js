@@ -19,7 +19,7 @@ function enter(mode) {
   if (running) return; const mine = running = { mode }; cover()?.remove(); document.body.classList.add('running'); el.inert = true; dismiss(); document.title = `${mode.name} · ${name}`; mark(true); if (mode.seats.length > 1 || mode.lowers) meter.begin();
   next(async () => {
     if (running !== mine) return; main.dataset.section = mode.id; main.focus({ preventScroll: true });
-    if (due()) { main.innerHTML = '<p id="wait" role="status">Testing the graphics chip</p>'; await first(); if (running !== mine) return; }      // the player was faster than the benchmark in the menu
+    if (due()) { main.innerHTML = '<p id="wait" role="status">Testing the graphics chip</p>'; await first(); if (running !== mine) return; }      // the player was faster than the benchmark in the menu, or came by a link straight into the simulation
     try { close = await (await mode.load()).open(main); } catch (e) { console.error(e); main.innerHTML = '<p id="wait" class="bad" role="status"></p>'; main.firstChild.textContent = `${mode.name} did not open. ${e.message}`; }
   });
 }
@@ -40,6 +40,6 @@ const tested = new Promise(r => setTimeout(r, due() && !cover() ? 400 : 0)).then
 const list = menu(el, MODES, people, { start, changed: m => { if (hash() !== m.id) history.replaceState(null, '', '#' + m.id); setTimeout(() => tested.then(() => m.load()).catch(() => {}), 300); } });      // its code comes in while the player still looks at the menu
 // For title.js, which loads this file: when the title may go, and what to do once the player sees the menu.
 export const ready = tested.then(() => list.mode.load()).catch(() => {}), welcome = () => { el.inert = !!running; if (fell) fallen(fell); };
-if (new URLSearchParams(location.search).has('start')) enter(list.mode);      // ?start skips the menu, for tests and tools
+if (new URLSearchParams(location.search).has('start')) enter(list.mode);      // ?start skips the title and the menu
 document.addEventListener('visibilitychange', () => running ? mark(!document.hidden) : first()); addEventListener('pagehide', () => running && mark(false));      // a page closed in the background, or by the player, did nothing wrong
 if (location.hostname !== 'localhost') navigator.serviceWorker?.register('fresh.js').catch(() => {});      // no caching; tools/serve.mjs already does without
