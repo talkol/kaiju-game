@@ -37,18 +37,19 @@ export class Statue {
   // ---- What she is made of
   // Copper that has stood in the sea air for a hundred years: a pale green outside, brown inside, and bright where it has just torn.
   #copper(from, own) {
-    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: .8, metalness: 0, normalMap: from.normalMap }), P = varying(positionGeometry), noise = makeNoise(), skin = from.map ? texture(from.map).rgb : vec3(.2, .3, .25), rough = texture(noise, vec2(P.x.add(P.z.mul(.7)), P.y).div(9)).g.sub(.5), fine = texture(noise, vec2(P.x.sub(P.z), P.y).div(2.7)).g.sub(.5);
+    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: .8, metalness: 0, normalMap: from.normalMap }), P = varying(positionGeometry), noise = makeNoise(), skin = from.map ? texture(from.map).rgb : vec3(.2, .3, .25), rough = texture(noise, vec2(P.x.add(P.z.mul(.7)), P.y).div(9)).g.sub(.5), fine = texture(noise, vec2(P.x.sub(P.z.mul(.2)), P.y).div(2.7)).g.sub(.5);
     // How far a place is from the nearest tear: below zero there is no skin any more. She also tears along her waist and neck once she has broken.
     const gap = q => { let d = float(99); for (let i = 0; i < HOLES; i++) { const h = this.tears.element(i); d = min(d, q.sub(h.xyz).length().sub(h.w)); } return d; };
     const F = this.frame, at = [F.waist, F.neck], cut = min(...at.map(y => abs(P.y.sub(y)))).add(mix(float(99), float(-1.1), own.broken)), d = min(gap(P), cut).add(rough.mul(4.2)).add(fine.mul(1.3)).toVar(), edge = smooth(1.3, .15, d), soot = smooth(6, 0, d);
     // Round a tear the skin is pushed in.
     m.positionNode = Fn(() => { const g = gap(positionGeometry); return positionLocal.sub(normalLocal.mul(smooth(4.5, 0, g).mul(1.5))); })();
-    const green = skin.mul(vec3(1.75, 2.2, 1.95)); const on = lies(P, varying(normalLocal).y, .7).mul(own.snow); m.colorNode = Fn(() => vec4(mix(mix(mix(green, WHITE, on), green.mul(vec3(.62, .55, .50)), soot.mul(.75)), vec3(.80, .36, .19), edge), smooth(-.06, .06, d)))(); m.alphaTest = .5; m.emissiveNode = vec3(.16, .055, .02).mul(edge); m.roughnessNode = mix(float(.8), float(.42), edge); m.metalnessNode = edge.mul(.5); return m;
+    // Close to her the picture is too coarse for the grain of the copper. The two samples for the torn edges are there anyway. They look at her from two sides, so that the grain is not drawn out into lines anywhere.
+    const green = skin.mul(vec3(1.75, 2.2, 1.95)).mul(rough.mul(.25).add(fine.mul(.8)).add(1)); const on = lies(P, varying(normalLocal).y, .7).mul(own.snow); m.colorNode = Fn(() => vec4(mix(mix(mix(green, WHITE, on), green.mul(vec3(.62, .55, .50)), soot.mul(.75)), vec3(.80, .36, .19), edge), smooth(-.06, .06, d)))(); m.alphaTest = .5; m.emissiveNode = vec3(.16, .055, .02).mul(edge); m.roughnessNode = mix(float(.8), float(.42), edge); m.metalnessNode = edge.mul(.5); return m;
   }
   // The plinth is a small house of columns, in houses.js too. Where one has come down the model is left out above it.
   #stone(from) {
     const [, , w, d] = PLINTH, m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: .9, metalness: 0, map: from.map, normalMap: from.normalMap }), P = varying(positionGeometry), n = texture(makeNoise(), vec2(P.x.add(P.z), P.y).div(13)).g.sub(.5).mul(7), u = P.x.sub(STATUE.x - w / 2).add(n.mul(.35)).div(w).clamp(0, .999), v = P.z.sub(STATUE.z - d / 2).add(n.mul(.35)).div(d).clamp(0, .999), high = this.columns.element(floor(u.mul(COLUMNS[0])).add(floor(v.mul(COLUMNS[1])).mul(COLUMNS[0])).toInt()).x;
-    m.colorNode = vec4(mix(from.map ? texture(from.map).rgb.mul(vec3(1.25, 1.22, 1.18)) : vec3(.4, .36, .3), WHITE, lies(P, varying(normalLocal).y)), smooth(-.1, .1, high.add(n).sub(P.y))); m.alphaTest = .5; return m;
+    m.colorNode = vec4(mix(from.map ? texture(from.map).rgb.mul(vec3(1.25, 1.22, 1.18).mul(vec3(...(this.frame.stone ?? [1, 1, 1])))).mul(n.mul(.05).add(1)) : vec3(.4, .36, .3), WHITE, lies(P, varying(normalLocal).y)), smooth(-.1, .1, high.add(n).sub(P.y))); m.alphaTest = .5; return m;
   }
   // The iron inside her: rings that follow her skin, uprights between them, and a mast of four posts in the middle.
   #iron({ body, arm, waist, neck }, fine) {
