@@ -5,16 +5,24 @@
 <title>Jaeger vs Kaiju playground</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181b">
+<link rel="stylesheet" href="title.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="menu.css">
 <link rel="stylesheet" href="crt.css">
 <script type="importmap">{ "imports": { "three": "./lib/three/build/three.webgpu.js", "three/webgpu": "./lib/three/build/three.webgpu.js", "three/tsl": "./lib/three/build/three.tsl.js", "three/addons/": "./lib/three/addons/" } }</script>
 </head>
 <body>
-<div id="menu"></div>
+<div id="title">
+<picture><source media="(orientation: landscape) and (max-height: 520px)" srcset="title/wide.webp"><source media="(orientation: landscape)" srcset="title/wide.webp 1600w, title/wide-large.webp 2560w" sizes="100vw"><img id="tt-art" src="title/tall.webp" alt="" draggable="false" fetchpriority="high"></picture>
+<div id="tt-shade"></div><div id="tt-mist"></div><div id="tt-embers"></div>
+<h1 id="tt-name"><img src="title/name.webp" width="1000" height="743" alt="Jaeger vs Kaiju" draggable="false" fetchpriority="high"></h1>
+<div id="tt-foot"><p id="tt-says"><span role="status">Downloading</span> <span id="tt-share" aria-hidden="true"></span></p><div id="tt-bar" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" id="tt-go" hidden></button></div>
+</div>
+<script>if (/[?&](start|menu)(=|&|$)/.test(location.search)) document.getElementById('title').remove();</script>
+<div id="menu" inert></div>
 <main id="section" tabindex="-1"></main>
 <button type="button" id="leave" aria-label="Exit to the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg></button>
 <button type="button" id="game-settings" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
-<script type="module" src="app.js"></script>
+<script type="module" src="title.js"></script>
 </body>
 </html>

@@ -11,11 +11,12 @@ import { first, due } from './first.js';
 
 const el = document.getElementById('menu'), main = document.getElementById('section'), leave = document.getElementById('leave'), name = document.title;
 const hash = () => MODES.find(m => m.id === location.hash.slice(1).split('?')[0].replace('marionette2', 'marionette'))?.id;      // Marionette2 was a mode of its own once
+const cover = () => document.getElementById('title');      // the title screen, while it is there
 let running = null, close = null, turns = Promise.resolve();      // `turns`: opening and closing happen strictly one after the other, however fast the buttons are pressed
 const next = f => { turns = turns.then(f).catch(e => { console.error(e); }); };
 
 function enter(mode) {
-  if (running) return; const mine = running = { mode }; document.body.classList.add('running'); el.inert = true; dismiss(); document.title = `${mode.name} · ${name}`; mark(true); if (mode.seats.length > 1 || mode.lowers) meter.begin();
+  if (running) return; const mine = running = { mode }; cover()?.remove(); document.body.classList.add('running'); el.inert = true; dismiss(); document.title = `${mode.name} · ${name}`; mark(true); if (mode.seats.length > 1 || mode.lowers) meter.begin();
   next(async () => {
     if (running !== mine) return; main.dataset.section = mode.id; main.focus({ preventScroll: true });
     if (due()) { main.innerHTML = '<p id="wait" role="status">Testing the graphics chip</p>'; await first(); if (running !== mine) return; }      // the player was faster than the benchmark in the menu
@@ -35,9 +36,10 @@ addEventListener('popstate', () => history.state?.running ? enter(list.mode) : e
 
 if (hash()) choose({ mode: hash() });
 const people = await (await fetch(new URL('fighters/index.json', import.meta.url))).json();
-const tested = new Promise(r => setTimeout(r, due() ? 400 : 0)).then(first);      // the first visit: once the menu is drawn, and before anything else is loaded
+const tested = new Promise(r => setTimeout(r, due() && !cover() ? 400 : 0)).then(first);      // the first visit: under the title screen, or once the menu is drawn, and before anything else is loaded
 const list = menu(el, MODES, people, { start, changed: m => { if (hash() !== m.id) history.replaceState(null, '', '#' + m.id); setTimeout(() => tested.then(() => m.load()).catch(() => {}), 300); } });      // its code comes in while the player still looks at the menu
-if (fell) fallen(fell);
+// For title.js, which loads this file: when the title may go, and what to do once the player sees the menu.
+export const ready = tested.then(() => list.mode.load()).catch(() => {}), welcome = () => { el.inert = !!running; if (fell) fallen(fell); };
 if (new URLSearchParams(location.search).has('start')) enter(list.mode);      // ?start skips the menu, for tests and tools
 document.addEventListener('visibilitychange', () => running ? mark(!document.hidden) : first()); addEventListener('pagehide', () => running && mark(false));      // a page closed in the background, or by the player, did nothing wrong
 if (location.hostname !== 'localhost') navigator.serviceWorker?.register('fresh.js').catch(() => {});      // no caching; tools/serve.mjs already does without

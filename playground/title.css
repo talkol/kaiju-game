@@ -1,0 +1,36 @@
+/* The title screen (title.js): one finished picture, the name over it, and a line at the bottom that says how far it is. No 3D, so it is there at once.
+   Everything that moves here is moved by the browser alone (transform and opacity), so it goes on while the page is busy preparing. */
+#title { position: fixed; inset: 0; z-index: 3; overflow: hidden; background: linear-gradient(#23262e, #6a5145 34%, #b58a66 64%, #3f3a38 84%, #14181b); transition: opacity .4s; -webkit-user-select: none; user-select: none; }      /* the colours of the picture, until it has arrived */
+#title.gone { opacity: 0; } body:has(#title:not(.gone)) #menu { visibility: hidden; animation: none; }      /* the menu's picture tube switches on when the title fades (crt.css) */
+#title[data-state=ready] { cursor: pointer; } #title > * { position: absolute; }
+#title picture, #tt-shade { inset: 0; } #tt-art { width: 100%; height: 100%; object-fit: cover; object-position: 50% 35%; display: block; }
+/* Darker behind JAEGER, which is light, and at the bottom, where the words are. */
+#tt-shade { background: linear-gradient(#0c1017a0, #0c101770 14%, #0c101700 25%, #0c101700 76%, #0b0d12c8 94%), radial-gradient(120% 70% at 50% 55%, #0000 55%, #05070b80); }
+#tt-name { margin: 0; left: 50%; top: max(clamp(44px, 8%, 84px), calc(env(safe-area-inset-top) + 14px)); width: min(86%, 43vh, 470px); transform: translateX(-50%); }
+#tt-name img { position: relative; display: block; width: 100%; height: auto; filter: drop-shadow(0 2px 3px #0009); }
+#tt-name::before { content: ""; position: absolute; left: -16%; right: -16%; top: 46%; bottom: -16%; background: radial-gradient(closest-side, #f3c79b8c, #f0bd8e60 55%, #f0bd8e00); }      /* and a bright mist behind KAIJU, which is dark */
+
+/* Mist over the ground, in two layers that drift past each other, and a few embers that rise. */
+#tt-mist { inset: 58% 0 6%; } #tt-mist::before, #tt-mist::after { content: ""; position: absolute; inset: 0 -60%; animation: tt-drift 52s ease-in-out infinite alternate; }
+#tt-mist::before { background: radial-gradient(26% 34% at 22% 62%, #e9c8a33d, #e9c8a300), radial-gradient(30% 26% at 52% 72%, #e9c8a334, #e9c8a300), radial-gradient(24% 30% at 80% 58%, #e9c8a338, #e9c8a300); }
+#tt-mist::after { background: radial-gradient(34% 22% at 36% 80%, #d9b79a3a, #d9b79a00), radial-gradient(28% 28% at 68% 76%, #d9b79a33, #d9b79a00); animation-duration: 71s; animation-direction: alternate-reverse; }
+@keyframes tt-drift { from { transform: translateX(-11%); } to { transform: translateX(11%); } }
+#tt-embers { inset: 0; } #tt-embers i { position: absolute; left: var(--x); bottom: var(--y); width: var(--size); height: var(--size); border-radius: 50%; background: #ffb765; box-shadow: 0 0 5px 1px #ff8a2f80; opacity: 0; animation: tt-rise var(--time) linear var(--late) infinite; }
+@keyframes tt-rise { 0% { transform: none; opacity: 0; } 9% { opacity: var(--glow); } 30% { transform: translate(calc(var(--way) * .55), -19vh); } 62% { transform: translate(calc(var(--way) * .3), -40vh); opacity: calc(var(--glow) * .8); } 100% { transform: translate(var(--way), -66vh) scale(.5); opacity: 0; } }
+
+/* The line at the bottom. Its height stays the same in every state, so nothing jumps. */
+#tt-foot { left: 0; right: 0; bottom: max(7%, calc(env(safe-area-inset-bottom) + 18px)); height: 56px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; letter-spacing: .04em; color: #eee9dc; }
+#tt-says { margin: 0; padding: 0 20px; font-size: 16px; line-height: 1.3; font-weight: 500; font-variant-numeric: tabular-nums; text-shadow: 0 1px 8px #000c; }
+#tt-bar { width: 200px; height: 3px; border-radius: 2px; background: #ffffff2e; overflow: hidden; } #tt-bar i { display: block; height: 100%; background: #f0a93c; transform: scaleX(0); transform-origin: left; transition: transform .1s linear; }
+#title:not([data-state=downloading]) #tt-bar, #title:not([data-state=downloading]) #tt-share, #title[data-state=ready] #tt-says { display: none; }
+#title[data-sizes=unknown] #tt-bar i { width: 30%; transform: none; animation: tt-search 1.6s ease-in-out infinite alternate; } @keyframes tt-search { to { transform: translateX(233%); } }
+#title[data-state=preparing] #tt-says, #title[data-state=ready] #tt-go { animation: tt-breathe 1.5s ease-in-out infinite alternate; } @keyframes tt-breathe { to { opacity: .74; } }
+#tt-go { border: 0; background: none; padding: 8px 22px; min-height: 48px; font: inherit; font-size: 21px; font-weight: 600; letter-spacing: inherit; color: #ffc66b; text-shadow: 0 1px 2px #000a, 0 1px 10px #000d; cursor: pointer; }
+#title[data-state=failed] #tt-foot { height: auto; } #title[data-state=failed] #tt-go { min-width: 148px; border: 1px solid #ffc66b; border-radius: 3px; background: #111518c7; font-size: 18px; text-shadow: none; }
+
+@media (orientation: landscape) {
+  #tt-art { object-position: 50% 60%; } #tt-shade { background: linear-gradient(#0c101766, #0c101700 30%, #0c101700 70%, #0b0d12c0), radial-gradient(30% 26% at 50% 34%, #0b0f1878, #0b0f1800), radial-gradient(95% 120% at 50% 45%, #0000 62%, #05070b80); }
+  #tt-name { top: 47%; width: min(33%, 66vh); transform: translate(-50%, -50%); } #tt-bar { width: 260px; } #tt-go { font-size: clamp(20px, 2.7vh, 34px); } #tt-says { font-size: clamp(16px, 2vh, 24px); } #tt-foot { bottom: max(5.2%, env(safe-area-inset-bottom)); }
+}
+@media (orientation: landscape) and (max-height: 520px) { #tt-name { top: 44%; } #tt-foot { bottom: max(4%, env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { #title, #title *, #title *::before, #title *::after { animation: none !important; transition: none !important; } #tt-embers { display: none; } }
