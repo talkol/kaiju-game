@@ -19,8 +19,14 @@ export const expect = (chip, screen, look) => Object.fromEntries(ORDER.map(t => 
 export const NEEDS = { ultra: 2870, high: 2400, medium: 1820, low: 1220 };      // the page and its part of the graphics process together, 1 January 2027
 // `device`: { handheld, memory }, a phone or tablet, and the GB of memory where the browser tells. What an iPhone gives a page is not written down anywhere. High ran well on an iPhone 18 Pro in December 2026, when it took 2400 MB in this measurement, so that much is taken as safe, and Ultra is not. A page should not take more than half of everything either. Most browsers never report more than 8 GB, so 8 means 8 or more and sets no limit.
 const space = ({ handheld, memory } = {}) => Math.min(handheld ? 2500 : Infinity, memory < 8 ? memory * 1024 / 2 : Infinity);
-// Tiers in which the browser closed the page: `memory.shut`, { high: [when, ...] }. Once can have many reasons, so such a tier and all above it are only left out for a day. After the second time within a month it is a month.
-const AGAIN = 2; export const closings = (memory, t, now = Date.now()) => (memory?.shut?.[t] ?? []).filter(at => now - at < MONTH); const barred = (memory, t, now) => { const c = closings(memory, t, now); return c.length >= AGAIN || c.some(at => now - at < DAY); };
+// ---- THE VERSION OF THE LOCKOUT (Tal, 1 January 2027). Raise SCHEMA by one
+//   - whenever a bug is fixed that locked players out of a tier wrongly. It does not have to be a bug in these rules: a simulation that took too much memory, so that the browser closed the page, is one too;
+//   - whenever the lockout itself changes: what counts as a closed page, how long it lasts, which tiers it covers, how it is kept.
+// Each lockout is kept in the browser together with the version it comes from, and one from a lower version does not count any more. So nobody stays locked out because of something that has been put right. Add a line to the list of versions under "Automatic graphics quality" in DECISIONS.md, and to LOCKOUTS in tools/test-quality.mjs.
+export const SCHEMA = 1;
+export const holds = c => (c?.schema ?? 0) >= SCHEMA;      // without a version it is older than the first
+// Tiers in which the browser closed the page: `memory.shut`, { high: [{ at: when, schema }, ...] }. Once can have many reasons, so such a tier and all above it are only left out for a day. After the second time within a month it is a month.
+const AGAIN = 2; export const closings = (memory, t, now = Date.now()) => (memory?.shut?.[t] ?? []).filter(c => holds(c) && now - c.at < MONTH); const barred = (memory, t, now) => { const c = closings(memory, t, now); return c.length >= AGAIN || c.some(({ at }) => now - at < DAY); };
 // The best tier that is safe on this device.
 export function top(device, memory = {}, now = Date.now()) {
   const fits = ORDER.findIndex(t => NEEDS[t] <= space(device)), below = ORDER.findLastIndex(t => barred(memory, t, now)) + 1;
@@ -52,7 +58,9 @@ export function judge(run, memory = {}, device = {}, now = Date.now()) {
 }
 
 // What to remember when the browser closed the page in tier `t`, and what to forget when the player chooses `t` by hand: that it and those below it were left out. `once`: forget only what happened a single time.
-export const shutIn = (memory = {}, t, now = Date.now()) => ({ ...memory, shut: { ...memory?.shut, [t]: [...closings(memory, t, now), now].slice(-3) } });
+export const shutIn = (memory = {}, t, now = Date.now()) => ({ ...memory, shut: { ...memory?.shut, [t]: [...closings(memory, t, now), { at: now, schema: SCHEMA }].slice(-3) } });
 export const forgive = (memory, t, { once = false, now = Date.now() } = {}) => { if (!memory?.shut) return memory; const shut = Object.fromEntries(Object.entries(memory.shut).filter(([k]) => ORDER.indexOf(k) < ORDER.indexOf(t) || once && closings(memory, k, now).length >= AGAIN)), { shut: _, ...rest } = memory; return Object.keys(shut).length ? { ...rest, shut } : rest; };
+// The same without the lockouts from lower versions, or `memory` itself if it has none. `burst` is where they were kept before there were versions.
+export const renew = memory => { const { burst, shut = {}, ...rest } = memory ?? {}; if (!burst && Object.values(shut).flat().every(holds)) return memory; const left = Object.entries(shut).map(([t, all]) => [t, all.filter(holds)]).filter(([, all]) => all.length); return left.length ? { ...rest, shut: Object.fromEntries(left) } : rest; };
 // What to remember after a verdict: a tier that had to be left.
 export const learn = (memory = {}, v, now = Date.now()) => ['slow', 'dips'].includes(v.why) ? { ...memory, slow: { ...memory.slow, [v.from]: now } } : memory;

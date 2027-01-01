@@ -87,9 +87,9 @@ export async function open(main) {
 
   // The page stands still while a tier is drawn for the first time, so the message has to be on screen before that starts.
   const ready = new Set(), painted = () => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 300); });      // a covered window gets no frames, so do not wait for long
-  let loading = null, testing = false, spot = null; const put = change => loading = prepare(change);
-  async function prepare(change = {}) {
-    Object.assign(S, change); choose({ fighter: S.fighter, look: S.look, maximal: S.maximal, ...!S.maximal && { tier: S.tier }, ...change.tier && { quality: forgive(chosen().quality, S.tier) } }); mark(S.tier); $('mode').value = S.maximal ? 'maximal' : 'dynamic'; $('look').value = S.look; $('backdrop').value = S.backdrop; const mine = ++turn, moved = place();
+  let loading = null, testing = false, spot = null; const put = (change, hand) => loading = prepare(change, hand);      // `hand`: the player chose the tier himself, so it also stays when old lockouts are thrown away (chosen.js)
+  async function prepare(change = {}, hand = false) {
+    Object.assign(S, change); choose({ fighter: S.fighter, look: S.look, maximal: S.maximal, ...!S.maximal && { tier: S.tier }, ...change.tier && { quality: forgive(chosen().quality, S.tier) }, ...hand && { own: S.tier } }); mark(S.tier); $('mode').value = S.maximal ? 'maximal' : 'dynamic'; $('look').value = S.look; $('backdrop').value = S.backdrop; const mine = ++turn, moved = place();
     try {
       const who = S.fighter, key = [who, S.tier, S.backdrop].join(), fresh = !ready.has(key); if (fresh) say(`Preparing ${TIERS[S.tier].name}`);
       const f = shown?.id === who && shown.info.files[shown.tier] === shown.info.files[S.tier] ? shown : await Fighter.load(who, S.tier); if (mine === turn && !closed && fresh) await painted();
@@ -113,13 +113,13 @@ export async function open(main) {
     if (joint) { shown.joints[joint].getWorldPosition(at); at.addScaledVector(to, 5); if (kind === 'steam') at.y += 6; } else at.set(x, 70, z).addScaledVector(side, 26); stage.burst(kind, { at: at.toArray(), out: out.toArray(), power, colour: kind === 'fluid' || kind === 'drip' ? shown.info.blood : undefined });
   }
 
-  const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', TIERS[t].triangles / 1000 + 'k')] })), v => put({ tier: v, maximal: false })); mark(S.tier);      // a tier chosen by hand ends the Maximal graphics mode
+  const mark = choice($('tiers'), ORDER.map(t => ({ id: t, parts: [part('strong', TIERS[t].name), part('small', TIERS[t].triangles / 1000 + 'k')] })), v => put({ tier: v, maximal: false }, true)); mark(S.tier);      // a tier chosen by hand ends the Maximal graphics mode
   $('view').value = S.view; $('pose').value = S.pose; $('backdrop').value = S.backdrop;
   on($('view'), 'change', e => look(e.target.value)); on($('pose'), 'change', e => { S.pose = e.target.value; shown?.pose(S.pose); if (S.view === 'picture' && S.pose !== shown?.info.picture?.pose) own(); wake(); }); on($('backdrop'), 'change', e => put({ backdrop: e.target.value })); on($('look'), 'change', e => put({ look: e.target.value })); on($('play'), 'change', e => { play(e.target.value); e.target.value = ''; });
   on($('mode'), 'change', async e => { if (e.target.value === 'dynamic') return put({ maximal: false, tier: chosen().dynamic }); const yes = await maximal(); if (closed) return; if (yes) put({ maximal: true, tier: ORDER[0] }); else $('mode').value = 'dynamic'; });
   on($('wire'), 'click', () => { S.wire = !S.wire; $('wire').setAttribute('aria-pressed', S.wire); stage.wires(S.wire); wake(); }); on($('test'), 'click', test); on($('more'), 'click', () => { const o = $('facts').classList.toggle('open'); $('more').setAttribute('aria-pressed', o); });
   const own = () => { S.view = 'own'; $('view').value = 'own'; }; hold.addEventListener('start', () => { own(); wake(); }); for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown']) on(main, ev, () => wake(), { passive: true });
-  on(document, 'keydown', e => { if (testing || talking() || e.target.matches('select, input') || e.metaKey || e.ctrlKey || e.altKey) return; const t = ORDER['1234'.indexOf(e.key)]; if (t && t !== S.tier) put({ tier: t, maximal: false }); }); on(document, 'visibilitychange', () => wake());
+  on(document, 'keydown', e => { if (testing || talking() || e.target.matches('select, input') || e.metaKey || e.ctrlKey || e.altKey) return; const t = ORDER['1234'.indexOf(e.key)]; if (t && t !== S.tier) put({ tier: t, maximal: false }, true); }); on(document, 'visibilitychange', () => wake());
   const watch = new ResizeObserver(() => { if (S.view !== 'own') look(S.view); else { aim(); fit(); } wake(); }); watch.observe(canvas);
 
   try { await stage.start({ webgl: asked.has('webgl') }); } catch (e) { console.error(e); say('This browser cannot draw 3D pictures here. Try a current Safari, Chrome, Edge or Firefox.', true); return () => { closed = true; off.abort(); watch.disconnect(); }; }
