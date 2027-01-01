@@ -7,7 +7,9 @@
 .mn-row { --across: 4; --gap: 8px; --room: 14px; display: flex; min-width: 0; gap: var(--gap); margin: calc(-1 * var(--room)); padding: var(--room); scroll-padding-inline: var(--room); }
 .mn-row.more { overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .mn-row > button { flex: 0 0 calc((100% - (var(--across) - 1) * var(--gap)) / var(--across)); scroll-snap-align: start; }
-[data-many="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } [data-many="2"] .mn-row { --across: 2; } [data-many="2"] .mn-row.more { --room: 4px; } .mn-arena { grid-column: 1 / -1; } [data-many="2"] .mn-arena .mn-row { --across: 4; }      /* two seats share a line, with cards as wide as everywhere */
+[data-many="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } [data-many="2"] .mn-row { --across: 2; } [data-many="2"] .mn-row.more { --room: 4px; } .mn-arena { grid-column: 1 / -1; } .mn-seats .mn-arena .mn-row { --across: 5; }      /* two seats share a line, with cards as wide as everywhere. Five arenas fit beside each other */
+/* More than fit: the cards are so wide that the last one is cut off at the edge, which shows that there is more. */
+.mn-row.more { --across: 3.6; } [data-many="2"] .mn-row.more { --across: 1.7; } .mn-seats .mn-arena .mn-row.more { --across: 4.6; }
 #modes { flex-wrap: wrap; }
 #menu [role=radio] { border: 1px solid var(--edge); background: rgba(233, 230, 223, .05); border-radius: 3px; text-align: left; } #menu [role=radio][aria-checked=true] { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
 #menu strong, #menu small { display: block; }
@@ -23,7 +25,7 @@
 /* An upright phone or tablet: every list is a row of its own that runs from edge to edge, and is scrolled with the thumb. Cards are so wide that the next one is cut off at the edge and shows that there is more. A row that is not full fills up. */
 @media (max-width: 899px) and (orientation: portrait) {
   #menu { gap: 16px; grid-template: "mode" auto "seats" minmax(0, 1fr) "start" auto / minmax(0, 1fr); align-content: stretch; justify-content: stretch; }
-  .mn-row, [data-many="2"] .mn-row.more { --room: var(--side); margin-block: -14px; padding-block: 14px; } .mn-row.more { scrollbar-width: none; } .mn-row::-webkit-scrollbar { display: none; } .mn-row > button, [data-many="2"] .mn-row > button, [data-many="2"] .mn-arena .mn-row > button { flex: 1 0 clamp(136px, 41vw, 260px); max-width: 420px; }
+  .mn-row, [data-many="2"] .mn-row.more { --room: var(--side); margin-block: -14px; padding-block: 14px; } .mn-row.more { scrollbar-width: none; } .mn-row::-webkit-scrollbar { display: none; } .mn-row > button, [data-many="2"] .mn-row > button, [data-many="2"] .mn-arena .mn-row > button { flex: 1 0 clamp(136px, 41vw, 290px); max-width: 420px; }
   #modes { flex-wrap: nowrap; } #modes button { padding: 9px 12px 11px; }
   .mn-seats, .mn-seats[data-many="2"] { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); min-height: 236px; max-height: 1000px; } .mn-seats[data-arena] { grid-template-rows: minmax(0, 1.5fr) minmax(0, 1fr); } .mn-seats[data-arena][data-many="2"] { grid-template-rows: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr); }
   .mn-seats > section { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; } .mn-cards button, [data-arena] .mn-cards button, [data-arena] .mn-arena .mn-cards button { height: auto; }
