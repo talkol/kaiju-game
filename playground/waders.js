@@ -4,8 +4,7 @@ import * as THREE from 'three';
 const M4 = new THREE.Matrix4(), P1 = new THREE.Vector3(), LEAP = 14, { hypot, max: most, min: least, sqrt: root } = Math;
 export class Waders {
   // `field`: the water round the fight (waves.js), `splash`: what flies (splash.js), `height(x, z)`: how high the water stands there, `inside(x, z)`: less than 0 beyond the edge, where he sinks.
-  // `met(s)`: told of every part of him that the water cuts: { x, z, a, b: half its length and width there, turn, u, w, up: how it moves }.
-  constructor({ field, splash, height, inside, met = null }) { Object.assign(this, { field, splash, height, inside, met }); this.known = new Map(); this.now = 0; }
+  constructor({ field, splash, height, inside }) { Object.assign(this, { field, splash, height, inside }); this.known = new Map(); this.now = 0; }
   clear() { this.known.clear(); }
   // One part of somebody. Where the water cuts it, it pushes the water along.
   touch(who, points, matrix, foot, now) {
@@ -28,6 +27,6 @@ export class Waders {
   }
   #moves(o, s) {
     const go = least(1, most(0, (s.fast - 1.2) / 12)), down = most(0, -s.up), wide = root(s.a * s.b); this.field.push({ x: s.x, z: s.z, ax: Math.cos(s.turn) * s.a, az: Math.sin(s.turn) * s.a, b: s.b, u: s.u, w: s.w, up: most(-14, least(14, s.up)), foam: .40 * go + least(1, .045 * down) + .02 * most(0, s.up), air: .75 * go + least(1.2, .07 * down) });
-    this.splash.wade(o, s); this.met?.(s);
+    this.splash.wade(o, s);
   }
 }

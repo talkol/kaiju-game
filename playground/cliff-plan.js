@@ -17,7 +17,7 @@ export function inside(x, z) {
 export const START = { x: -50, z: 0, face: 90 }, FACING = [{ x: -50, z: 0, face: 90 }, { x: 50, z: 0, face: 270 }];
 // Nothing on it is solid: palms, trees and rocks only give way.
 export const BUILDINGS = [], SOLIDS = [];
-// The sea lies this deep below. Nobody gets there: he is lost 75 m below the rim, as in the city (`gone` in walker.js).
+// The sea lies this deep below. Nobody gets there in a fight or its replay: he is lost 75 m below the rim, as in the city, and then falls on for as long as it is shown (`gone` and `unseen` in walker.js).
 export const SEA = -350;
 
 // ---- The jungle: what grows where. Each plant is { kind, x, z, h, yaw, lean, tone, luck }: how high it is in metres, which way it is turned, which way and how far it leans, and two numbers from 0 to 1 for its colour and everything else.

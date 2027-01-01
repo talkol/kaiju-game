@@ -7,6 +7,8 @@ const { sin, min, max, abs, hypot, sqrt } = Math, within = (v, a, b) => min(b, m
 
 // ---- The sea. WATER: how high its surface lies when it is calm. KNEE: how deep it gets. The knees of all four fighters are 25 to 29 m up, so it ends a little below them (Tal).
 export const WATER = -6, KNEE = 21, BED = WATER - KNEE;
+// Whoever went over the edge is out of sight here as soon as he is lost (walker.js), because the water is dark.
+export const UNSEEN = -75;
 // Above the highest waves: no camera goes lower than this over the sea.
 export const DRY = WATER + 4;
 // TOWN: here the paved ground ends and the sand begins. `shore`: here the water begins when it is calm. `RISE`: so many metres from there it is knee-deep.

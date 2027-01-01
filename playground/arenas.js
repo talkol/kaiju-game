@@ -1,6 +1,6 @@
 // The arenas that the player can choose from, in the order of the menu. To add one, write its plan, as arena-plan.js or desert-plan.js, and its picture, a class in stage.js, and add it here.
 // No interface and no 3D library, so the menu, the game and Node can use this file as it is.
-//   plan      where everything is: START, FACING, BUILDINGS, EDGE and inside(x, z), and where the ground is not flat level(x, z), HILLS and pen(x, z): how far a place is from where nobody gets any further, and the place nearest to it where he does. With water also WATER, how high it lies, and with an edge stand(x, z): `level` as if the ground went on beyond it
+//   plan      where everything is: START, FACING, BUILDINGS, EDGE and inside(x, z), and where the ground is not flat level(x, z), HILLS and pen(x, z): how far a place is from where nobody gets any further, and the place nearest to it where he does. With water also WATER, how high it lies, and with an edge stand(x, z): `level` as if the ground went on beyond it. UNSEEN: below which height nobody sees any more who falls there, if not the one in walker.js
 //   backdrop  its name in stage.js
 //   lost      what becomes of someone who falls over the edge, if it is no chasm
 //   awake     for how many milliseconds the picture goes on when nobody moves, if not for 20 seconds. Then it rests, to save the battery
@@ -21,4 +21,4 @@ export const ARENAS = [
 ];
 export const arenaOf = id => ARENAS.find(a => a.id === id) || ARENAS[0];
 // What the physics and the walker need to know of the ground (ring.js).
-export const groundOf = ({ EDGE, inside, level = null, stand = level, HILLS = null, pen = null, WATER = null }) => ({ rim: EDGE, inside, ...(level && { level: stand, hills: HILLS, pen, water: WATER }) });
+export const groundOf = ({ EDGE, inside, level = null, stand = level, HILLS = null, pen = null, WATER = null, UNSEEN }) => ({ rim: EDGE, inside, unseen: UNSEEN, ...(level && { level: stand, hills: HILLS, pen, water: WATER }) });

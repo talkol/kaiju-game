@@ -42,7 +42,8 @@ export const fort = (x, z) => (hypot(x - STATUE.x, z - STATUE.z) > FORT.out + 12
 
 // ---- How high the ground is. `stand`: the same without the drop beyond the rim. His feet go by it, so that he steps out over the edge and falls.
 export const stand = (x, z) => { const d = land(x, z); return d < 0 ? BED * smooth(0, BANK, -d) ** .8 : FORT.high * smooth(-3, 3, fort(x, z)); };
-export function level(x, z) { const y = stand(x, z), out = -inside(x, z); return out > 0 ? y - min(150, out * 9) : y; }
+// Beyond the first square of the sheet it goes down almost straight, deeper than anybody falls (`unseen` in walker.js).
+export function level(x, z) { const y = stand(x, z), out = -inside(x, z); return out > 0 ? y - min(700, out * 9 + 60 * max(0, out - 11.5)) : y; }
 export const depth = (x, z) => max(0, WATER - stand(x, z));
 export const wet = (x, z) => land(x, z) < 0;
 // Where feet go into snow and grass, and not onto a street or the stone of the fort.
@@ -85,7 +86,7 @@ export const HEAPS = [];
 // ---- Where they begin: on the lawn between her and Manhattan, 100 metres apart. The second one, a Kaiju in most fights, stands beside her: with the first one there, his opening stroke with the sword took her arm off after three seconds.
 export const START = { x: -24, z: -52, face: 12 }, FACING = [{ x: -28, z: 42, face: 90 }, { x: 72, z: 42, face: 270 }];
 // The ground for the physics engine (ragdoll.js), in squares of so many metres. Nothing here is loose, so no sword goes through it.
-export const HILLS = { level, at: [0, 32], size: 320, grid: 8, loose: () => false };
+export const HILLS = { level, at: [0, 32], size: 320, grid: 8, loose: () => false, dry: (x, z) => inside(x, z) < 0 };      // in the chasm is air
 
 // ---- Only for the eye. Nothing below is solid.
 // The paths of the park, 0 to 1: one along the water, one round the fort, a broad one from her feet to the landing stage in the east, and one across.
@@ -105,8 +106,6 @@ export function plants(many, low = 0) {
   const small = []; for (let t = 0; t < 20000 && small.length < low; t++) { const x = (r() - .5) * 290, z = -22 + (r() - .5) * 190, d = island(x, z), far = hypot(x - STATUE.x, z - STATUE.z), l = [r(), r(), r(), r()]; if (d < 11 || far < 56 || path(x, z, d) > 0 || path(x + 2.4, z, d) + path(x - 2.4, z, d) + path(x, z + 2.4, d) + path(x, z - 2.4, d) === 0 || l[3] < .35 || begins.some(b => hypot(b.x - x, b.z - z) < 14)) continue; small.push({ kind: 'bush', x, z, h: 1.3 + l[0] * 1.1, w: 0, yaw: l[1] * 2 * PI, lean: [0, 0], tone: l[2] < .3 ? 2 + l[2] : l[2], luck: l[3] }); }
   return [...out, ...small];
 }
-// Boats that lie still: where, and which way the bow points, from +z towards +x in radians. They float free, so whoever wades there pushes them about (waterfront.js).
-export const BOATS = [{ kind: 'ferry', x: 206, z: 14, yaw: .16 }, { kind: 'tug', x: -28, z: -152, yaw: 1.9 }, { kind: 'taxi', x: -127, z: -17, yaw: 1.62 }, { kind: 'yacht', x: 46, z: 91, yaw: 1.4 }, { kind: 'yacht', x: 118, z: -148, yaw: -.7 }, { kind: 'yacht', x: -222, z: -64, yaw: .5 }];
 export const STREETS = [
   { a: [246, 184], b: [-144, 188], w: 18, lanes: 4, cross: [.2, .5, .78] },
   { a: [107, 250], b: [107, 112], w: 14, lanes: 2, cross: [.62] },

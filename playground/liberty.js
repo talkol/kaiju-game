@@ -4,7 +4,7 @@
 //   harbour.js   the water, and how it pours over the rim
 //   beyond.js    what lies on the other side of the chasm
 //   jungle.js    the trees of the park, and how they break: the same as on the cliff
-//   waterfront.js  rocks, lamps and boats
+//   waterfront.js  rocks and lamps
 //   snow.js      the flakes, and how much lies on what
 //   rim.js       the rock, as in the city; town.js: houses and how they break
 import * as THREE from 'three';
@@ -19,7 +19,7 @@ import { Jungle } from './jungle.js';
 import { rimOf } from './rim.js';
 import { SNOW, Snow, WHITE, lies, patches } from './snow.js';
 import { Statue } from './statue.js';
-import { Boats, lamps, rocks } from './waterfront.js';
+import { lamps, rocks } from './waterfront.js';
 import { CONCRETE, GLASS, HOME, PAINT, RAW, Shape, Town, building, car, heap, clock, makeNoise, random, roads, sheets, smoothstep, strip, turned } from './town.js';
 
 export { GOLDEN };
@@ -65,10 +65,10 @@ const covered = (x, z, r) => SOLIDS.some(([a, b, w, d]) => abs2(x - a) < w + r &
 const PIECE = new THREE.Matrix4(), SPOT = new THREE.Vector3(), TURN = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1);
 export class Liberty extends Town {
   constructor(flashes, { renderer, sun }) {
-    super(flashes, { BUILDINGS }, LOOK); Object.assign(this, { renderer, sun }); this.statue = new Statue(); this.statue.heard = (...a) => this.#crash(...a); this.ropes = new Ropes(); this.ropes.heard = at => this.told?.('snaps', at, 1); this.harbour = new Harbour(renderer); this.boats = new Boats(); this.harbour.met = s => this.boats.met(s); this.boats.sunk = (at, power) => this.told?.('sinks', at, power); this.park = new Jungle({ light: LIGHT, plan, bloom: true, snow: SNOW }); this.snow = new Snow(); this.group.add(this.boats.group, this.park.group, this.snow.group, this.ropes.group, this.statue.group, this.harbour.group);
+    super(flashes, { BUILDINGS }, LOOK); Object.assign(this, { renderer, sun }); this.statue = new Statue(); this.statue.heard = (...a) => this.#crash(...a); this.ropes = new Ropes(); this.ropes.heard = at => this.told?.('snaps', at, 1); this.harbour = new Harbour(renderer); this.park = new Jungle({ light: LIGHT, plan, bloom: true, snow: SNOW }); this.snow = new Snow(); this.group.add(this.park.group, this.snow.group, this.ropes.group, this.statue.group, this.harbour.group);
     for (const [x, y, z, power, tone] of [[-LIGHT.x, .55, -LIGHT.z, 1.15, 0xa9c0e8], [-LIGHT.z, .3, LIGHT.x, .35, 0xd9c4b0]]) { const L = new THREE.DirectionalLight(tone, power); L.position.set(x, y, z); this.group.add(L, L.target); }      // the bright blue sky opposite the sun, so that nobody is black from behind
   }
-  dispose() { super.dispose(); this.snow.dispose(); this.statue.dispose(); this.ropes.dispose(); this.boats.dispose(); this.harbour.dispose(); this.park.dispose(); }
+  dispose() { super.dispose(); this.snow.dispose(); this.statue.dispose(); this.ropes.dispose(); this.harbour.dispose(); this.park.dispose(); }
   draw(S, B, k, fine, ruin, born) { if (B.kind === 'statue') { const H = ruin?.broken ? ruin : null; this.statue.take(H, born, this.now); if (H) this.#plinth(S, H.parts[0], fine, born?.[0]); return; } if (B.kind === 'bridge') { this.ropes.take(ruin, born, this.now); return bridge(S, B, fine, ruin?.broken ? ruin : null); } building(S, B, k, fine, ruin, born); }
   // What is left of her plinth, inside: courses of rough stone, a little behind the steps of the model (statue.js), as high as each column still stands. A heap lies where one has come down.
   #plinth(S, P, fine, born) {
@@ -94,7 +94,7 @@ export class Liberty extends Town {
   bottom(x, z) { return stand(x, z); }
   // Everything that depends on the tier.
   set(id, T, camera) {
-    this.clear(); const D = T.liberty, N = makeNoise(), S = this.raise(T.arena); camera.layers.enable(1); walls(S, T.arena); this.street = this.#cars(S, T.arena); this.street.posts = lamps(S, T.arena, free); this.stand(S, T.arena, N); this.boats.set(this.stone, T.arena.fine > 0); this.add(ground(T.arena), earth(T.arena), { receive: true });
+    this.clear(); const D = T.liberty, N = makeNoise(), S = this.raise(T.arena); camera.layers.enable(1); walls(S, T.arena); this.street = this.#cars(S, T.arena); this.street.posts = lamps(S, T.arena, free); this.stand(S, T.arena, N); this.add(ground(T.arena), earth(T.arena), { receive: true });
     const P = new Shape(), to = sheets(P); roads(P, to, { BUILDINGS: BUILDINGS.filter(b => !['statue', 'bridge'].includes(b.kind)), STREETS, inside: (x, z) => Math.min(inside(x, z), manhattan(x, z)) }, free); this.add(P.geometry(), this.#paint(N), { receive: true });
     const rock = () => this.#rock(N, T.arena.fine); this.add(RIM.rock(T.arena, { mains: false }), rock(), { receive: true, far: true }); this.add(rocks(T.arena), rock(), { receive: true }); this.harbour.set(T, camera, RIM); for (const [g, m, o] of beyond(D, T.arena, rock)) { if (g.isObject3D) { this.group.add(g); this.things.push(g); } else this.add(g, m, o); }
     this.ropes.set(T.arena.fine); this.snow.set(D.flurry); this.park.set(D, T, camera); this.statue.set(id); this.ready = this.statue.ready; this.loose(T.arena, N);
@@ -121,6 +121,6 @@ export class Liberty extends Town {
   get cover() { return (x, z) => this.park.cover?.(x, z) ?? 0; }
   set felled(f) { this.park.heard = f; } set flown(f) { this.park.flown = f; }
   fresh() { this.park.fresh(); this.harbour.still(); }
-  still() { super.still(); this.park.still(); this.harbour.still(); this.boats.fresh(); }
-  tick(pace = 1) { const t = performance.now() / 1000; const dt = this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.now += dt; this.last = t; clock.value = this.now; this.harbour.tick(dt, this.now); this.boats.tick(dt, this.now); this.park.tick(this.now, this.time); this.statue.tick(this.now, this.time); this.ropes.tick(this.now); this.rough.value = this.now < this.calm ? 1 : 0; this.settle(); }
+  still() { super.still(); this.park.still(); this.harbour.still(); }
+  tick(pace = 1) { const t = performance.now() / 1000; const dt = this.last === null ? 0 : Math.min(.1, t - this.last) * pace; this.now += dt; this.last = t; clock.value = this.now; this.harbour.tick(dt, this.now); this.park.tick(this.now, this.time); this.statue.tick(this.now, this.time); this.ropes.tick(this.now); this.rough.value = this.now < this.calm ? 1 : 0; this.settle(); }
 }

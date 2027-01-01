@@ -49,12 +49,12 @@ const trees = { crack: 0, land: 0 };
 export function fell({ at, power, lands, over }) {
   if (!on || !ctx) return; const t = performance.now(); if (t - trees.crack > 130) { trees.crack = t; ruins.push({ due: t, sound: 'crack', loud: .22 + .5 * power, pace: 1.12 - .24 * power + Math.random() * .12, at }); } if (!over && t + lands * 1000 - trees.land > 260) { trees.land = t + lands * 1000; ruins.push({ due: trees.land, sound: 'timber', loud: .2 + .6 * power, pace: 1.12 - .26 * power + Math.random() * .12, at }); } if (t - quietly > 1500) quietly = t;
 }
-// The statue of Liberty is copper on iron: it 'tears' where she is struck, or her 'arm' breaks off, or she 'falls'. What came down 'lands', in the water if `wet`, and may be 'crushed' later. When a tower of the bridge gives way its ropes snap ('snaps'), one after the other, and a boat 'sinks'.
+// The statue of Liberty is copper on iron: it 'tears' where she is struck, or her 'arm' breaks off, or she 'falls'. What came down 'lands', in the water if `wet`, and may be 'crushed' later. When a tower of the bridge gives way its ropes snap ('snaps'), one after the other.
 export function torn(what, at, power = 1, wet = false) {
   if (!on || !ctx) return; const t = performance.now(), add = (after, sound, loud, pace, z = 0) => ruins.push({ due: t + after, sound, loud: Math.min(1, loud), pace: pace * (.95 + Math.random() * .1), at: [at[0], at[1], at[2] + z] });
   if (what === 'tears') { add(0, 'copper', .2 + .25 * power, 1.35); add(90, 'tear', .3 + .3 * power, 1.1); } if (what === 'arm') { add(0, 'copper', .5, 1.2); add(60, 'tear', .75, .95); } if (what === 'falls') { add(0, 'copper', .6, 1.05); add(80, 'tear', .9, .82); add(1500, 'tear', .85, .68); }
   if (what === 'lands') { if (wet) { add(0, 'plunge', .5 + .35 * power, .95 - .12 * power); add(30, 'copper', .2 + .2 * power, .8); } else { add(0, 'copper', .45 + .4 * power, 1.12 - .16 * power); add(40, 'boom', .3 + .4 * power, .8); add(900, 'tear', .2 + .15 * power, .8); } } if (what === 'crushed') { add(0, 'copper', .35 + .2 * power, 1.3); add(120, 'tear', .3, 1.25); }
-  if (what === 'snaps') for (let i = 0; i < 7; i++) add(i * i * 32 + i * 110, 'cable', .8 - i * .07, 1.12 - i * .05, (i % 2 ? 1 : -1) * i * 9); if (what === 'sinks') { add(0, 'copper', .2 + .25 * power, 1.4); add(60, 'plunge', .2 + .3 * power, 1.15); }
+  if (what === 'snaps') for (let i = 0; i < 7; i++) add(i * i * 32 + i * 110, 'cable', .8 - i * .07, 1.12 - i * .05, (i % 2 ? 1 : -1) * i * 9);
 }
 // The helicopters that fly, for mixer.around(): `list` with { at, loud, pace }, as helicopter.js says. No two sound quite the same.
 export const copters = (list = []) => Object.fromEntries(list.map(({ at, loud, pace }, i) => ['rotor' + i, { sound: 'rotor', loud: loud * .25, at, pace: pace * (1 - i * .06) }]));

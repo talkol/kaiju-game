@@ -35,7 +35,8 @@ export const RULES = {
   hold: 2, back2: 1.2,                                    // how long he keeps an arm where a move has put it while he walks on, and how long it takes to come back
   climb: [.9, .62, 1.12], brink: 3, sink: .2,             // on a slope: how much of his speed each metre up per metre of way takes, and the least and the most that is left of it; how far his hips may come down there so that both feet reach the ground, as a share of their height, or they would sink into the sand when a foot cannot reach it at all; and so many seconds before the high dunes around the desert he stops running
   wade: [.36, .44], knee: 27,                              // knee-deep in water, this many metres, a walk and a run lose this share of their speed, and less where it is shallower
-  gone: -75, back: 3,                                     // below this height he has fallen into the chasm; and after how long he stands at the start again
+  gone: -75, back: 3,                                     // below this height he has fallen into the chasm and is lost; and after how long he stands at the start again
+  unseen: -400,                                           // he falls on until he is as deep as this, because until then he can be seen: in the mist of a chasm down to 300 m, and the sea under the cliff lies at 350. A plan can have an UNSEEN of its own (arenas.js)
 };
 
 // What of him needs room beside a wall, and what must not go into one. His arms feel walls by themselves.
@@ -99,10 +100,10 @@ export class Walker {
   finish() { const f = this.then; this.then = null; this.bodily = false; f?.(); }
   start() {
     this.ahead.pop()?.(); const dt = RULES.tick; this.clock += dt; if (this.shaken && this.mode !== 'act' && (this.sure += dt) > RULES.struck.sure) this.shaken = 0; if (this.before) this.swift = scale(sub(this.now.pelvis, this.before.pelvis), 1 / dt); this.before = this.now; this.was = this.root; this.lay = this.base; if (this.#sunk() !== (this.low ?? 0)) this.rebuilt(); if (!(this.asleep > 0)) this.energy = min(RULES.full, this.energy + this.gain * dt); this.#charge(dt); if (this.later.size && (!this.comes || this.#rim())) for (const way of [...this.later]) this.release(way);
-    if (this.mode === 'feet') this.#walk(dt * this.gait); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'act') this.#acting(dt); else if (this.mode === 'shift') this.#shifting(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); }
+    if (this.mode === 'feet') this.#walk(dt * this.gait); else if (this.mode === 'skid') this.#sliding(dt); else if (this.mode === 'act') this.#acting(dt); else if (this.mode === 'shift') this.#shifting(dt); else if (this.mode === 'body') this.#body(dt); else if ((this.wait -= dt) <= 0) { this.place(); this.energy = RULES.full; this.on('back'); } else if (!this.doll.asleep) { this.bodily = true; this.then = () => this.#sinks(); }
   }
   // The pose between the last two steps, for the drawing.
-  pose(part = 1) { const a = this.before, b = this.now; if (part >= 1 || this.mode === 'gone') return b; const turns = {}; for (const j of ORDER) turns[j] = qmix(a.turns[j], b.turns[j], part); return { turns, pelvis: [0, 1, 2].map(k => blend(a.pelvis[k], b.pelvis[k], part)) }; }
+  pose(part = 1) { const a = this.before, b = this.now; if (part >= 1) return b; const turns = {}; for (const j of ORDER) turns[j] = qmix(a.turns[j], b.turns[j], part); return { turns, pelvis: [0, 1, 2].map(k => blend(a.pelvis[k], b.pelvis[k], part)) }; }
 
   // The place on the ground that he moves by, between the last two steps as well.
   spot(part = 1) { const a = this.was || this.root, b = this.root; return part >= 1 || this.mode === 'gone' ? [...b] : [0, 1].map(k => blend(a[k], b[k], part)); }
@@ -544,12 +545,16 @@ export class Walker {
   #ended() { if (this.rise) { this.rise.end(); this.rise = null; } }
   // Low enough and still enough to start getting up, and on the ground: not on his way down into the chasm.
   get down() { return this.mode === 'body' && this.state === 'falling' && !(this.asleep > 0) && !(this.body.level && this.ground.inside(...this.root) < 2) && over(this.body, this.doll.mid) > 0 && this.doll.go[1] > -4 && (this.calm > .3 || this.fell > 3.5 && hypot(...this.doll.go) < 3 || this.fell > 6 || this.fell > 1.5 && over(this.body, this.doll.at.pelvis.pos) < this.tall * .62 && hypot(...this.doll.go) < 7); }
+  // He is lost and counts for nobody any more, but whoever looks after him still sees him fall. His place on the ground stays where he went over.
+  #sinks() { const D = this.doll; D.read(); this.now = { ...D.pose() }; if (this.now.pelvis[1] < this.unseen) D.sleep(); }
+  // Below this height nobody sees him, or what came off him, any more.
+  get unseen() { return this.ground.unseen ?? RULES.unseen; }
   #body(dt) {
     const D = this.doll; this.fell += dt; if (this.asleep > 0 && (this.asleep -= dt) <= 0) this.#tone();
     if (this.down && this.energy > 0 && this.#want()) { const have = this.energy; this.energy = max(0, have - RULES.getUp); D.read(); this.rise = new Rise(D, this.body, { pace: blend(...RULES.pace, have / RULES.full), help: this.lame ? RULES.lame : RULES.help, other: this.missed % 3 === 2, blocked: (x, z) => this.hit([x, z], 9, this.houses), rim: this.ground.inside }); this.state = 'rising'; this.pending = null; this.on('rise'); }
     const result = this.rise?.step(dt), old = D.go; this.bodily = true; this.then = () => {
     D.read(); this.now = { ...D.pose() }; this.root = [D.at.pelvis.pos[0], D.at.pelvis.pos[2]]; this.base = high(this.body, ...this.root); const jolt = D.go[1] - old[1]; if (!this.rise && jolt > .8 && this.clock - (this.bumped || 0) > .25) { this.bumped = this.clock; this.on('step', { x: D.mid[0], z: D.mid[2], power: min(3, .6 + jolt * .8) }); }
-    this.calm = D.restless < 3 ? this.calm + dt : 0; if (D.mid[1] < RULES.gone) { this.#ended(); D.sleep(); this.mode = 'gone'; this.wait = RULES.back; this.on('gone'); return; }
+    this.calm = D.restless < 3 ? this.calm + dt : 0; if (D.mid[1] < RULES.gone) { this.#ended(); this.mode = 'gone'; this.wait = RULES.back; this.on('gone'); return; }
     if (result === 'failed') { this.missed++; this.#ended(); this.state = 'falling'; this.fell = 0; this.calm = 0; this.#tone(); this.on('failed'); }
     if (result === 'up') { this.face = this.rise.face; this.#ended(); D.sleep(); const i = sample(this.body.clips.idle, this.clock / this.body.clips.idle.time).pelvis, o = this.#to([0, 0], [i[0], i[2]]); this.root = [D.at.pelvis.pos[0] - o[0], D.at.pelvis.pos[2] - o[1]]; this.mode = 'feet'; this.state = ''; this.lean = [0, 0, 0, 0]; this.mixed = { idle: 1 }; for (const s of SIDES) this.feet[s] = { at: this.#to(this.root, this.#neutral(s)), face: this.face, weight: 0, lift: 0, pitch: 0, swing: false, done: 0 }; this.keep = { pose: this.now, go: D.at.pelvis.v, time: .8, left: .8 }; this.on('up'); }
     };

@@ -39,7 +39,7 @@ export class Tape {
   // Fighter `i` at the step `t`, also between two of them: { mode, face, now: { turns, pelvis }, hull, pose() }, which is what a picture asks of a walker.
   who(i, t) {
     const n = max(this.first, 1, min(this.now, Math.floor(t))), a = this.#at(i, n), b = n < this.now ? this.#at(i, n + 1) : null, part = min(1, max(0, t - n)); let { turns, pelvis, face, mode } = a;
-    if (b) { if ((b.mode === 'gone') !== (mode === 'gone') || hypot(b.pelvis[0] - pelvis[0], b.pelvis[2] - pelvis[2]) > FAR) { if (part >= .5) ({ turns, pelvis, face, mode } = b); } else { turns = {}; for (const j of ORDER) turns[j] = qmix(a.turns[j], b.turns[j], part); pelvis = pelvis.map((v, k) => blend(v, b.pelvis[k], part)); face += wrap(b.face - face) * part; if (part >= .5) mode = b.mode; } } else for (const j of ORDER) turns[j] = qmix(turns[j], turns[j], 0);
+    if (b) { if (hypot(...b.pelvis.map((v, k) => v - pelvis[k])) > FAR) { if (part >= .5) ({ turns, pelvis, face, mode } = b); } else { turns = {}; for (const j of ORDER) turns[j] = qmix(a.turns[j], b.turns[j], part); pelvis = pelvis.map((v, k) => blend(v, b.pelvis[k], part)); face += wrap(b.face - face) * part; if (part >= .5) mode = b.mode; } } else for (const j of ORDER) turns[j] = qmix(turns[j], turns[j], 0);
     const now = { turns, pelvis }; return { mode, face, now, hull: this.shapes[i].findLast(s => s.t <= n)?.hull ?? this.shapes[i][0]?.hull, pose: () => now };
   }
   // Where the parts of a cut-off limb are at the step `t`: { joint: { pos, quat } }. Between two steps in which it moved it is in between, and otherwise it lies still.
