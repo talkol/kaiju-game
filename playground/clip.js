@@ -6,17 +6,27 @@
 //   Reddit     its own pages could not be read; others say MP4 up to 1 GB and 15 minutes
 // So 720 × 1280 with 30 pictures a second and 8 Mbit/s, which makes about 10 MB for ten seconds. It is also the size that a phone can record while it plays.
 import { plain } from './mp4.js';
+import { word } from './lettering.js';
 
 export const SIZE = [720, 1280], RATE = 30, LEAST = 3;      // LEAST: seconds, shorter ones Instagram does not take
-const PICTURES = 8e6, SOUND = 128e3, SITE = 'jaegervskaiju.com', FONT = '600 30px "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif';
+const PICTURES = 8e6, SOUND = 128e3, ABOVE = 'play free on', FONT = '600 25px "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif';
 // Level 3.1 is enough for this size. Some browsers only know the short name.
 const kinds = sound => ['avc1.64001F', 'avc1.640020', 'avc1.640028', 'avc1.4D001F', 'avc1.42E01F', 'avc1'].map(v => `video/mp4;codecs=${v}${sound ? ',mp4a.40.2' : ''}`), known = list => list.find(t => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? null;
 // Whether this browser can write such a video. Firefox, for one, only writes WebM, which Instagram does not take.
 export const able = () => !!known(kinds(true)) && !!HTMLCanvasElement.prototype.captureStream;
 
-// The name of the site, where neither Instagram nor TikTok puts buttons or text over the picture.
-function mark() { const c = document.createElement('canvas'); c.width = 300; c.height = 60; const g = c.getContext('2d'); g.font = FONT; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0, 0, 0, .75)'; g.shadowBlur = 7; g.shadowOffsetY = 1; g.fillStyle = 'rgba(255, 255, 255, .92)'; g.fillText(SITE, 10, 30); return c; }
-const MARK = [30, 158];
+// Where one can play it, as Tal wants it (1 January 2027): "play free on", and under it the name of the game in the letters of the title, with .com. VS and .com are smaller and amber and stand on the same line, the names plain white (Tal's choice): at this size worn steel and skin could not be read.
+// It is where neither Instagram nor TikTok puts buttons or text over the picture, and where the small pictures of a profile do not cut it off.
+const MARK = [22, 156], TALL = 30, WHITE = '#f6f4ef', GOLD = '#f2c766', WORDS = [['JAEGER', TALL, WHITE, 10], ['VS', 17, GOLD, 10], ['KAIJU', TALL, WHITE, 5], ['.COM', 17, GOLD, 0]];      // text, height, colour, room after it
+export function mark() {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), edge = 14, top = 34, all = WORDS.map(([text, tall, colour, room]) => ({ ...word(text, tall), colour, room })); c.width = Math.ceil(all.reduce((x, w) => x + w.wide + w.room, 2 * edge)); c.height = edge + top + TALL + edge;
+  // First a dark edge with a soft shadow round everything, so that it can be read before snow and a bright sky, then the letters.
+  for (const dark of [true, false]) {
+    g.lineJoin = 'miter'; g.miterLimit = 3; g.strokeStyle = 'rgba(12, 14, 18, .8)'; g.shadowColor = dark ? 'rgba(0, 0, 0, .7)' : 'transparent'; g.shadowBlur = 8; g.shadowOffsetY = 1; g.font = FONT; g.textBaseline = 'alphabetic'; const draw = (colour, width, stroke, fill) => { if (dark) { g.lineWidth = width; stroke(); } else { g.fillStyle = colour; fill(); } };
+    draw(WHITE, 3, () => g.strokeText(ABOVE, edge, edge + 20), () => g.fillText(ABOVE, edge, edge + 20)); let x = edge; for (const w of all) { g.save(); g.translate(x, edge + top + TALL); draw(w.colour, 3, () => g.stroke(w.path), () => g.fill(w.path, 'evenodd')); g.restore(); x += w.wide + w.room; }
+  }
+  return c;
+}
 
 export class Clip {
   // `source`: the canvas to record. `sound`: what tap() of sound.js gives, or nothing.
